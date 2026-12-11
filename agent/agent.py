@@ -79,9 +79,11 @@ def windows_cpu_temp():
 
 def cpu_info() -> dict:
     freq = psutil.cpu_freq()
+    # Una sola lettura: due chiamate ravvicinate misurerebbero un intervallo quasi nullo
+    per_core = psutil.cpu_percent(interval=None, percpu=True)
     data = {
-        "usage_percent": psutil.cpu_percent(interval=None),
-        "per_core_percent": psutil.cpu_percent(interval=None, percpu=True),
+        "usage_percent": round(sum(per_core) / len(per_core), 1),
+        "per_core_percent": per_core,
         "cores_physical": psutil.cpu_count(logical=False),
         "cores_logical": psutil.cpu_count(logical=True),
         "freq_mhz": round(freq.current) if freq else None,
