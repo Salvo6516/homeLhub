@@ -7,9 +7,12 @@ Avvio:  python agent.py
 """
 import argparse
 import ipaddress
+import json
 import platform
+import re
 import socket
 import time
+import urllib.request
 
 import psutil
 import uvicorn
@@ -46,35 +49,58 @@ def tailscale_ip() -> str | None:
 
 
 # --- Temperatura CPU su Windows (opzionale) ----------------------------------
-# Richiede LibreHardwareMonitor aperto (come amministratore): espone i sensori via WMI.
-_lhm = None
+# Richiede LibreHardwareMonitor aperto (come amministratore) con il Remote Web Server
+# attivo (Options > Remote Web Server > Run). Legge http://127.0.0.1:8085/data.json
+LHM_URL = "http://127.0.0.1:8085/data.json"
+_lhm_cache = (0.0, None)      # (timestamp, valore)
 _lhm_failed_at = 0.0
 
 
+def _parse_celsius(text: str) -> float | None:
+    """'55,0 °C' o '55.0 °C' -> 55.0 (il separatore decimale dipende dalla lingua di Windows)."""
+    if "°C" not in text:
+        return None
+    m = re.search(r"-?\d+(?:[.,]\d+)?", text)
+    return float(m.group().replace(",", ".")) if m else None
+
+
+def _find_cpu_temps(node: dict, in_cpu: bool = False) -> list[tuple[str, float]]:
+    """Scorre l'albero dei sensori e raccoglie (nome, valore) delle temperature sotto la CPU."""
+    in_cpu = in_cpu or "cpu" in str(node.get("ImageURL", "")).lower()
+    found = []
+    if in_cpu:
+        value = _parse_celsius(str(node.get("Value", "")))
+        if value is not None:
+            found.append((str(node.get("Text", "")), value))
+    for child in node.get("Children", []):
+        found += _find_cpu_temps(child, in_cpu)
+    return found
+
+
 def windows_cpu_temp():
-    global _lhm, _lhm_failed_at
+    global _lhm_cache, _lhm_failed_at
     if platform.system() != "Windows":
         return None
-    if _lhm is None:
-        if time.time() - _lhm_failed_at < 30:  # non riprovare a ogni richiesta
-            return None
-        try:
-            import wmi
-            _lhm = wmi.WMI(namespace="root\\LibreHardwareMonitor")
-        except Exception:
-            _lhm_failed_at = time.time()
-            return None
-    try:
-        temps = [s for s in _lhm.Sensor() if s.SensorType == "Temperature"
-                 and "cpu" in s.Identifier.lower()]
-        for s in temps:
-            if s.Name == "CPU Package":
-                return float(s.Value)
-        return max((float(s.Value) for s in temps), default=None)
-    except Exception:
-        _lhm = None
-        _lhm_failed_at = time.time()
+    now = time.time()
+    if now - _lhm_cache[0] < 2:                 # cache breve: non martellare LHM
+        return _lhm_cache[1]
+    if now - _lhm_failed_at < 30:               # non riprovare a ogni richiesta se e' spento
         return None
+    try:
+        with urllib.request.urlopen(LHM_URL, timeout=1.5) as r:
+            temps = _find_cpu_temps(json.load(r))
+    except Exception:
+        _lhm_failed_at = now
+        return None
+    value = None
+    for name, v in temps:
+        if name == "CPU Package":
+            value = v
+            break
+    if value is None and temps:
+        value = max(v for _, v in temps)
+    _lhm_cache = (now, value)
+    return value
 
 
 def cpu_info() -> dict:

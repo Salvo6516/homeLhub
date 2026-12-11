@@ -2,4 +2,3 @@ fastapi
 uvicorn
 psutil
 nvidia-ml-py
-wmi; sys_platform == "win32"
