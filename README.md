@@ -1,2 +1,2 @@
-# OmniDashborad
+# OmniDashboard
 multi-device diagnostic service
