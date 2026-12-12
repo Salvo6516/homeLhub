@@ -133,8 +133,8 @@ const PORT = 8000;
 const DEVICES = [
   { id: "pclinux",   name: "pclinux",   os: "ArchLinux",  host: "100.64.0.11", agent: true },
   { id: "pcwindows", name: "pcwindows", os: "Windows 11", host: "100.64.0.12", agent: true },
-  { id: "telefono1",      name: "telefono1",      os: "Android 16", host: "100.64.0.13", agent: false, model: "telefono 1" },
-  { id: "telefono2",   name: "telefono2",   os: "Android 13", host: "100.64.0.14", agent: false, model: "telefono 2" },
+  { id: "telefono1",      name: "telefono1",      os: "Android 16", host: "100.64.0.13", agent: true, model: "telefono 1" },
+  { id: "telefono2",   name: "telefono2",   os: "Android 13", host: "100.64.0.14", agent: true, model: "telefono 2" },
 ];
 const POLL_MS = 2000;          // intervallo con dispositivo online
 const POLL_OFFLINE_MS = 8000;  // intervallo con dispositivo offline
@@ -237,8 +237,8 @@ function renderDevice(d) {
   /* CPU */
   const cpu = x.cpu;
   const cores = (cpu.per_core_percent || []).map(p => `<div title="${p.toFixed(0)}%"><i style="height:${p}%;background:${level(p)}"></i></div>`).join("");
-  const cpuPanel = `<section class="panel"><h3>CPU <span>${cpu.cores_physical} core · ${cpu.cores_logical} thread${cpu.freq_mhz ? " · " + (cpu.freq_mhz / 1000).toFixed(2) + " GHz" : ""}</span></h3>
-    <div class="big num">${cpu.usage_percent.toFixed(1)}<small>%</small></div>
+  const cpuPanel = `<section class="panel"><h3>CPU <span>${cpu.cores_physical ? cpu.cores_physical + " core · " : ""}${cpu.cores_logical} thread${cpu.freq_mhz ? " · " + (cpu.freq_mhz / 1000).toFixed(2) + " GHz" : ""}</span></h3>
+    <div class="big num">${cpu.usage_percent != null ? cpu.usage_percent.toFixed(1) : "n/d"}<small>%</small></div>
     ${spark(st.cpuHist)}<div class="cores">${cores}</div>
     <div class="temp num">Temperatura: ${cpu.temperature_c != null ? cpu.temperature_c.toFixed(0) + " °C" : "non disponibile"}</div></section>`;
 
