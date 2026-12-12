@@ -11,6 +11,7 @@ import json
 import platform
 import re
 import socket
+import threading
 import time
 import urllib.request
 
@@ -33,8 +34,30 @@ app = FastAPI(title="Device Agent")
 # Serve alla dashboard (altra origine nel browser). In Fase 4 lo restringeremo.
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
-# Prima chiamata "a vuoto": cpu_percent misura rispetto alla chiamata precedente
-psutil.cpu_percent(interval=None)
+
+# --- Campionamento CPU in background -----------------------------------------
+# cpu_percent misura l'uso dalla chiamata precedente. Se lo facessimo dentro
+# /stats, piu' client (o piu' schede della dashboard) si "ruberebbero" il punto
+# di partenza a vicenda, ottenendo intervalli minuscoli e valori rumorosi.
+# Un solo thread misura a intervalli fissi; /stats legge soltanto l'ultimo valore.
+CPU_SAMPLE_SECONDS = 1.0
+_cpu_lock = threading.Lock()
+_cpu_per_core: list[float] = []
+_cpu_ready = threading.Event()
+
+
+def _cpu_sampler():
+    global _cpu_per_core
+    psutil.cpu_percent(interval=None, percpu=True)   # prima chiamata "a vuoto"
+    while True:
+        # interval=N blocca il thread per N secondi e misura esattamente quell'intervallo
+        values = psutil.cpu_percent(interval=CPU_SAMPLE_SECONDS, percpu=True)
+        with _cpu_lock:
+            _cpu_per_core = values
+        _cpu_ready.set()
+
+
+threading.Thread(target=_cpu_sampler, daemon=True, name="cpu-sampler").start()
 
 
 def tailscale_ip() -> str | None:
@@ -105,8 +128,10 @@ def windows_cpu_temp():
 
 def cpu_info() -> dict:
     freq = psutil.cpu_freq()
-    # Una sola lettura: due chiamate ravvicinate misurerebbero un intervallo quasi nullo
-    per_core = psutil.cpu_percent(interval=None, percpu=True)
+    # Ultimo valore del campionatore in background (al massimo ~1 s di attesa al primo avvio)
+    _cpu_ready.wait(timeout=CPU_SAMPLE_SECONDS + 1)
+    with _cpu_lock:
+        per_core = list(_cpu_per_core) or [0.0] * (psutil.cpu_count(logical=True) or 1)
     data = {
         "usage_percent": round(sum(per_core) / len(per_core), 1),
         "per_core_percent": per_core,
