@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>omniDashboard</title>
+<style>
+  :root {
+    --bg: #eef0f3;
+    --panel: #ffffff;
+    --ink: #14213d;
+    --muted: #66708a;
+    --line: #d8dce5;
+    --track: #e4e7ee;
+    --ok: #2a6df4;
+    --warn: #e08a00;
+    --crit: #d93a2b;
+    --online: #1f9d63;
+    --side: #14213d;
+    --side-ink: #e8ecf6;
+    --side-muted: #8d97b3;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e1424;
+      --panel: #161e33;
+      --ink: #e8ecf6;
+      --muted: #8d97b3;
+      --line: #263050;
+      --track: #222c47;
+      --ok: #5b8cff;
+      --warn: #f0a62e;
+      --crit: #ff6a5a;
+      --online: #3ccf8e;
+      --side: #0a0f1c;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    display: flex;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* ---- menu laterale ---- */
+  nav {
+    width: 232px; flex: none;
+    background: var(--side); color: var(--side-ink);
+    padding: 20px 12px; display: flex; flex-direction: column; gap: 4px;
+    overflow-y: auto;
+  }
+  nav h1 { font-size: 15px; font-weight: 700; margin: 0 8px 16px; letter-spacing: .2px; }
+  nav a {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 12px; border-radius: 8px;
+    color: var(--side-ink); text-decoration: none;
+  }
+  nav a:hover { background: rgba(255,255,255,.07); }
+  nav a:focus-visible, button:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+  nav a.active { background: rgba(255,255,255,.13); }
+  nav .dot { width: 9px; height: 9px; border-radius: 50%; background: #5b6483; flex: none; }
+  nav .dot.on { background: var(--online); }
+  nav .dot.off { background: var(--crit); }
+  nav .label { display: flex; flex-direction: column; min-width: 0; }
+  nav .label b { font-weight: 600; font-size: 14px; }
+  nav .label small { color: var(--side-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* ---- contenuto ---- */
+  main { flex: 1; min-width: 0; overflow-y: auto; padding: 28px 32px 48px; }
+  header.top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin-bottom: 4px; }
+  header.top h2 { margin: 0; font-size: 28px; letter-spacing: -.3px; }
+  .pill { font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .pill.on { color: var(--online); border-color: var(--online); }
+  .pill.off { color: var(--crit); border-color: var(--crit); }
+  .sub { color: var(--muted); font-size: 14px; margin: 0 0 24px; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
+  section.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+  section.panel h3 { margin: 0 0 14px; font-size: 15px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  section.panel h3 span { color: var(--muted); font-weight: 400; font-size: 13px; }
+  .wide { grid-column: 1 / -1; }
+
+  .big { font-size: 40px; font-weight: 700; letter-spacing: -1px; line-height: 1; }
+  .big small { font-size: 18px; font-weight: 500; color: var(--muted); margin-left: 2px; }
+  .row { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--muted); margin: 6px 0 4px; }
+  .row b { color: var(--ink); font-weight: 600; }
+  .bar { height: 10px; background: var(--track); border-radius: 5px; overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 5px; transition: width .6s ease, background-color .3s; }
+  .metric + .metric { margin-top: 16px; }
+  .spark { width: 100%; height: 56px; display: block; margin-top: 10px; }
+  .cores { display: grid; grid-template-columns: repeat(auto-fill, minmax(26px, 1fr)); gap: 4px; margin-top: 14px; align-items: end; height: 48px; }
+  .cores div { background: var(--track); border-radius: 3px; position: relative; height: 100%; overflow: hidden; }
+  .cores div i { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 3px; transition: height .6s ease; }
+  .empty { padding: 48px 24px; text-align: center; color: var(--muted); background: var(--panel); border: 1px dashed var(--line); border-radius: 12px; line-height: 1.6; }
+  .empty b { color: var(--ink); display: block; font-size: 18px; margin-bottom: 6px; }
+  .empty code { background: var(--track); padding: 2px 6px; border-radius: 4px; font-size: 13px; }
+  .stale { margin: 0 0 16px; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--crit); color: var(--crit); font-size: 14px; }
+  .temp { color: var(--muted); font-size: 14px; margin-top: 10px; }
+
+  @media (max-width: 760px) {
+    body { flex-direction: column; }
+    nav { width: 100%; flex-direction: row; overflow-x: auto; padding: 10px; gap: 6px; }
+    nav h1 { display: none; }
+    nav a { flex: none; padding: 8px 12px; }
+    nav .label small { display: none; }
+    main { padding: 20px 16px 40px; }
+    .grid { grid-template-columns: 1fr; }
+    header.top h2 { font-size: 24px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .bar i, .cores div i { transition: none; }
+  }
+</style>
+</head>
+<body>
+<nav id="nav" aria-label="Dispositivi"></nav>
+<main id="main"></main>
+
+<script>
+/* ============================================================
+   CONFIGURAZIONE
+   Se in Tailscale hai attivato MagicDNS puoi sostituire gli IP
+   con i nomi (es. "pclinux"). agent: null = nessun agent ancora.
+   ============================================================ */
+const PORT = 8000;
+const DEVICES = [
+  { id: "pclinux",   name: "pclinux",   os: "ArchLinux",  host: "100.64.0.11", agent: true },
+  { id: "pcwindows", name: "pcwindows", os: "Windows 11", host: "100.64.0.12", agent: true },
+  { id: "telefono1",      name: "telefono1",      os: "Android 16", host: "100.64.0.13", agent: false, model: "telefono 1" },
+  { id: "telefono2",   name: "telefono2",   os: "Android 13", host: "100.64.0.14", agent: false, model: "telefono 2" },
+];
+const POLL_MS = 2000;          // intervallo con dispositivo online
+const POLL_OFFLINE_MS = 8000;  // intervallo con dispositivo offline
+const TIMEOUT_MS = 2500;
+const HISTORY = 60;            // punti dello storico nei mini-grafici
+
+/* ============================================================ */
+const state = {};
+DEVICES.forEach(d => state[d.id] = { status: d.agent ? "pending" : "noagent", data: null, lastOk: 0, cpuHist: [], gpuHist: [] });
+let current = (location.hash || "").slice(1) || DEVICES[0].id;
+if (!state[current]) current = DEVICES[0].id;
+
+const $ = s => document.querySelector(s);
+const gb = b => (b / 1024 ** 3);
+const fmtGB = b => { const v = gb(b); return (v >= 100 ? v.toFixed(0) : v.toFixed(1)) + " GB"; };
+const level = p => p >= 90 ? "var(--crit)" : p >= 70 ? "var(--warn)" : "var(--ok)";
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function fmtUptime(s) {
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return (d ? d + " g " : "") + (h || d ? h + " h " : "") + m + " min";
+}
+
+/* ---------- polling ---------- */
+async function poll(dev) {
+  const st = state[dev.id];
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  try {
+    const r = await fetch(`http://${dev.host}:${PORT}/stats`, { signal: ctrl.signal, cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const data = await r.json();
+    st.data = data; st.status = "online"; st.lastOk = Date.now();
+    st.cpuHist.push(data.cpu.usage_percent);
+    st.gpuHist.push(data.gpus && data.gpus[0] ? data.gpus[0].usage_percent : null);
+    if (st.cpuHist.length > HISTORY) { st.cpuHist.shift(); st.gpuHist.shift(); }
+  } catch (e) {
+    st.status = "offline";
+  } finally {
+    clearTimeout(t);
+    render();
+    setTimeout(() => poll(dev), st.status === "online" ? POLL_MS : POLL_OFFLINE_MS);
+  }
+}
+
+/* ---------- componenti ---------- */
+function bar(p) {
+  p = Math.max(0, Math.min(100, p || 0));
+  return `<div class="bar" role="progressbar" aria-valuenow="${p.toFixed(0)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p}%;background:${level(p)}"></i></div>`;
+}
+function spark(values) {
+  const pts = values.map((v, i) => [i, v]).filter(p => p[1] !== null);
+  if (pts.length < 2) return `<svg class="spark" viewBox="0 0 ${HISTORY} 100" preserveAspectRatio="none"></svg>`;
+  const off = HISTORY - values.length;
+  const line = pts.map(([i, v]) => `${i + off},${100 - v}`).join(" ");
+  const area = `${pts[0][0] + off},100 ${line} ${pts[pts.length - 1][0] + off},100`;
+  return `<svg class="spark" viewBox="0 0 ${HISTORY - 1} 100" preserveAspectRatio="none" aria-hidden="true">
+    <line x1="0" x2="${HISTORY}" y1="50" y2="50" stroke="var(--line)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-dasharray="3 4"/>
+    <polygon points="${area}" fill="var(--ok)" opacity=".14"/>
+    <polyline points="${line}" fill="none" stroke="var(--ok)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`;
+}
+function metric(label, p, left, right) {
+  return `<div class="metric"><div class="row"><b>${label}</b><span class="num"><b>${p.toFixed(1)}%</b></span></div>${bar(p)}
+    <div class="row"><span class="num">${left}</span><span class="num">${right}</span></div></div>`;
+}
+
+/* ---------- viste ---------- */
+function renderNav() {
+  $("#nav").innerHTML = `<h1>omniDashboard</h1>` + DEVICES.map(d => {
+    const s = state[d.id].status;
+    const cls = s === "online" ? "on" : s === "offline" ? "off" : "";
+    const sub = s === "online" ? "online" : s === "offline" ? "offline" : s === "noagent" ? "nessun agent" : "connessione…";
+    return `<a href="#${d.id}" class="${d.id === current ? "active" : ""}" ${d.id === current ? 'aria-current="page"' : ""}>
+      <span class="dot ${cls}"></span><span class="label"><b>${esc(d.name)}</b><small>${sub}</small></span></a>`;
+  }).join("");
+}
+
+function renderDevice(d) {
+  const st = state[d.id];
+  const pillCls = st.status === "online" ? "on" : st.status === "offline" ? "off" : "";
+  const pillTxt = st.status === "online" ? "online" : st.status === "offline" ? "offline" : st.status === "noagent" ? "nessun agent" : "connessione…";
+  let html = `<header class="top"><h2>${esc(d.name)}</h2><span class="pill ${pillCls}">${pillTxt}</span></header>`;
+
+  if (st.status === "noagent") {
+    return html + `<p class="sub">${esc(d.model || "")} · ${esc(d.os)} · ${esc(d.host)}</p>
+      <div class="empty"><b>Agent Android non ancora disponibile</b>
+      Questo telefono comparirà qui quando l'agent Android sarà pronto (Fase 3).<br>
+      Quando lo avrai avviato, imposta <code>agent: true</code> per questo dispositivo in <code>DEVICES</code>.</div>`;
+  }
+  if (!st.data) {
+    return html + `<p class="sub">${esc(d.os)} · ${esc(d.host)}</p>` + (st.status === "offline" ? offlineBox(d) : `<div class="empty">Connessione in corso…</div>`);
+  }
+
+  const x = st.data;
+  html += `<p class="sub">${esc(x.device.os)} · ${esc(d.host)} · acceso da ${fmtUptime(x.device.uptime_seconds)}</p>`;
+  if (st.status === "offline") {
+    const ago = Math.round((Date.now() - st.lastOk) / 1000);
+    html += `<div class="stale" role="alert">Dispositivo non raggiungibile. Questi sono gli ultimi dati, di ${ago} secondi fa. Riprovo ogni ${POLL_OFFLINE_MS / 1000} secondi.</div>`;
+  }
+
+  /* CPU */
+  const cpu = x.cpu;
+  const cores = (cpu.per_core_percent || []).map(p => `<div title="${p.toFixed(0)}%"><i style="height:${p}%;background:${level(p)}"></i></div>`).join("");
+  const cpuPanel = `<section class="panel"><h3>CPU <span>${cpu.cores_physical} core · ${cpu.cores_logical} thread${cpu.freq_mhz ? " · " + (cpu.freq_mhz / 1000).toFixed(2) + " GHz" : ""}</span></h3>
+    <div class="big num">${cpu.usage_percent.toFixed(1)}<small>%</small></div>
+    ${spark(st.cpuHist)}<div class="cores">${cores}</div>
+    <div class="temp num">Temperatura: ${cpu.temperature_c != null ? cpu.temperature_c.toFixed(0) + " °C" : "non disponibile"}</div></section>`;
+
+  /* GPU + VRAM */
+  let gpuPanel;
+  if (x.gpu_available && x.gpus.length) {
+    gpuPanel = x.gpus.map((g, i) => `<section class="panel"><h3>GPU <span>${esc(g.name)}</span></h3>
+      <div class="big num">${g.usage_percent.toFixed(0)}<small>%</small></div>
+      ${i === 0 ? spark(st.gpuHist) : ""}
+      ${metric("VRAM", g.vram_usage_percent, fmtGB(g.vram_used_bytes) + " usati", fmtGB(g.vram_total_bytes) + " totali")}
+      <div class="temp num">Temperatura: ${g.temperature_c != null ? g.temperature_c + " °C" : "n/d"} · Consumo: ${g.power_w != null ? g.power_w.toFixed(0) + " W" : "n/d"}</div></section>`).join("");
+  } else {
+    gpuPanel = `<section class="panel"><h3>GPU</h3><p class="temp">Nessuna GPU NVIDIA rilevata dall'agent.</p></section>`;
+  }
+
+  /* RAM */
+  const r = x.ram;
+  const ramPanel = `<section class="panel"><h3>RAM</h3>
+    ${metric("Memoria", r.usage_percent, fmtGB(r.used_bytes) + " usati", fmtGB(r.total_bytes) + " totali")}
+    ${r.swap_total_bytes ? metric("Swap", r.swap_percent, fmtGB(r.swap_used_bytes) + " usati", fmtGB(r.swap_total_bytes) + " totali") : ""}</section>`;
+
+  /* Dischi (ROM) */
+  const diskPanel = `<section class="panel"><h3>Archiviazione (ROM)</h3>` +
+    (x.disks.length ? x.disks.map(k => metric(esc(k.mountpoint) + ` <span style="color:var(--muted);font-weight:400">${esc(k.fstype)}</span>`, k.usage_percent,
+      fmtGB(k.used_bytes) + " usati", fmtGB(k.free_bytes) + " liberi su " + fmtGB(k.total_bytes))).join("") : `<p class="temp">Nessun disco rilevato.</p>`) + `</section>`;
+
+  return html + `<div class="grid">${cpuPanel}${gpuPanel}${ramPanel}${diskPanel}</div>`;
+}
+
+function offlineBox(d) {
+  return `<div class="empty"><b>Dispositivo non raggiungibile</b>
+    Nessuna risposta da <code>http://${esc(d.host)}:${PORT}/stats</code>.<br>
+    Controlla che l'agent sia avviato, che il dispositivo sia nella tailnet e, su Windows, che il firewall consenta la porta ${PORT}.<br>
+    Riprovo ogni ${POLL_OFFLINE_MS / 1000} secondi.</div>`;
+}
+
+function render() {
+  renderNav();
+  const d = DEVICES.find(x => x.id === current);
+  const main = $("#main");
+  const scroll = main.scrollTop;
+  main.innerHTML = renderDevice(d);
+  main.scrollTop = scroll;
+  document.title = `${d.name} · omniDashboard`;
+}
+
+window.addEventListener("hashchange", () => {
+  const id = location.hash.slice(1);
+  if (state[id]) { current = id; $("#main").scrollTop = 0; render(); }
+});
+
+render();
+DEVICES.filter(d => d.agent).forEach(poll);
+</script>
+</body>
+</html>
