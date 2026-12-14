@@ -1,0 +1,124 @@
+"""
+Fase 4 - sicurezza e accesso ai file per l'agent.
+
+- Config in agent/agent_config.json (creata al primo avvio, NON metterla su Git):
+    token         segreto da incollare nella dashboard
+    shared_dirs   {"nome": "percorso"}: le uniche cartelle accessibili
+    max_upload_mb limite per file caricato
+- Ogni endpoint /files/* richiede l'header  Authorization: Bearer <token>
+- Nessun percorso puo' uscire dalle cartelle condivise (anche con .. o symlink).
+"""
+import hmac
+import json
+import os
+import secrets
+import tempfile
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse
+
+CONFIG_PATH = Path(__file__).with_name("agent_config.json")
+
+
+def load_config() -> dict:
+    if CONFIG_PATH.exists():
+        return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    cfg = {
+        "token": secrets.token_urlsafe(32),
+        "shared_dirs": {"Download": str(Path.home() / "Downloads")},
+        "max_upload_mb": 500,
+    }
+    CONFIG_PATH.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    try:
+        os.chmod(CONFIG_PATH, 0o600)   # solo il proprietario (Linux)
+    except OSError:
+        pass
+    return cfg
+
+
+CFG = load_config()
+
+
+def require_token(request: Request):
+    header = request.headers.get("authorization", "")
+    given = header[7:] if header.lower().startswith("bearer ") else ""
+    if not hmac.compare_digest(given.encode(), CFG["token"].encode()):
+        raise HTTPException(401, "Token mancante o errato")
+
+
+router = APIRouter(prefix="/files", dependencies=[Depends(require_token)])
+
+
+def _resolve(root: str, rel: str = ""):
+    """Ritorna (cartella_base, percorso_reale) oppure solleva 404/403."""
+    dirs = CFG["shared_dirs"]
+    if root not in dirs:
+        raise HTTPException(404, "Cartella condivisa sconosciuta")
+    base = Path(dirs[root]).expanduser().resolve()
+    target = (base / rel.lstrip("/\\")).resolve()   # resolve() segue anche i symlink
+    if target != base and base not in target.parents:
+        raise HTTPException(403, "Percorso fuori dalla cartella condivisa")
+    return base, target
+
+
+@router.get("/roots")
+def roots():
+    return [{"id": k, "name": k} for k in CFG["shared_dirs"]]
+
+
+@router.get("/list")
+def list_dir(root: str, path: str = ""):
+    base, d = _resolve(root, path)
+    if not d.is_dir():
+        raise HTTPException(404, "Non e' una cartella")
+    items = []
+    try:
+        for e in os.scandir(d):
+            try:
+                st = e.stat()
+                is_dir = e.is_dir()
+            except OSError:
+                continue
+            items.append({"name": e.name, "is_dir": is_dir,
+                          "size": None if is_dir else st.st_size, "modified": st.st_mtime})
+    except PermissionError:
+        raise HTTPException(403, "Permesso negato dal sistema operativo")
+    items.sort(key=lambda i: (not i["is_dir"], i["name"].lower()))
+    rel = "" if d == base else d.relative_to(base).as_posix()
+    return {"path": rel, "items": items}
+
+
+@router.get("/download")
+def download(root: str, path: str):
+    _, f = _resolve(root, path)
+    if not f.is_file():
+        raise HTTPException(404, "File non trovato")
+    return FileResponse(f, filename=f.name)
+
+
+@router.put("/upload")
+async def upload(request: Request, root: str, path: str = "", name: str = "", overwrite: bool = False):
+    """Il corpo della richiesta e' il file grezzo (nessuna dipendenza multipart)."""
+    _, d = _resolve(root, path)
+    fname = Path(name.replace("\\", "/")).name
+    if not d.is_dir() or fname in ("", ".", ".."):
+        raise HTTPException(400, "Cartella o nome file non valido")
+    dest = d / fname
+    if dest.exists() and not overwrite:
+        raise HTTPException(409, "Esiste gia' un file con questo nome")
+    limit = int(CFG.get("max_upload_mb", 500)) * 1024 * 1024
+    size = 0
+    fd, tmp = tempfile.mkstemp(dir=d, suffix=".part")
+    try:
+        with os.fdopen(fd, "wb") as out:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > limit:
+                    raise HTTPException(413, "File troppo grande")
+                out.write(chunk)
+        os.replace(tmp, dest)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+    return {"name": fname, "size": size}

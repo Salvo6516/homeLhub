@@ -17,8 +17,9 @@ import urllib.request
 
 import psutil
 import uvicorn
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fileshare import CFG, CONFIG_PATH, require_token, router as files_router
 
 # --- GPU NVIDIA (opzionale: se non c'e', l'agent funziona lo stesso) ---------
 try:
@@ -32,7 +33,13 @@ except Exception as e:
 app = FastAPI(title="Device Agent")
 
 # Serve alla dashboard (altra origine nel browser). In Fase 4 lo restringeremo.
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=r"^http://(100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])(\.\d{1,3}){2}|localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_methods=["GET", "PUT"],
+    allow_headers=["Authorization"],
+)
+app.include_router(files_router)
 
 
 # --- Campionamento CPU in background -----------------------------------------
@@ -238,7 +245,7 @@ def health():
     return {"status": "ok"}
 
 
-@app.get("/stats")
+@app.get("/stats", dependencies=[Depends(require_token)])
 def stats():
     return {
         "timestamp": time.time(),
@@ -264,4 +271,5 @@ if __name__ == "__main__":
 
     host = args.host or tailscale_ip() or "127.0.0.1"
     print(f"Agent in ascolto su http://{host}:{args.port}/stats")
+    print(f"Token: {CFG['token']}  (config: {CONFIG_PATH})")
     uvicorn.run(app, host=host, port=args.port)
