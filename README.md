@@ -1,2 +1,2 @@
-# omniDashboard
-multi-device diagnostic service
+# HomeLhub
+Multi-Device hub for diagnostics and control
