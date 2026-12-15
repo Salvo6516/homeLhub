@@ -177,8 +177,8 @@ async function poll(dev) {
     st.status = "offline";
   } finally {
     clearTimeout(t);
+    setTimeout(() => poll(dev), st.status === "online" ? POLL_MS : POLL_OFFLINE_MS);   // prima il prossimo giro: un errore di disegno non deve fermare il polling
     render();
-    setTimeout(() => poll(dev), st.status === "online" ? POLL_MS : POLL_OFFLINE_MS);
   }
 }
 
@@ -241,8 +241,8 @@ function renderDevice(d) {
   /* CPU */
   const cpu = x.cpu;
   const cores = (cpu.per_core_percent || []).map(p => `<div title="${p.toFixed(0)}%"><i style="height:${p}%;background:${level(p)}"></i></div>`).join("");
-  const cpuPanel = `<section class="panel"><h3>CPU <span>${cpu.cores_physical} core · ${cpu.cores_logical} thread${cpu.freq_mhz ? " · " + (cpu.freq_mhz / 1000).toFixed(2) + " GHz" : ""}</span></h3>
-    <div class="big num">${cpu.usage_percent.toFixed(1)}<small>%</small></div>
+  const cpuPanel = `<section class="panel"><h3>CPU <span>${cpu.cores_physical ? cpu.cores_physical + " core · " : ""}${cpu.cores_logical} thread${cpu.freq_mhz ? " · " + (cpu.freq_mhz / 1000).toFixed(2) + " GHz" : ""}</span></h3>
+    <div class="big num">${cpu.usage_percent != null ? cpu.usage_percent.toFixed(1) + "<small>%</small>" : "n/d"}</div>
     ${spark(st.cpuHist)}<div class="cores">${cores}</div>
     <div class="temp num">Temperatura: ${cpu.temperature_c != null ? cpu.temperature_c.toFixed(0) + " °C" : "non disponibile"}</div></section>`;
 
@@ -284,7 +284,10 @@ function render() {
   const d = DEVICES.find(x => x.id === current);
   if (!document.activeElement?.closest?.("#stats input")) {   // non cancellare il campo token mentre scrivi
     const main = $("#main"), scroll = main.scrollTop;
-    $("#stats").innerHTML = renderDevice(d);
+    let html;
+    try { html = renderDevice(d); }
+    catch (e) { html = `<div class="empty"><b>Errore di visualizzazione</b>${esc(e.message)}</div>`; }
+    $("#stats").innerHTML = html;
     main.scrollTop = scroll;
   }
   Files.show(d, state[d.id].status);

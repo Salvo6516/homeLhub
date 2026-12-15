@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """
-Agent di diagnostica (Fase 3) - Android / Termux
-Stesso JSON dell'agent desktop su /stats e /health. Solo libreria standard.
+Agent di diagnostica (Fase 3 + 4) - Android / Termux
+Stesso JSON dell'agent desktop su /stats e /health, piu' token e file (/files/*).
+Solo libreria standard.
 
 Avvio:   python agent_android.py --host 100.64.0.13 --name telefono1
 Verifica: python agent_android.py --check     (mostra cosa Android permette di leggere)
+Prima volta con i file: termux-setup-storage  (poi controlla agent_config.json)
 """
 import argparse
 import json
@@ -16,6 +18,9 @@ import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+
+import fileshare_lite as fs
 
 
 # ---------------------------------------------------------------- utilita'
@@ -222,31 +227,67 @@ def build_stats(name):
 
 
 # ---------------------------------------------------------------- server
+# Stesse origini accettate dall'agent dei PC: pagine HTTP da un IP Tailscale o da localhost.
+ORIGIN_RE = re.compile(r"^http://(100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])(\.\d{1,3}){2}|localhost|127\.0\.0\.1)(:\d+)?$")
+
+
 def make_handler(name):
     class H(BaseHTTPRequestHandler):
+        timeout = 120   # un client fermo a meta' upload non blocca il thread per sempre
+
+        def _cors(self):
+            o = self.headers.get("Origin", "")
+            if ORIGIN_RE.match(o):
+                self.send_header("Access-Control-Allow-Origin", o)
+                self.send_header("Vary", "Origin")
+
         def _send(self, code, body):
             raw = json.dumps(body).encode()
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(raw)))
-            self.send_header("Access-Control-Allow-Origin", "*")   # da restringere in Fase 4
+            self._cors()
             self.end_headers()
             self.wfile.write(raw)
 
         def do_OPTIONS(self):
             self.send_response(204)
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Methods", "*")
-            self.send_header("Access-Control-Allow-Headers", "*")
+            self.send_header("Content-Length", "0")
+            self._cors()
+            self.send_header("Access-Control-Allow-Methods", "GET, PUT")
+            self.send_header("Access-Control-Allow-Headers", "Authorization")
             self.end_headers()
 
+        def _route(self, method):
+            u = urlsplit(self.path)
+            q = {k: v[0] for k, v in parse_qs(u.query).items()}
+            root, rel = q.get("root", ""), q.get("path", "")
+            try:
+                if u.path == "/health" and method == "GET":
+                    return self._send(200, {"status": "ok"})
+                fs.require_token(self.headers)
+                if method == "GET" and u.path == "/stats":
+                    return self._send(200, build_stats(name))
+                if method == "GET" and u.path == "/files/roots":
+                    return self._send(200, fs.roots())
+                if method == "GET" and u.path == "/files/list":
+                    return self._send(200, fs.list_dir(root, rel))
+                if method == "GET" and u.path == "/files/download":
+                    return fs.send_download(self, root, rel)
+                if method == "PUT" and u.path == "/files/upload":
+                    ow = q.get("overwrite", "false").lower() == "true"
+                    return self._send(200, fs.receive_upload(self, root, rel, q.get("name", ""), ow))
+                raise fs.HttpError(404, "Non trovato")
+            except fs.HttpError as e:
+                self._send(e.code, {"detail": e.detail})
+            except (BrokenPipeError, ConnectionResetError):
+                pass   # il client ha chiuso a meta' trasferimento
+
         def do_GET(self):
-            if self.path.startswith("/health"):
-                self._send(200, {"status": "ok"})
-            elif self.path.startswith("/stats"):
-                self._send(200, build_stats(name))
-            else:
-                self._send(404, {"error": "not found"})
+            self._route("GET")
+
+        def do_PUT(self):
+            self._route("PUT")
 
         def log_message(self, *a):
             pass
@@ -298,4 +339,8 @@ if __name__ == "__main__":
 
     threading.Thread(target=_cpu_sampler, daemon=True, name="cpu-sampler").start()
     print(f"Agent Android in ascolto su http://{host}:{args.port}/stats")
+    print(f"Token: {fs.CFG['token']}  (config: {fs.CONFIG_PATH})")
+    for n, p in fs.missing_dirs():
+        print(f"ATTENZIONE: la cartella condivisa '{n}' non esiste ({p}). "
+              "Esegui termux-setup-storage o correggi agent_config.json")
     ThreadingHTTPServer((host, args.port), make_handler(args.name)).serve_forever()
