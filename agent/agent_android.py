@@ -113,6 +113,22 @@ def battery():
     _bat = (time.time(), data)
     return data
 
+def battery_info():
+    b = battery()
+    if not b:
+        return None
+    plugged = str(b.get("plugged", "")).upper()
+    status = str(b.get("status", "")).upper()
+    return {
+        "present": True,
+        "percent": b.get("percentage"),
+        "plugged": plugged not in ("", "UNPLUGGED"),
+        "charging": status == "CHARGING",
+        "status": status,
+        "temperature_c": b.get("temperature"),
+        "health": b.get("health"),
+    }
+
 
 def cpu_temp():
     best = None
@@ -222,7 +238,7 @@ def build_stats(name):
         "disks": disks_info(),
         "gpus": [],
         "gpu_available": False,
-        "battery": battery(),
+        "battery": battery_info(),
     }
 
 

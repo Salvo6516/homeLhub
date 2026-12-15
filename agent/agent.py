@@ -175,6 +175,21 @@ def ram_info() -> dict:
         "swap_percent": s.percent,
     }
 
+def battery_info() -> dict:
+    """Portatile: dati batteria. Fisso (nessuna batteria): {"present": False}."""
+    try:
+        b = psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None
+    except Exception:
+        b = None
+    if b is None:
+        return {"present": False}
+    secs = int(b.secsleft)
+    return {
+        "present": True,
+        "percent": round(b.percent, 1),
+        "plugged": b.power_plugged,                 # True / False / None
+        "secs_left": secs if secs >= 0 else None,   # -1 sconosciuto, -2 illimitato (in carica)
+    }
 
 IGNORED_FSTYPES = {"squashfs", "overlay", "tmpfs", "devtmpfs"}
 
@@ -257,6 +272,7 @@ def stats():
         "cpu": cpu_info(),
         "ram": ram_info(),
         "disks": disks_info(),
+        "battery": battery_info(),
         "gpus": gpus_info(),
         "gpu_available": GPU_OK,
     }
