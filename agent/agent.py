@@ -175,6 +175,34 @@ def ram_info() -> dict:
         "swap_percent": s.percent,
     }
 
+def _linux_plugged():
+    """psutil restituisce None con carica limitata o "Not charging": leggo da sysfs."""
+    import os
+    if platform.system() != "Linux":
+        return None
+    root = "/sys/class/power_supply"
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return None
+    for n in names:                      # alimentatore (tipo Mains)
+        try:
+            if open(f"{root}/{n}/type").read().strip() == "Mains":
+                return open(f"{root}/{n}/online").read().strip() == "1"
+        except OSError:
+            pass
+    for n in names:                      # ripiego: stato della batteria
+        try:
+            st = open(f"{root}/{n}/status").read().strip().lower()
+        except OSError:
+            continue
+        if st == "discharging":
+            return False
+        if st:
+            return True
+    return None
+
+
 def battery_info() -> dict:
     """Portatile: dati batteria. Fisso (nessuna batteria): {"present": False}."""
     try:
@@ -183,11 +211,14 @@ def battery_info() -> dict:
         b = None
     if b is None:
         return {"present": False}
+    plugged = b.power_plugged
+    if plugged is None:
+        plugged = _linux_plugged()
     secs = int(b.secsleft)
     return {
         "present": True,
         "percent": round(b.percent, 1),
-        "plugged": b.power_plugged,                 # True / False / None
+        "plugged": plugged,                         # True / False / None
         "secs_left": secs if secs >= 0 else None,   # -1 sconosciuto, -2 illimitato (in carica)
     }
 
