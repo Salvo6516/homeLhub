@@ -1,0 +1,14 @@
+[Unit]
+Description=homeLhub agent
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+User=@USER@
+WorkingDirectory=@AGENT_DIR@
+ExecStart=@AGENT_DIR@/.venv/bin/python agent.py --host @HOST@
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

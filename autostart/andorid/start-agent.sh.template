@@ -1,0 +1,23 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# Generato da install.sh - avvio agent Android da Termux:Boot.
+AGENT_DIR="@AGENT_DIR@"
+HOST="@HOST@"
+NAME="@NAME@"
+LOG="$HOME/agent.log"
+
+termux-wake-lock
+
+# gia' in esecuzione: non avviarne un secondo
+pgrep -f agent_android.py >/dev/null 2>&1 && exit 0
+
+(
+  cd "$AGENT_DIR" || { echo "[$(date)] cartella $AGENT_DIR non trovata" >> "$LOG"; exit 1; }
+  while true; do
+    # aspetta che Tailscale abbia assegnato l'IP, altrimenti il bind fallisce
+    until python -c "import socket;socket.socket().bind(('$HOST',0))" 2>/dev/null; do sleep 5; done
+    echo "[$(date)] avvio agent" >> "$LOG"
+    python agent_android.py --host "$HOST" --name "$NAME" >> "$LOG" 2>&1
+    echo "[$(date)] agent terminato (codice $?), riprovo tra 5 secondi" >> "$LOG"
+    sleep 5
+  done
+) &
