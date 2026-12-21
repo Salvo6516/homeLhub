@@ -21,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 import fileshare_lite as fs
+import fileshare_lite as nl
 
 
 # ---------------------------------------------------------------- utilita'
@@ -334,6 +335,10 @@ def make_handler(name):
                     return self._send(200, media_status())
                 if method == "POST" and u.path == "/media/command":
                     return self._send(200, media_command(q.get("action", ""), q.get("value")))
+                if method == "GET" and u.path == "/notifications":
+                    return self._send(200, nl.status())
+                if method == "POST" and u.path == "/notifications":
+                    return self._send(200, nl.receive(self))
                 raise fs.HttpError(404, "Non trovato")
             except fs.HttpError as e:
                 self._send(e.code, {"detail": e.detail})
