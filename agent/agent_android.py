@@ -228,6 +228,43 @@ def uptime():
     except Exception:
         return 0
 
+# ---------------------------------------------------------------- multimedia
+# Termux non puo' controllare i lettori delle altre app: da qui si regola solo il volume.
+def _music_stream():
+    if not shutil.which("termux-volume"):
+        return None
+    try:
+        streams = json.loads(run(["termux-volume"], timeout=5))
+    except Exception:
+        return None
+    return next((s for s in streams if s.get("stream") == "music" and s.get("max_volume")), None)
+
+
+def media_status():
+    m = _music_stream()
+    pct = round(m["volume"] / m["max_volume"] * 100) if m else None
+    return {
+        "available": False,
+        "reason": "Android non permette a Termux di controllare i lettori di altre app: qui si regola solo il volume.",
+        "player": None, "state": "none",
+        "title": None, "artist": None, "album": None, "position_s": None, "length_s": None,
+        "can": {"play_pause": False, "next": False, "previous": False, "volume": pct is not None, "mute": False},
+        "volume_percent": pct, "muted": None,
+    }
+
+
+def media_command(action, value):
+    if action != "volume":
+        raise fs.HttpError(501, "Android non permette a Termux questo comando: solo il volume")
+    try:
+        pct = max(0, min(100, int(value)))
+    except (TypeError, ValueError):
+        raise fs.HttpError(400, "Serve value tra 0 e 100")
+    m = _music_stream()
+    if not m:
+        raise fs.HttpError(503, "termux-volume non disponibile (serve Termux:API)")
+    run(["termux-volume", "music", str(round(pct / 100 * m["max_volume"]))])
+    return {"ok": True}
 
 def build_stats(name):
     return {
@@ -270,7 +307,7 @@ def make_handler(name):
             self.send_response(204)
             self.send_header("Content-Length", "0")
             self._cors()
-            self.send_header("Access-Control-Allow-Methods", "GET, PUT")
+            self.send_header("Access-Control-Allow-Methods", "GET, PUT, POST")
             self.send_header("Access-Control-Allow-Headers", "Authorization")
             self.end_headers()
 
@@ -293,6 +330,10 @@ def make_handler(name):
                 if method == "PUT" and u.path == "/files/upload":
                     ow = q.get("overwrite", "false").lower() == "true"
                     return self._send(200, fs.receive_upload(self, root, rel, q.get("name", ""), ow))
+                if method == "GET" and u.path == "/media/status":
+                    return self._send(200, media_status())
+                if method == "POST" and u.path == "/media/command":
+                    return self._send(200, media_command(q.get("action", ""), q.get("value")))
                 raise fs.HttpError(404, "Non trovato")
             except fs.HttpError as e:
                 self._send(e.code, {"detail": e.detail})
@@ -304,6 +345,9 @@ def make_handler(name):
 
         def do_PUT(self):
             self._route("PUT")
+
+        def do_POST(self):
+            self._route("POST")
 
         def log_message(self, *a):
             pass

@@ -20,6 +20,7 @@ import uvicorn
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fileshare import CFG, CONFIG_PATH, require_token, router as files_router
+from media import router as media_router
 
 # --- GPU NVIDIA (opzionale: se non c'e', l'agent funziona lo stesso) ---------
 try:
@@ -36,10 +37,11 @@ app = FastAPI(title="Device Agent")
 app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=r"^http://(100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])(\.\d{1,3}){2}|localhost|127\.0\.0\.1)(:\d+)?$",
-    allow_methods=["GET", "PUT"],
+    allow_methods=["GET", "PUT", "POST"],
     allow_headers=["Authorization"],
 )
 app.include_router(files_router)
+app.include_router(media_router)
 
 
 # --- Campionamento CPU in background -----------------------------------------
