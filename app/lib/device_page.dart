@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'device_form.dart';
 import 'devices.dart';
+import 'files_page.dart';
 import 'panels.dart';
 
 class StatusLabel extends StatelessWidget {
@@ -78,6 +79,17 @@ class DevicePage extends StatelessWidget {
               if (s.status == Status.auth) const Text('Token mancante o errato: correggilo da Modifica.'),
               if (s.status == Status.online) ...[
                 ..._stats(s.stats!),
+                Card(
+                  margin: const EdgeInsets.only(top: 16),
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    leading: const Icon(Icons.folder_outlined),
+                    title: const Text('File'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(builder: (_) => FilesPage(store: store, device: d))),
+                  ),
+                ),
                 MediaPanel(store: store, device: d),
                 NotificationsPanel(store: store, device: d),
               ],

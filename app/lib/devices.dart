@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'storage.dart';
+import 'transfers.dart';
 
 class Device {
   Device({required this.id, required this.name, required this.host, this.port = 8000, required this.token});
@@ -23,6 +24,7 @@ class Device {
 
 class AgentException implements Exception {
   const AgentException(this.message);
+  AgentException.fromResponse(int status, List<int> body) : message = agentDetail(status, body);
   final String message;
   @override
   String toString() => message;
@@ -47,6 +49,7 @@ class DeviceStore extends ChangeNotifier {
 
   final http.Client _client;
   final DeviceStorage storage;
+  late final transfers = Transfers(_client);
   final Map<String, DeviceState> _states = {};
   List<Device> devices = [];
   bool loaded = false;
@@ -132,8 +135,8 @@ class DeviceStore extends ChangeNotifier {
     _changed();
   }
 
-  /// Richiesta singola all'agent (media, notifiche). Lancia [AgentException] con un testo leggibile.
-  Future<Map<String, dynamic>> request(Device d, String path,
+  /// Richiesta singola all'agent (media, notifiche, elenchi). Lancia [AgentException] con un testo leggibile.
+  Future<Object?> requestJson(Device d, String path,
       {bool post = false, Map<String, String>? query}) async {
     final uri = d.uri(path, query);
     final http.Response r;
@@ -145,15 +148,19 @@ class DeviceStore extends ChangeNotifier {
     } catch (e) {
       throw AgentException('Connessione non riuscita: $e');
     }
-    Object? body;
+    if (r.statusCode != 200) throw AgentException.fromResponse(r.statusCode, r.bodyBytes);
     try {
-      body = jsonDecode(utf8.decode(r.bodyBytes));
+      return jsonDecode(utf8.decode(r.bodyBytes));
     } on FormatException {
-      body = null;
+      throw const AgentException("Risposta non valida dall'agent");
     }
-    if (r.statusCode == 200 && body is Map<String, dynamic>) return body;
-    final detail = body is Map ? body['detail'] : null;
-    throw AgentException(detail is String ? detail : 'Errore HTTP ${r.statusCode}');
+  }
+
+  Future<Map<String, dynamic>> request(Device d, String path,
+      {bool post = false, Map<String, String>? query}) async {
+    final body = await requestJson(d, path, post: post, query: query);
+    if (body is Map<String, dynamic>) return body;
+    throw const AgentException("Risposta non valida dall'agent");
   }
 
   void _changed() {
@@ -164,6 +171,7 @@ class DeviceStore extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _timer?.cancel();
+    transfers.dispose();
     _client.close();
     super.dispose();
   }

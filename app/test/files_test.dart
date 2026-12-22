@@ -1,0 +1,159 @@
+// Trasferimenti contro un server HTTP locale, navigazione con risposte finte.
+import 'dart:io';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:homelhub/devices.dart';
+import 'package:homelhub/files_page.dart';
+import 'package:homelhub/transfers.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart' show MaterialApp;
+
+void main() {
+  test('nomi e dimensioni', () {
+    expect(safeName('../../etc/passwd'), '_.._etc_passwd');
+    expect(safeName(r'a\b:c?.txt'), 'a_b_c_.txt');
+    expect(safeName('..'), 'file');
+    expect(fileSize(500), '500 B');
+    expect(fileSize(1536), '1.5 KB');
+    expect(fileSize(5 * 1024 * 1024 * 1024), '5.0 GB');
+  });
+
+  test('download e upload', () async {
+    HttpOverrides.global = null; // flutter_test blocca la rete: qui serve quella locale
+    final dir = await Directory.systemTemp.createTemp('homelhub');
+    final server = await HttpServer.bind('127.0.0.1', 0);
+    final client = http.Client();
+    addTearDown(() async {
+      client.close();
+      await server.close(force: true);
+      await dir.delete(recursive: true);
+    });
+    final data = List.generate(300000, (i) => i % 251);
+    var received = <int>[];
+    server.listen((r) async {
+      if (r.uri.path == '/files/download') {
+        if (r.uri.queryParameters['path'] == 'manca') {
+          r.response.statusCode = 404;
+          r.response.write('{"detail": "File non trovato"}');
+        } else if (r.uri.queryParameters['path'] == 'fermo') {
+          r.response.bufferOutput = false;
+          r.response.contentLength = 100;
+          r.response.add([1]);
+          await r.response.flush();
+          return; // resta appeso: serve per l'annullamento
+        } else {
+          r.response.contentLength = data.length;
+          r.response.add(data);
+        }
+      } else {
+        expect(r.uri.queryParameters['name'], 'è uno & due.bin');
+        expect(r.headers.value('authorization'), 'Bearer t');
+        received = [await for (final c in r) ...c];
+        expect(r.contentLength, received.length);
+        r.response.write('{"name": "x", "size": 1}');
+      }
+      await r.response.close();
+    });
+    final d = Device(id: '1', name: 'pc', host: '127.0.0.1', port: server.port, token: 't');
+    final t = Transfers(client, downloadDir: dir);
+
+    await t.download(d, 'R', 'a/foto.jpg', 'foto.jpg', null);
+    await t.download(d, 'R', 'a/foto.jpg', 'foto.jpg', null);
+    expect(t.items.map((x) => x.error), [null, null]);
+    expect(await File('${dir.path}/foto.jpg').readAsBytes(), data);
+    expect(await File('${dir.path}/foto (1).jpg').exists(), isTrue);
+
+    await t.download(d, 'R', 'manca', 'manca', null);
+    expect(t.items.first.error, 'File non trovato');
+
+    final stuck = t.download(d, 'R', 'fermo', 'fermo', null);
+    while (t.items.first.done == 0) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    t.items.first.cancel();
+    await stuck.timeout(const Duration(seconds: 5));
+    expect(t.items.first.error, 'Annullato');
+
+    await t.upload(d, 'R', '', File('${dir.path}/foto.jpg'), 'è uno & due.bin', overwrite: false);
+    expect(t.items.first.error, isNull);
+    expect(received, data);
+    expect(dir.listSync().where((f) => f.path.endsWith('.part')), isEmpty);
+  });
+
+  test('ordinamento: cartelle sempre prima', () {
+    Entry e(String n, bool dir, int size) => Entry({'name': n, 'is_dir': dir, 'size': size, 'modified': 1.0});
+    final items = [e('b.txt', false, 1), e('Zeta', true, 0), e('A.txt', false, 9)];
+    expect(sortEntries(items, SortBy.name, true).map((x) => x.name), ['Zeta', 'A.txt', 'b.txt']);
+    expect(sortEntries(items, SortBy.size, true).map((x) => x.name), ['Zeta', 'b.txt', 'A.txt']);
+    expect(sortEntries(items, SortBy.size, false).map((x) => x.name), ['Zeta', 'A.txt', 'b.txt']);
+  });
+
+  testWidgets('file manager: navigazione, selezione, trascinamento', (t) async {
+    final uploads = <String>[];
+    final store = DeviceStore(
+        client: MockClient.streaming((r, body) async {
+      final path = r.url.queryParameters['path'];
+      if (r.method == 'PUT') {
+        uploads.add('$path/${r.url.queryParameters['name']}');
+        await body.drain<void>();
+      }
+      final reply = switch (r.url.path) {
+        '/files/roots' => '[{"id": "Download", "name": "Download"}]',
+        '/files/upload' => '{"name": "x", "size": 1}',
+        _ when path == 'foto' =>
+          '{"path": "foto", "items": [{"name": "mare.jpg", "is_dir": false, "size": 2048, "modified": 1.0}, {"name": "sole.jpg", "is_dir": false, "size": 1024, "modified": 1.0}]}',
+        _ => '{"path": "", "items": [{"name": "foto", "is_dir": true, "size": null, "modified": 1.0}]}',
+      };
+      return http.StreamedResponse(Stream.value(reply.codeUnits), 200);
+    }));
+    final d = Device(id: '1', name: 'pc', host: 'x', token: 't');
+    await t.pumpWidget(MaterialApp(home: FilesPage(store: store, device: d)));
+    await t.pumpAndSettle();
+
+    // Rilascio sulla cartella: come fa GTK, "exited" arriva prima dei file.
+    final dir = await t.runAsync(() => Directory.systemTemp.createTemp('homelhub'));
+    final file = File('${dir!.path}/è mio.txt')..writeAsStringSync('ciao');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    Future<void> native(String method, Object? args) => t.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'desktop_drop', const StandardMethodCodec().encodeMethodCall(MethodCall(method, args)), (_) {});
+    final at = t.getCenter(find.text('foto'));
+    await native('updated', [at.dx, at.dy]);
+    await t.pump();
+    expect(find.text('Rilascia per caricare in "foto"'), findsOneWidget);
+    await native('exited', null);
+    await t.runAsync(() async {
+      await native('performOperation_linux', ['${file.uri}\r\n${dir.uri}\r\n', [at.dx, at.dy]]);
+      for (var i = 0; i < 100 && uploads.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    });
+    await t.pumpAndSettle();
+    expect(uploads, ['foto/è mio.txt']);
+    expect(find.textContaining('1 elementi ignorati'), findsOneWidget);
+
+    // Un clic seleziona, due aprono.
+    await t.tap(find.text('foto'));
+    await t.pump();
+    expect(find.text('1 di 1 selezionati'), findsOneWidget);
+    await t.tap(find.text('foto'));
+    await t.pumpAndSettle();
+    expect(find.text('mare.jpg'), findsOneWidget);
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyA);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pump();
+    expect(find.text('2 di 2 selezionati · 3.0 KB'), findsOneWidget);
+    await t.tap(find.byTooltip('Vista dettagli'));
+    await t.pumpAndSettle();
+    expect(find.text('File JPG'), findsNWidgets(2));
+    await t.tap(find.byTooltip('Indietro'));
+    await t.pumpAndSettle();
+    expect(find.text('mare.jpg'), findsNothing);
+    await t.tap(find.byTooltip('Avanti'));
+    await t.pumpAndSettle();
+    expect(find.text('mare.jpg'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+}

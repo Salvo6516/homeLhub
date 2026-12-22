@@ -7,8 +7,18 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private lateinit var files: Files
+
+    @Deprecated("FlutterActivity non e' una ComponentActivity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!files.onResult(requestCode, resultCode, data)) super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        files = Files(this)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "it.homelhub/files")
+            .setMethodCallHandler(files)
         val prefs = getSharedPreferences("cfg", MODE_PRIVATE)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "it.homelhub/notifications")
             .setMethodCallHandler { call, result ->
