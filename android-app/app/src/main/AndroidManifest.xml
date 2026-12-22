@@ -6,7 +6,6 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
-    <uses-permission android:name="android.permission.INTERNET" />
     <application android:label="HomeLhub" android:allowBackup="false" android:usesCleartextTraffic="true">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
