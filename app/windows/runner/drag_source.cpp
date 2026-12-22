@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <string>
@@ -372,14 +373,14 @@ class RemoteData : public IDataObject, public IDataObjectAsyncCapability {
     for (size_t i = 0; i < rows_.size(); i++) {
       const Item& item = *rows_[i].item;
       FILEDESCRIPTORW& fd = group->fgd[i];
-      fd.dwFlags = FD_ATTRIBUTES | FD_WRITESTIME | FD_PROGRESSUI | FD_UNICODE;
+      fd.dwFlags = static_cast<DWORD>(FD_ATTRIBUTES | FD_WRITESTIME | FD_PROGRESSUI | FD_UNICODE);
       fd.dwFileAttributes = item.is_dir ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
       ULARGE_INTEGER time;  // secondi dal 1970 -> decimi di microsecondo dal 1601
       time.QuadPart = static_cast<ULONGLONG>(item.mtime + 11644473600LL) * 10000000ULL;
       fd.ftLastWriteTime.dwLowDateTime = time.LowPart;
       fd.ftLastWriteTime.dwHighDateTime = time.HighPart;
       if (!item.is_dir) {
-        fd.dwFlags |= FD_FILESIZE;
+        fd.dwFlags |= static_cast<DWORD>(FD_FILESIZE);
         fd.nFileSizeLow = static_cast<DWORD>(item.size & 0xFFFFFFFF);
         fd.nFileSizeHigh = static_cast<DWORD>(item.size >> 32);
       }
@@ -479,8 +480,8 @@ const EncodableValue& Arg(const EncodableMap& map, const char* key) {
 
 int64_t IntArg(const EncodableMap& map, const char* key) {
   const EncodableValue& value = Arg(map, key);
-  if (const auto* small = std::get_if<int32_t>(&value)) return *small;
-  if (const auto* large = std::get_if<int64_t>(&value)) return *large;
+  if (const auto* narrow = std::get_if<int32_t>(&value)) return *narrow;
+  if (const auto* wide = std::get_if<int64_t>(&value)) return *wide;
   return 0;
 }
 
