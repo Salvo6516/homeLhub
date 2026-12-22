@@ -1,0 +1,136 @@
+import 'package:material_ui/material_ui.dart';
+import 'device_form.dart';
+import 'device_page.dart';
+import 'devices.dart';
+import 'phone.dart';
+import 'phone_page.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(HomeLhubApp(store: DeviceStore()));
+}
+
+class HomeLhubApp extends StatefulWidget {
+  const HomeLhubApp({super.key, required this.store});
+  final DeviceStore store;
+  @override
+  State<HomeLhubApp> createState() => _HomeLhubAppState();
+}
+
+class _HomeLhubAppState extends State<HomeLhubApp> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    // In secondo piano non si interroga nessuno: risparmia batteria sui telefoni.
+    _lifecycle = AppLifecycleListener(onShow: widget.store.start, onHide: widget.store.stop);
+    widget.store.load().then((_) {
+      if (mounted) widget.store.start();
+    });
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    widget.store.dispose();
+    super.dispose();
+  }
+
+  ThemeData _theme(Brightness b) =>
+      ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal, brightness: b));
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        title: 'HomeLhub',
+        theme: _theme(Brightness.light),
+        darkTheme: _theme(Brightness.dark),
+        home: HomePage(store: widget.store),
+      );
+}
+
+class HomePage extends StatelessWidget {
+  const HomePage({super.key, required this.store});
+  final DeviceStore store;
+
+  void _open(BuildContext context, Widget page) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: store,
+        builder: (context, _) => Scaffold(
+          appBar: AppBar(title: const Text('HomeLhub'), actions: [
+            if (Phone.supported)
+              IconButton(
+                tooltip: 'Notifiche di questo telefono',
+                icon: const Icon(Icons.notifications_outlined),
+                onPressed: () => _open(context, PhonePage(store: store)),
+              ),
+          ]),
+          floatingActionButton: store.loaded && store.storageError == null
+              ? FloatingActionButton.extended(
+                  onPressed: () => _open(context, DeviceForm(store: store)),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Aggiungi'))
+              : null,
+          body: _body(context),
+        ),
+      );
+
+  Widget _body(BuildContext context) {
+    if (!store.loaded) return const Center(child: CircularProgressIndicator());
+    if (store.storageError != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text("Non riesco a leggere l'elenco dei dispositivi salvato."),
+            const SizedBox(height: 8),
+            Text(store.storageError!, style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: store.load, child: const Text('Riprova')),
+          ]),
+        ),
+      );
+    }
+    if (store.devices.isEmpty) {
+      return const Center(child: Text('Nessun dispositivo. Aggiungi il primo con IP e token.'));
+    }
+    return GridView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 420, mainAxisExtent: 190, mainAxisSpacing: 12, crossAxisSpacing: 12),
+      itemCount: store.devices.length,
+      itemBuilder: (context, i) {
+        final d = store.devices[i];
+        final s = store.stateOf(d);
+        final stats = s.status == Status.online ? s.stats : null;
+        return Card(
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => _open(context, DevicePage(store: store, id: d.id)),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(
+                      child: Text(d.name,
+                          overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium)),
+                  StatusLabel(s.status),
+                ]),
+                const SizedBox(height: 12),
+                if (stats != null) ...[
+                  Metric('CPU', stats['cpu']?['usage_percent']),
+                  Metric('RAM', stats['ram']?['usage_percent']),
+                  if (stats['battery']?['percent'] != null) Metric('Batteria', stats['battery']['percent']),
+                ] else
+                  Text(s.detail ?? d.host, maxLines: 3, overflow: TextOverflow.ellipsis),
+              ]),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

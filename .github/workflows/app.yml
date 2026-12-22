@@ -1,0 +1,39 @@
+name: App
+on:
+  workflow_dispatch:
+  push:
+    paths: ["app/**", ".github/workflows/app.yml"]
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (repo SHA-256)
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git fetch --depth=1 origin "${{ github.sha }}"
+          git checkout --detach FETCH_HEAD
+      - name: Chiave di firma
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Manca il segreto KEYSTORE_BASE64: senza chiave fissa l'APK non sarebbe aggiornabile"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/homelhub.jks"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable }
+      - run: flutter analyze && flutter test
+        working-directory: app
+      - run: flutter build apk --release --build-number=${{ github.run_number }}
+        working-directory: app
+        env:
+          HOMELHUB_KEYSTORE: ${{ runner.temp }}/homelhub.jks
+          HOMELHUB_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: homelhub-apk
+          path: app/build/app/outputs/flutter-apk/app-release.apk

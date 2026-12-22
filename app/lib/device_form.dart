@@ -1,0 +1,128 @@
+import 'package:material_ui/material_ui.dart';
+import 'devices.dart';
+import 'phone.dart';
+
+String? validateHost(String? v) =>
+    RegExp(r'^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$').hasMatch(v?.trim() ?? '')
+        ? null
+        : 'Solo IP o nome, senza http:// né porta';
+
+String? validatePort(String? v) {
+  final p = int.tryParse(v?.trim() ?? '');
+  return p != null && p > 0 && p < 65536 ? null : 'Porta non valida';
+}
+
+String? validateRequired(String? v) => (v?.trim() ?? '').isEmpty ? 'Obbligatorio' : null;
+
+class DeviceForm extends StatefulWidget {
+  const DeviceForm({super.key, required this.store, this.device});
+  final DeviceStore store;
+  final Device? device;
+  @override
+  State<DeviceForm> createState() => _DeviceFormState();
+}
+
+class _DeviceFormState extends State<DeviceForm> {
+  final _form = GlobalKey<FormState>();
+  late final _name = TextEditingController(text: widget.device?.name);
+  late final _host = TextEditingController(text: widget.device?.host);
+  late final _port = TextEditingController(text: '${widget.device?.port ?? 8000}');
+  late final _token = TextEditingController(text: widget.device?.token);
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    for (final c in [_name, _host, _port, _token]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _run(Future<void> Function() action, {bool toHome = false}) async {
+    final nav = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
+    try {
+      await action();
+      if (!mounted) return;
+      toHome ? nav.popUntil((r) => r.isFirst) : nav.pop();
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('Operazione non riuscita: $e')));
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _save() {
+    if (!_form.currentState!.validate()) return;
+    final d = Device(
+      id: widget.device?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
+      name: _name.text.trim(),
+      host: _host.text.trim(),
+      port: int.parse(_port.text.trim()),
+      token: _token.text.trim(),
+    );
+    _run(() async {
+      await widget.store.put(d);
+      await Phone.sync(d);
+    });
+  }
+
+  Future<void> _remove() async {
+    final d = widget.device!;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Togliere ${d.name}?'),
+        content: const Text('Per aggiungerlo di nuovo servirà il token.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annulla')),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Togli')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _run(() async {
+      await Phone.sync(d, removed: true);
+      await widget.store.remove(d);
+    }, toHome: true);
+  }
+
+  Widget _field(String label, TextEditingController c, String? Function(String?) validator,
+          {bool secret = false, TextInputType? keyboard}) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: TextFormField(
+          controller: c,
+          validator: validator,
+          obscureText: secret,
+          autocorrect: false,
+          enableSuggestions: !secret,
+          keyboardType: keyboard,
+          decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(
+          title: Text(widget.device == null ? 'Nuovo dispositivo' : 'Modifica'),
+          actions: [
+            if (widget.device != null)
+              IconButton(
+                  tooltip: 'Togli',
+                  onPressed: _busy ? null : _remove,
+                  icon: const Icon(Icons.delete_outline)),
+          ],
+        ),
+        body: Form(
+          key: _form,
+          child: ListView(padding: const EdgeInsets.all(16), children: [
+            _field('Nome', _name, validateRequired),
+            _field('IP Tailscale o nome MagicDNS', _host, validateHost),
+            _field('Porta', _port, validatePort, keyboard: TextInputType.number),
+            _field('Token', _token, validateRequired, secret: true),
+            FilledButton(onPressed: _busy ? null : _save, child: const Text('Salva')),
+          ]),
+        ),
+      );
+}
