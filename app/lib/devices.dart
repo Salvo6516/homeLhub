@@ -16,8 +16,16 @@ class Device {
 
   Map<String, dynamic> toJson() => {'id': id, 'name': name, 'host': host, 'port': port, 'token': token};
 
-  Uri uri(String path) => Uri(scheme: 'http', host: host, port: port, path: path);
+  Uri uri(String path, [Map<String, String>? query]) =>
+      Uri(scheme: 'http', host: host, port: port, path: path, queryParameters: query);
   Map<String, String> get headers => {'Authorization': 'Bearer $token'};
+}
+
+class AgentException implements Exception {
+  const AgentException(this.message);
+  final String message;
+  @override
+  String toString() => message;
 }
 
 enum Status { pending, online, auth, error, offline }
@@ -122,6 +130,30 @@ class DeviceStore extends ChangeNotifier {
       s.busy = false;
     }
     _changed();
+  }
+
+  /// Richiesta singola all'agent (media, notifiche). Lancia [AgentException] con un testo leggibile.
+  Future<Map<String, dynamic>> request(Device d, String path,
+      {bool post = false, Map<String, String>? query}) async {
+    final uri = d.uri(path, query);
+    final http.Response r;
+    try {
+      r = await (post ? _client.post(uri, headers: d.headers) : _client.get(uri, headers: d.headers))
+          .timeout(const Duration(seconds: 5));
+    } on TimeoutException {
+      throw const AgentException('Il dispositivo non risponde');
+    } catch (e) {
+      throw AgentException('Connessione non riuscita: $e');
+    }
+    Object? body;
+    try {
+      body = jsonDecode(utf8.decode(r.bodyBytes));
+    } on FormatException {
+      body = null;
+    }
+    if (r.statusCode == 200 && body is Map<String, dynamic>) return body;
+    final detail = body is Map ? body['detail'] : null;
+    throw AgentException(detail is String ? detail : 'Errore HTTP ${r.statusCode}');
   }
 
   void _changed() {

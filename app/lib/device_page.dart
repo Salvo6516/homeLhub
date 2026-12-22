@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'device_form.dart';
 import 'devices.dart';
+import 'panels.dart';
 
 class StatusLabel extends StatelessWidget {
   const StatusLabel(this.status, {super.key});
@@ -75,7 +76,11 @@ class DevicePage extends StatelessWidget {
             body: ListView(padding: const EdgeInsets.all(16), children: [
               if (s.detail != null) Text(s.detail!),
               if (s.status == Status.auth) const Text('Token mancante o errato: correggilo da Modifica.'),
-              if (s.status == Status.online) ..._stats(s.stats!),
+              if (s.status == Status.online) ...[
+                ..._stats(s.stats!),
+                MediaPanel(store: store, device: d),
+                NotificationsPanel(store: store, device: d),
+              ],
             ]),
           );
         },

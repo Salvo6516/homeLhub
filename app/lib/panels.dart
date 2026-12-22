@@ -1,0 +1,201 @@
+// Pannelli Multimedia e Notifiche: si aggiornano solo mentre sono sullo schermo.
+import 'dart:async';
+import 'package:material_ui/material_ui.dart';
+import 'devices.dart';
+
+abstract class DevicePanel extends StatefulWidget {
+  const DevicePanel({super.key, required this.store, required this.device});
+  final DeviceStore store;
+  final Device device;
+}
+
+abstract class _PanelState<T extends DevicePanel> extends State<T> {
+  String get path;
+  Duration get every;
+  Widget content(BuildContext context, Map<String, dynamic> data);
+
+  Map<String, dynamic>? data;
+  String? error;
+  Timer? _timer;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    refresh();
+    _timer = Timer.periodic(every, (_) {
+      final s = WidgetsBinding.instance.lifecycleState;
+      if (s != AppLifecycleState.hidden && s != AppLifecycleState.paused) refresh();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> refresh() async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      final r = await widget.store.request(widget.device, path);
+      if (mounted) setState(() { data = r; error = null; });
+    } catch (e) {
+      if (mounted) setState(() => error = '$e');
+    } finally {
+      _busy = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Card(
+        margin: const EdgeInsets.only(top: 16),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (data != null) content(context, data!),
+            if (data == null && error == null) const LinearProgressIndicator(),
+            if (error != null)
+              Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          ]),
+        ),
+      );
+}
+
+String clock(num seconds) =>
+    '${seconds ~/ 60}:${(seconds % 60).floor().toString().padLeft(2, '0')}';
+
+class MediaPanel extends DevicePanel {
+  const MediaPanel({super.key, required super.store, required super.device});
+  @override
+  State<MediaPanel> createState() => _MediaPanelState();
+}
+
+class _MediaPanelState extends _PanelState<MediaPanel> {
+  double? _volume; // valore scelto col dito, finche' l'agent non lo conferma
+
+  @override
+  String get path => '/media/status';
+  @override
+  Duration get every => const Duration(seconds: 2);
+
+  Future<void> _send(String action, [int? value]) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await widget.store.request(widget.device, '/media/command',
+          post: true, query: {'action': action, if (value != null) 'value': '$value'});
+      await refresh();
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  Future<void> _setVolume(double v) async {
+    await _send('volume', v.round());
+    if (mounted) setState(() => _volume = null);
+  }
+
+  @override
+  Widget content(BuildContext context, Map<String, dynamic> s) {
+    final text = Theme.of(context).textTheme;
+    final can = s['can'] as Map? ?? {};
+    final active = s['available'] == true, playing = s['state'] == 'playing';
+    final length = s['length_s'] as num?, position = s['position_s'] as num? ?? 0;
+    final subtitle = active
+        ? [s['artist'], s['album']].whereType<String>().join(' · ')
+        : '${s['reason'] ?? ''}';
+    final volume = (_volume ?? (s['volume_percent'] as num? ?? 0)).clamp(0, 100).toDouble();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('Multimedia${s['player'] == null ? '' : ' · ${s['player']}'}', style: text.labelLarge),
+      const SizedBox(height: 8),
+      Text(active ? '${s['title'] ?? 'Senza titolo'}' : 'Nessun lettore attivo', style: text.titleMedium),
+      if (subtitle.isNotEmpty) Text(subtitle),
+      if (active && length != null && length > 0) ...[
+        const SizedBox(height: 12),
+        LinearProgressIndicator(value: (position / length).clamp(0, 1).toDouble()),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [Text(clock(position)), Text(clock(length))]),
+      ],
+      if (can['play_pause'] == true || can['next'] == true || can['previous'] == true)
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          IconButton(
+              tooltip: 'Precedente',
+              onPressed: can['previous'] == true ? () => _send('previous') : null,
+              icon: const Icon(Icons.skip_previous)),
+          IconButton.filled(
+              tooltip: playing ? 'Pausa' : 'Riproduci',
+              onPressed: can['play_pause'] == true ? () => _send('toggle') : null,
+              icon: Icon(playing ? Icons.pause : Icons.play_arrow)),
+          IconButton(
+              tooltip: 'Successivo',
+              onPressed: can['next'] == true ? () => _send('next') : null,
+              icon: const Icon(Icons.skip_next)),
+        ]),
+      if (can['volume'] == true)
+        Row(children: [
+          if (can['mute'] == true)
+            IconButton(
+                tooltip: s['muted'] == true ? 'Riattiva audio' : 'Disattiva audio',
+                onPressed: () => _send('mute'),
+                icon: Icon(s['muted'] == true ? Icons.volume_off : Icons.volume_up))
+          else
+            const Icon(Icons.volume_up),
+          Expanded(
+            child: Slider(
+              max: 100,
+              value: volume,
+              label: 'Volume',
+              onChanged: (v) => setState(() => _volume = v),
+              onChangeEnd: _setVolume,
+            ),
+          ),
+          Text('${volume.round()}%'),
+        ]),
+    ]);
+  }
+}
+
+String when(int ms, {DateTime? now}) {
+  final d = DateTime.fromMillisecondsSinceEpoch(ms), n = now ?? DateTime.now();
+  String two(int x) => x.toString().padLeft(2, '0');
+  final time = '${two(d.hour)}:${two(d.minute)}';
+  final today = d.year == n.year && d.month == n.month && d.day == n.day;
+  return today ? time : '${two(d.day)}/${two(d.month)} $time';
+}
+
+class NotificationsPanel extends DevicePanel {
+  const NotificationsPanel({super.key, required super.store, required super.device});
+  @override
+  State<NotificationsPanel> createState() => _NotificationsPanelState();
+}
+
+class _NotificationsPanelState extends _PanelState<NotificationsPanel> {
+  @override
+  String get path => '/notifications';
+  @override
+  Duration get every => const Duration(seconds: 4);
+
+  @override
+  Widget content(BuildContext context, Map<String, dynamic> s) {
+    final text = Theme.of(context).textTheme;
+    final items = s['items'] as List? ?? [];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('Notifiche${items.isEmpty ? '' : ' · ${items.length}'}', style: text.labelLarge),
+      const SizedBox(height: 8),
+      if (s['available'] != true)
+        Text('${s['reason'] ?? 'Notifiche non disponibili.'}')
+      else if (items.isEmpty)
+        const Text('Nessuna notifica.'),
+      for (final n in items) ...[
+        const Divider(),
+        Row(children: [
+          Expanded(child: Text('${n['app'] ?? ''}', style: text.labelMedium)),
+          if (n['time'] is int) Text(when(n['time'] as int), style: text.labelMedium),
+        ]),
+        if ('${n['title'] ?? ''}'.isNotEmpty) Text('${n['title']}', style: text.titleSmall),
+        if ('${n['text'] ?? ''}'.isNotEmpty) Text('${n['text']}'),
+      ],
+    ]);
+  }
+}

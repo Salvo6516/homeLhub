@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:homelhub/device_form.dart';
 import 'package:homelhub/devices.dart';
 import 'package:homelhub/main.dart';
+import 'package:homelhub/panels.dart';
 import 'package:homelhub/storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -16,6 +17,16 @@ const stats = {
   'gpus': [],
   'disks': [],
   'battery': {'present': false},
+};
+
+const media = {
+  'available': true, 'player': 'mpv', 'state': 'playing', 'title': 'Perché no', 'artist': 'Tizio',
+  'album': null, 'position_s': 61.5, 'length_s': 200.0, 'volume_percent': 30, 'muted': false,
+  'can': {'play_pause': true, 'next': true, 'previous': false, 'volume': true, 'mute': true},
+};
+const notifications = {
+  'available': true,
+  'items': [{'app': 'Posta', 'title': 'Ciao', 'text': 'Testo', 'time': 1797949912375}],
 };
 
 class MemoryStorage implements DeviceStorage {
@@ -30,11 +41,25 @@ void main() {
   late MemoryStorage storage;
   final pc = Device(id: '1', name: 'pc', host: '100.64.0.9', token: 'giusto');
 
+  final commands = <String>[];
   DeviceStore newStore() => DeviceStore(
       storage: storage,
-      client: MockClient((r) async => r.headers['Authorization'] == 'Bearer giusto'
-          ? http.Response(jsonEncode(stats), 200)
-          : http.Response('{}', 401)));
+      client: MockClient((r) async {
+        if (r.headers['Authorization'] != 'Bearer giusto') return http.Response('{}', 401);
+        if (r.url.path == '/media/command') {
+          commands.add('${r.method} ${r.url.query}');
+          return r.url.queryParameters['action'] == 'next'
+              ? http.Response('{"detail": "Il lettore ha rifiutato il comando"}', 409)
+              : http.Response('{"ok": true}', 200);
+        }
+        return http.Response.bytes(
+            utf8.encode(jsonEncode(switch (r.url.path) {
+              '/media/status' => media,
+              '/notifications' => notifications,
+              _ => stats,
+            })),
+            200);
+      }));
 
   setUp(() => storage = MemoryStorage());
 
@@ -67,6 +92,13 @@ void main() {
     expect(await File('${f.path}.tmp').exists(), isFalse);
   }, skip: !Platform.isLinux);
 
+  test('orari', () {
+    final d = DateTime(2026, 12, 22, 9, 5);
+    expect(when(d.millisecondsSinceEpoch, now: DateTime(2026, 12, 22, 20)), '09:05');
+    expect(when(d.millisecondsSinceEpoch, now: DateTime(2026, 12, 23)), '22/12 09:05');
+    expect(clock(367.7), '6:07');
+  });
+
   test('validazione', () {
     expect(validateHost('100.64.0.11'), isNull);
     expect(validateHost('pclinux.tail.ts.net'), isNull);
@@ -85,6 +117,18 @@ void main() {
     await t.tap(find.text('pc'));
     await t.pumpAndSettle();
     expect(find.textContaining('acceso da 1 g 1 h'), findsOneWidget);
+    expect(find.text('Perché no'), findsOneWidget);
+    expect(find.text('Tizio'), findsOneWidget);
+    expect(find.text('1:01'), findsOneWidget);
+    await t.tap(find.byTooltip('Pausa'));
+    await t.pumpAndSettle();
+    expect(commands, ['POST action=toggle']);
+    await t.tap(find.byTooltip('Successivo'));
+    await t.pump();
+    await t.pump();
+    expect(find.text('Il lettore ha rifiutato il comando'), findsOneWidget);
+    await t.scrollUntilVisible(find.text('Ciao'), 200, scrollable: find.byType(Scrollable).last);
+    expect(find.text('Posta'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 }
