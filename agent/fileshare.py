@@ -97,6 +97,25 @@ def download(root: str, path: str):
     return FileResponse(f, filename=f.name)
 
 
+@router.post("/mkdir")
+def mkdir(root: str, path: str = "", name: str = ""):
+    """Crea una cartella per il caricamento di cartelle intere. Se esiste gia' va bene cosi'."""
+    _, d = _resolve(root, path)
+    dname = Path(name.replace("\\", "/")).name
+    if not d.is_dir() or dname in ("", ".", ".."):
+        raise HTTPException(400, "Cartella o nome non valido")
+    _, dest = _resolve(root, (Path(path.lstrip("/\\")) / dname).as_posix())   # un symlink non porta fuori
+    try:
+        dest.mkdir(exist_ok=True)
+    except FileExistsError:
+        raise HTTPException(409, "Esiste gia' un file con questo nome")
+    except PermissionError:
+        raise HTTPException(403, "Permesso di scrittura negato dal sistema operativo")
+    except OSError:
+        raise HTTPException(400, "Nome di cartella non valido su questo sistema")
+    return {"name": dname}
+
+
 @router.put("/upload")
 async def upload(request: Request, root: str, path: str = "", name: str = "", overwrite: bool = False):
     """Il corpo della richiesta e' il file grezzo (nessuna dipendenza multipart)."""

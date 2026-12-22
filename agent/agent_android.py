@@ -331,6 +331,8 @@ def make_handler(name):
                 if method == "PUT" and u.path == "/files/upload":
                     ow = q.get("overwrite", "false").lower() == "true"
                     return self._send(200, fs.receive_upload(self, root, rel, q.get("name", ""), ow))
+                if method == "POST" and u.path == "/files/mkdir":
+                    return self._send(200, fs.make_dir(root, rel, q.get("name", "")))
                 if method == "GET" and u.path == "/media/status":
                     return self._send(200, media_status())
                 if method == "POST" and u.path == "/media/command":

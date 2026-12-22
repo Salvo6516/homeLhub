@@ -16,6 +16,7 @@ class Transfer {
   int? total;
   int done = 0;
   String? result, error;
+  bool refused = false; // errore dell'agent su questo file: gli altri possono riuscire
   File? file; // copia locale di un download riuscito (non su Android)
   bool get running => result == null && error == null;
 
@@ -92,6 +93,7 @@ class Transfers extends ChangeNotifier {
     try {
       t.result = await work();
     } catch (e) {
+      t.refused = e is AgentException;
       t.error = t._reason ?? (e is http.ClientException ? 'Connessione interrotta: ${e.message}' : '$e');
     } finally {
       watchdog.cancel();
@@ -152,7 +154,7 @@ class Transfers extends ChangeNotifier {
     return t;
   }
 
-  Future<void> upload(Device d, String root, String path, File file, String name,
+  Future<Transfer> upload(Device d, String root, String path, File file, String name,
       {required bool overwrite}) async {
     final t = Transfer(d, name, null, upload: true);
     await _run(t, () async {
@@ -169,6 +171,7 @@ class Transfers extends ChangeNotifier {
       if (r.statusCode != 200) throw AgentException.fromResponse(r.statusCode, reply);
       return 'Caricato';
     });
+    return t;
   }
 
   @override

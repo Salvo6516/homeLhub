@@ -101,9 +101,10 @@ void main() {
         uploads.add('$path/${r.url.queryParameters['name']}');
         await body.drain<void>();
       }
+      if (r.url.path == '/files/mkdir') uploads.add('mkdir $path/${r.url.queryParameters['name']}');
       final reply = switch (r.url.path) {
         '/files/roots' => '[{"id": "Download", "name": "Download"}]',
-        '/files/upload' => '{"name": "x", "size": 1}',
+        '/files/upload' || '/files/mkdir' => '{"name": "x", "size": 1}',
         _ when path == 'foto' =>
           '{"path": "foto", "items": [{"name": "mare.jpg", "is_dir": false, "size": 2048, "modified": 1.0}, {"name": "sole.jpg", "is_dir": false, "size": 1024, "modified": 1.0}]}',
         _ => '{"path": "", "items": [{"name": "foto", "is_dir": true, "size": null, "modified": 1.0}]}',
@@ -116,7 +117,10 @@ void main() {
 
     // Rilascio sulla cartella: come fa GTK, "exited" arriva prima dei file.
     final dir = await t.runAsync(() => Directory.systemTemp.createTemp('homelhub'));
-    final file = File('${dir!.path}/è mio.txt')..writeAsStringSync('ciao');
+    final sub = Directory('${dir!.path}/viaggio/giorno 1')..createSync(recursive: true);
+    File('${sub.path}/a.jpg').writeAsStringSync('a');
+    Link('${sub.path}/giro').createSync('..');
+    final file = File('${dir.path}/è mio.txt')..writeAsStringSync('ciao');
     addTearDown(() => dir.deleteSync(recursive: true));
     Future<void> native(String method, Object? args) => t.binding.defaultBinaryMessenger.handlePlatformMessage(
         'desktop_drop', const StandardMethodCodec().encodeMethodCall(MethodCall(method, args)), (_) {});
@@ -126,14 +130,17 @@ void main() {
     expect(find.text('Rilascia per caricare in "foto"'), findsOneWidget);
     await native('exited', null);
     await t.runAsync(() async {
-      await native('performOperation_linux', ['${file.uri}\r\n${dir.uri}\r\n', [at.dx, at.dy]]);
-      for (var i = 0; i < 100 && uploads.isEmpty; i++) {
+      await native('performOperation_linux', ['${file.uri}\r\n${sub.parent.uri}\r\nsmb://altrove/x\r\n', [at.dx, at.dy]]);
+      for (var i = 0; i < 100 && uploads.length < 4; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
     });
     await t.pumpAndSettle();
-    expect(uploads, ['foto/è mio.txt']);
+    expect(uploads, ['foto/è mio.txt', 'mkdir foto/viaggio', 'mkdir foto/viaggio/giorno 1', 'foto/viaggio/giorno 1/a.jpg']);
     expect(find.textContaining('1 elementi ignorati'), findsOneWidget);
+    await t.pump(const Duration(seconds: 5));
+    await t.pumpAndSettle();
+    expect(find.text('"viaggio": 1 file caricati'), findsOneWidget);
 
     // Un clic seleziona, due aprono.
     await t.tap(find.text('foto'));
@@ -213,6 +220,31 @@ void main() {
     expect(await need(2), 'local'); // dalla cache
     expect(content, 'dati!');
     expect(downloads, 2);
+
+    // Cartella con un collegamento a se stessa: "io" si apre, ma risulta vuota.
+    messenger.setMockMethodCallHandler(const MethodChannel('it.homelhub/drag'), (c) async {
+      calls.add(c);
+      return c.method == 'start' ? true : null;
+    });
+    final tree = DeviceStore(
+        client: MockClient((r) async => http.Response(
+            '{"path": "foto", "items": [{"name": "io", "is_dir": true, "size": null, "modified": 1.0}, {"name": "../x", "is_dir": false, "size": 1, "modified": 1.0}]}',
+            200)));
+    await DragOut.start([
+      RemoteFile(tree, Device(id: '2', name: 'pc', host: 'x', token: 't'), 'R', 'foto', 'foto', 0,
+          DateTime(2026), isDir: true)
+    ]);
+    Future<List> list(Object? id) async {
+      await messenger.handlePlatformMessage('it.homelhub/drag',
+          const StandardMethodCodec().encodeMethodCall(MethodCall('list', {'id': id, 'gen': 0})), (_) {});
+      await t.pump();
+      expect(calls.last.method, 'listing');
+      return (calls.last.arguments as Map)['items'] as List;
+    }
+
+    final inside = await list(((calls.last.arguments as List).single as Map)['id']);
+    expect(inside.map((x) => (x as Map)['name']), ['io']);
+    expect(await list((inside.single as Map)['id']), isEmpty);
     await t.pumpWidget(const SizedBox());
   });
 }

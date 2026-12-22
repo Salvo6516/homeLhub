@@ -122,6 +122,24 @@ def _drain(h, n):
         n -= len(c)
 
 
+def make_dir(root, rel, name):
+    """Crea una cartella per il caricamento di cartelle intere. Se esiste gia' va bene cosi'."""
+    _, d = resolve(root, rel)
+    dname = Path(name.replace("\\", "/")).name
+    if not d.is_dir() or dname in ("", ".", ".."):
+        raise HttpError(400, "Cartella o nome non valido")
+    _, dest = resolve(root, (Path(rel.lstrip("/\\")) / dname).as_posix())   # un symlink non porta fuori
+    try:
+        dest.mkdir(exist_ok=True)
+    except FileExistsError:
+        raise HttpError(409, "Esiste gia' un file con questo nome")
+    except PermissionError:
+        raise HttpError(403, "Permesso di scrittura negato dal sistema operativo")
+    except OSError:
+        raise HttpError(400, "Nome di cartella non valido su questo sistema")
+    return {"name": dname}
+
+
 def receive_upload(h, root, rel, name, overwrite):
     _, d = resolve(root, rel)
     fname = Path(name.replace("\\", "/")).name

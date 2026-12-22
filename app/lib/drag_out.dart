@@ -8,12 +8,17 @@ import 'devices.dart';
 import 'transfers.dart';
 
 class RemoteFile {
-  RemoteFile(this.store, this.device, this.root, this.path, this.name, this.size, this.modified);
+  RemoteFile(this.store, this.device, this.root, this.path, this.name, this.size, this.modified,
+      {this.isDir = false, this.ancestors = const {}});
   final DeviceStore store;
   final Device device;
   final String root, path, name;
   final int size;
   final DateTime modified;
+  final bool isDir;
+
+  /// Percorsi reali delle cartelle che la contengono: un collegamento a una di loro sarebbe infinito.
+  final Set<String> ancestors;
   Transfer? _transfer;
 
   String get _key => '${device.id}|$root|$path|$size|${modified.microsecondsSinceEpoch}';
@@ -35,13 +40,7 @@ class DragOut {
     active = true;
     try {
       return active = await _channel.invokeMethod<bool>('start', [
-            for (final f in files)
-              {
-                'id': _register(f),
-                'name': safeName(f.name),
-                'size': f.size,
-                'mtime': f.modified.millisecondsSinceEpoch ~/ 1000,
-              }
+            for (final f in files) _describe(f)
           ]) ??
           false;
     } catch (_) {
@@ -50,10 +49,41 @@ class DragOut {
     }
   }
 
-  static int _register(RemoteFile f) {
-    _files[_nextId] = f;
-    return _nextId++;
+  static Map<String, Object> _describe(RemoteFile f) {
+    final id = _nextId++;
+    _files[id] = f;
+    return {
+      'id': id,
+      'name': f.name,
+      'dir': f.isDir,
+      'size': f.size,
+      'mtime': f.modified.millisecondsSinceEpoch ~/ 1000,
+    };
   }
+
+  static Future<void> _list(RemoteFile f, int id, int gen) async {
+    try {
+      final r = await f.store
+          .request(f.device, '/files/list', query: {'root': f.root, 'path': f.path});
+      final real = r['path'] as String, seen = {...f.ancestors, real};
+      final items = [
+        if (!f.ancestors.contains(real))
+          for (final j in r['items'] as List)
+            if (_validName(j['name'] as String))
+              _describe(RemoteFile(
+                  f.store, f.device, f.root, '${f.path}/${j['name']}', j['name'] as String,
+                  (j['size'] as num?)?.toInt() ?? 0,
+                  DateTime.fromMillisecondsSinceEpoch(((j['modified'] as num) * 1000).round()),
+                  isDir: j['is_dir'] == true, ancestors: seen))
+      ];
+      await _channel.invokeMethod('listing', {'id': id, 'gen': gen, 'items': items});
+    } catch (_) {
+      await _channel.invokeMethod('failed', {'id': id, 'gen': gen});
+    }
+  }
+
+  static bool _validName(String n) =>
+      n.isNotEmpty && n != '.' && n != '..' && !n.contains('/') && !n.contains('\x00');
 
   static Future<void> _onCall(MethodCall call) async {
     if (call.method == 'ended') {
@@ -66,6 +96,7 @@ class DragOut {
     final f = _files[id];
     if (f == null) return;
     if (call.method == 'unused') f._transfer?.cancel('Non serve più');
+    if (call.method == 'list') unawaited(_list(f, id, gen));
     if (call.method == 'need') unawaited(_fetch(f, id, gen));
   }
 

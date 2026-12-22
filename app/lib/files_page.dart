@@ -267,22 +267,28 @@ class _FilesPageState extends State<FilesPage> {
 
   Future<void> _download(List<Entry> entries) async {
     final here = _here!, files = entries.where((e) => !e.isDir).toList();
-    if (files.length < entries.length) _say('Le cartelle non si possono scaricare: scarico solo i file.');
+    if (files.length < entries.length) {
+      _say(DragOut.supported
+          ? 'Per scaricare una cartella trascinala fuori: qui scarico solo i file.'
+          : 'Le cartelle non si possono scaricare: scarico solo i file.');
+    }
     for (final f in files) {
       await widget.store.transfers
           .download(widget.device, here.root, _join(here.path, f.name), f.name, f.size);
     }
   }
 
-  Future<bool> _confirmOverwrite(String name) async =>
+  Future<bool> _confirmOverwrite(String name, {bool folder = false}) async =>
       await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
-          title: const Text('Sovrascrivere?'),
-          content: Text('"$name" esiste già in questa cartella.'),
+          title: Text(folder ? 'Unire le cartelle?' : 'Sovrascrivere?'),
+          content: Text(folder
+              ? '"$name" esiste già: i file con lo stesso nome verranno sostituiti.'
+              : '"$name" esiste già in questa cartella.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Salta')),
-            TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Sovrascrivi')),
+            TextButton(onPressed: () => Navigator.pop(c, true), child: Text(folder ? 'Unisci' : 'Sovrascrivi')),
           ],
         ),
       ) ??
@@ -332,12 +338,12 @@ class _FilesPageState extends State<FilesPage> {
     if (!_selected.contains(e.name)) {
       setState(() { _selected..clear()..add(e.name); _anchor = e.name; });
     }
-    final here = _here!, files = _selection.where((x) => !x.isDir).toList();
-    if (files.isEmpty) return _say('Le cartelle non si possono trascinare fuori: solo i file.');
+    final here = _here!;
     try {
       await DragOut.start([
-        for (final f in files)
-          RemoteFile(widget.store, widget.device, here.root, _join(here.path, f.name), f.name, f.size, f.modified)
+        for (final f in _selection)
+          RemoteFile(widget.store, widget.device, here.root, _join(here.path, f.name), f.name, f.size,
+              f.modified, isDir: f.isDir)
       ]);
     } on PlatformException catch (error) {
       if (mounted) _say(error.message ?? 'Trascinamento non riuscito');
@@ -359,20 +365,77 @@ class _FilesPageState extends State<FilesPage> {
     final folder = _folderAt(d.globalPosition);
     final to = folder == null ? here : (root: here.root, path: _join(here.path, folder));
     try {
-      final files = <LocalFile>[];
+      final files = <LocalFile>[], folders = <Directory>[];
       var skipped = 0;
       for (final f in d.files) {
         if (await FileSystemEntity.isFile(f.path)) {
           files.add((file: File(f.path), name: f.path.split(Platform.pathSeparator).last));
+        } else if (await FileSystemEntity.isDirectory(f.path)) {
+          folders.add(Directory(f.path));
         } else {
           skipped++;
         }
       }
-      if (skipped > 0 && mounted) _say('Si caricano solo file: $skipped elementi ignorati (cartelle o non locali).');
+      if (skipped > 0 && mounted) _say('$skipped elementi ignorati: non sono file di questo computer.');
       await _uploadTo(to, files);
+      for (final d in folders) {
+        await _uploadFolder(to, d);
+      }
     } catch (e) {
       if (mounted) _say('$e');
     }
+  }
+
+  static String _lastPart(String path) =>
+      path.split(Platform.pathSeparator).lastWhere((p) => p.isNotEmpty);
+
+  Future<void> _mkdir(Place at, String name) async {
+    try {
+      await widget.store.request(widget.device, '/files/mkdir',
+          post: true, query: {'root': at.root, 'path': at.path, 'name': name});
+    } on AgentException catch (e) {
+      if (const {'Not Found', 'Non trovato', 'Method Not Allowed'}.contains(e.message)) {
+        throw AgentException("Per ricevere cartelle va aggiornato l'agent di ${widget.device.name}");
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> _uploadFolder(Place to, Directory source) async {
+    final name = _lastPart(source.path);
+    final clash = (await _fetch(to)).any((e) => e.name.toLowerCase() == name.toLowerCase());
+    if (clash && (!mounted || !await _confirmOverwrite(name, folder: true))) return;
+    var done = 0, failed = 0;
+
+    /// Falso: inutile proseguire (annullato, o dispositivo irraggiungibile).
+    Future<bool> walk(Place at, Directory dir) async {
+      final name = _lastPart(dir.path);
+      await _mkdir(at, name);
+      final inside = (root: at.root, path: _join(at.path, name));
+      // I collegamenti si saltano: potrebbero portare fuori dalla cartella o girare in tondo.
+      final entries = await dir.list(followLinks: false).toList()
+        ..sort((a, b) => a.path.compareTo(b.path));
+      for (final e in entries) {
+        if (e is Directory && !await walk(inside, e)) return false;
+        if (e is! File) continue;
+        final t = await widget.store.transfers
+            .upload(widget.device, inside.root, inside.path, e, _lastPart(e.path), overwrite: clash);
+        if (t.error == null) {
+          done++;
+          widget.store.transfers.dismiss(t);
+        } else {
+          failed++;
+          if (!t.refused) return false;
+        }
+      }
+      return true;
+    }
+
+    final whole = await walk(to, source);
+    if (!mounted) return;
+    _say('"$name": $done file caricati${failed > 0 ? ', $failed non riusciti' : ''}'
+        '${whole ? '' : '. Caricamento interrotto'}');
+    if (_here == to) _refresh();
   }
 
   // ---------------------------------------------------------------- interfaccia

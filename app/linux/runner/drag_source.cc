@@ -47,6 +47,12 @@ static const gchar* string_arg(FlValue* map, const char* key) {
   return fl_value_get_string(fl_value_lookup_string(map, key));
 }
 
+static RemoteEntry entry_arg(FlValue* f) {
+  return {int_arg(f, "id"), string_arg(f, "name"),
+          fl_value_get_bool(fl_value_lookup_string(f, "dir")) != FALSE,
+          int_arg(f, "size"), int_arg(f, "mtime")};
+}
+
 static gboolean start_drag(GtkWidget* view, FlValue* args, gchar** error) {
   if (press == nullptr || args == nullptr ||
       fl_value_get_type(args) != FL_VALUE_TYPE_LIST ||
@@ -58,9 +64,7 @@ static gboolean start_drag(GtkWidget* view, FlValue* args, gchar** error) {
   g_clear_pointer(&uris, g_strfreev);
   uris = g_new0(gchar*, n + 1);
   for (size_t i = 0; i < n; i++) {
-    FlValue* f = fl_value_get_list_value(args, i);
-    uris[i] = remote_files_add(int_arg(f, "id"), string_arg(f, "name"),
-                               int_arg(f, "size"), int_arg(f, "mtime"));
+    uris[i] = remote_files_add(entry_arg(fl_value_get_list_value(args, i)));
   }
 
   GdkEvent* origin = press;
@@ -99,6 +103,14 @@ static void on_method_call(FlMethodChannel* channel, FlMethodCall* call,
   } else if (g_str_equal(name, "local")) {
     remote_files_local(int_arg(args, "id"), int_arg(args, "gen"),
                        string_arg(args, "path"));
+    fl_method_call_respond_success(call, nullptr, nullptr);
+  } else if (g_str_equal(name, "listing")) {
+    FlValue* list = fl_value_lookup_string(args, "items");
+    std::vector<RemoteEntry> entries;
+    for (size_t i = 0; i < fl_value_get_length(list); i++) {
+      entries.push_back(entry_arg(fl_value_get_list_value(list, i)));
+    }
+    remote_files_listing(int_arg(args, "id"), int_arg(args, "gen"), entries);
     fl_method_call_respond_success(call, nullptr, nullptr);
   } else if (g_str_equal(name, "failed")) {
     remote_files_failed(int_arg(args, "id"), int_arg(args, "gen"));
