@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'devices.dart';
+import 'drag_out.dart';
 import 'phone.dart';
 import 'transfers.dart';
 
@@ -119,6 +120,7 @@ class _FilesPageState extends State<FilesPage> {
   void initState() {
     super.initState();
     _init();
+    if (DragOut.supported) DragOut.clean().ignore();
   }
 
   // ---------------------------------------------------------------- navigazione
@@ -317,6 +319,31 @@ class _FilesPageState extends State<FilesPage> {
     }
   }
 
+  Offset? _pressedAt;
+
+  void _pointerMove(Entry e, PointerMoveEvent m) {
+    final from = _pressedAt;
+    if (from == null || (m.position - from).distance < 8) return;
+    _pressedAt = null;
+    _dragOut(e);
+  }
+
+  Future<void> _dragOut(Entry e) async {
+    if (!_selected.contains(e.name)) {
+      setState(() { _selected..clear()..add(e.name); _anchor = e.name; });
+    }
+    final here = _here!, files = _selection.where((x) => !x.isDir).toList();
+    if (files.isEmpty) return _say('Le cartelle non si possono trascinare fuori: solo i file.');
+    try {
+      await DragOut.start([
+        for (final f in files)
+          RemoteFile(widget.store, widget.device, here.root, _join(here.path, f.name), f.name, f.size, f.modified)
+      ]);
+    } on PlatformException catch (error) {
+      if (mounted) _say(error.message ?? 'Trascinamento non riuscito');
+    }
+  }
+
   /// Su GTK "uscita" arriva prima del rilascio: la cartella si ricava dalla posizione, non dallo stato.
   String? _folderAt(Offset global) {
     for (final k in _folderKeys.entries) {
@@ -328,7 +355,7 @@ class _FilesPageState extends State<FilesPage> {
 
   Future<void> _dropped(DropDoneDetails d) async {
     final here = _here;
-    if (here == null) return;
+    if (here == null || DragOut.active) return;
     final folder = _folderAt(d.globalPosition);
     final to = folder == null ? here : (root: here.root, path: _join(here.path, folder));
     try {
@@ -484,6 +511,7 @@ class _FilesPageState extends State<FilesPage> {
     final colors = Theme.of(context).colorScheme;
     final target = _dropFolder ?? (_parts.isEmpty ? _here?.root : _parts.last);
     void hover(DropEventDetails d) {
+      if (DragOut.active) return;
       final f = _folderAt(d.globalPosition);
       if (!_dragging || f != _dropFolder) setState(() { _dragging = true; _dropFolder = f; });
     }
@@ -538,7 +566,7 @@ class _FilesPageState extends State<FilesPage> {
   Widget _tile(Entry e, Widget child) {
     final colors = Theme.of(context).colorScheme;
     final selected = _selected.contains(e.name);
-    return Semantics(
+    final tile = Semantics(
       selected: selected,
       child: Material(
         key: e.isDir ? _folderKeys.putIfAbsent(e.name, GlobalKey.new) : null,
@@ -557,6 +585,15 @@ class _FilesPageState extends State<FilesPage> {
           child: child,
         ),
       ),
+    );
+    if (!DragOut.supported) return tile;
+    return Listener(
+      onPointerDown: (d) => _pressedAt =
+          d.kind == PointerDeviceKind.mouse && d.buttons == kPrimaryButton ? d.position : null,
+      onPointerMove: (m) => _pointerMove(e, m),
+      onPointerUp: (_) => _pressedAt = null,
+      onPointerCancel: (_) => _pressedAt = null,
+      child: tile,
     );
   }
 

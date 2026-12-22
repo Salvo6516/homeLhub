@@ -16,6 +16,7 @@ class Transfer {
   int? total;
   int done = 0;
   String? result, error;
+  File? file; // copia locale di un download riuscito (non su Android)
   bool get running => result == null && error == null;
 
   final _abort = Completer<void>();
@@ -104,9 +105,12 @@ class Transfers extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> download(Device d, String root, String path, String name, int? size) {
+  /// [into]: copia di servizio in quella cartella, invece che in Download.
+  /// [onStart]: riceve il file parziale appena creato, da leggere mentre cresce.
+  Future<Transfer> download(Device d, String root, String path, String name, int? size,
+      {Directory? into, Future<void> Function(Transfer, File)? onStart}) async {
     final t = Transfer(d, name, size, upload: false);
-    return _run(t, () async {
+    await _run(t, () async {
       final r = await _client.send(http.AbortableRequest(
           'GET', d.uri('/files/download', {'root': root, 'path': path}),
           abortTrigger: t._abort.future)
@@ -115,13 +119,16 @@ class Transfers extends ChangeNotifier {
         throw AgentException.fromResponse(r.statusCode, await r.stream.toBytes());
       }
       t.total = r.contentLength ?? size;
-      final dir = downloadDir ??
+      final dir = into ??
+          downloadDir ??
           (Phone.supported ? await getTemporaryDirectory() : await getDownloadsDirectory());
       if (dir == null) throw const AgentException('Cartella Download non trovata');
       await dir.create(recursive: true);
       final clean = safeName(name);
       final part = await freeFile(dir, '$clean.${DateTime.now().microsecondsSinceEpoch}.part');
       try {
+        await part.create();
+        await onStart?.call(t, part);
         final out = part.openWrite();
         try {
           await out.addStream(r.stream.map((b) {
@@ -134,14 +141,15 @@ class Transfers extends ChangeNotifier {
         if (r.contentLength != null && t.done != r.contentLength) {
           throw const AgentException('Download incompleto');
         }
-        if (Phone.supported) return 'Salvato in Download: ${await Phone.saveDownload(part.path, clean)}';
+        if (Phone.supported && into == null) return 'Salvato in Download: ${await Phone.saveDownload(part.path, clean)}';
         final dest = await freeFile(dir, clean);
-        await part.rename(dest.path);
+        t.file = await part.rename(dest.path);
         return 'Salvato in ${dest.path}';
       } finally {
         if (await part.exists()) await part.delete();
       }
     });
+    return t;
   }
 
   Future<void> upload(Device d, String root, String path, File file, String name,

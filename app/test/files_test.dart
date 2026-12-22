@@ -1,9 +1,11 @@
 // Trasferimenti contro un server HTTP locale, navigazione con risposte finte.
 import 'dart:io';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homelhub/devices.dart';
+import 'package:homelhub/drag_out.dart';
 import 'package:homelhub/files_page.dart';
 import 'package:homelhub/transfers.dart';
 import 'package:http/http.dart' as http;
@@ -154,6 +156,63 @@ void main() {
     await t.tap(find.byTooltip('Avanti'));
     await t.pumpAndSettle();
     expect(find.text('mare.jpg'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('trascinamento verso altre app', (t) async {
+    final cache = (await t.runAsync(() => Directory.systemTemp.createTemp('homelhub')))!;
+    addTearDown(() => cache.deleteSync(recursive: true));
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/path_provider'), (_) async => cache.path);
+    final calls = <MethodCall>[];
+    String? content; // letto quando arriva "local", poi a download finito
+    messenger.setMockMethodCallHandler(const MethodChannel('it.homelhub/drag'), (c) async {
+      calls.add(c);
+      return c.method == 'start' ? true : null;
+    });
+    var downloads = 0;
+    final store = DeviceStore(
+        client: MockClient((r) async => switch (r.url.path) {
+              '/files/roots' => http.Response('[{"id": "R"}]', 200),
+              '/files/download' =>
+                downloads++ == 0 ? http.Response('{"detail": "No"}', 403) : http.Response('dati!', 200),
+              _ => http.Response(
+                  '{"items": [{"name": "a b.txt", "is_dir": false, "size": 5, "modified": 1.0}]}', 200),
+            }));
+    await t.pumpWidget(MaterialApp(
+        home: FilesPage(store: store, device: Device(id: '1', name: 'pc', host: 'x', token: 't'))));
+    await t.pumpAndSettle();
+    final g = await t.startGesture(t.getCenter(find.text('a b.txt')), kind: PointerDeviceKind.mouse);
+    await g.moveBy(const Offset(40, 0));
+    await g.up();
+    await t.pump();
+    final file = (calls.single.arguments as List).single as Map;
+    expect((file['name'], file['size'], file['mtime']), ('a b.txt', 5, 1));
+    expect(downloads, 0, reason: 'si scarica solo quando qualcuno legge');
+    expect(DragOut.active, isTrue);
+
+    Future<String> need(int gen) async {
+      final n = calls.length;
+      await t.runAsync(() async {
+        await messenger.handlePlatformMessage('it.homelhub/drag',
+            const StandardMethodCodec().encodeMethodCall(MethodCall('need', {'id': file['id'], 'gen': gen})), (_) {});
+        for (var i = 0; i < 100 && calls.length == n; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        final p = (calls.last.arguments as Map)['path'] as String?;
+        if (p != null && File(p).existsSync()) content = File(p).readAsStringSync();
+      });
+      expect((calls.last.arguments as Map)['gen'], gen);
+      return calls.last.method;
+    }
+
+    expect(await need(0), 'failed'); // l'agent rifiuta: chi copia riceve un errore
+    expect(await need(1), 'local');
+    expect(await need(2), 'local'); // dalla cache
+    expect(content, 'dati!');
+    expect(downloads, 2);
     await t.pumpWidget(const SizedBox());
   });
 }
