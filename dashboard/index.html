@@ -8,10 +8,11 @@
 </head>
 <body>
 <nav id="nav" aria-label="Dispositivi"></nav>
-<main id="main"><div id="stats"></div><div id="media"></div><div id="files"></div></main>
+<main id="main"><div id="stats"></div><div id="media"></div><div id="notif"></div><div id="files"></div></main>
 
 <script src="files.js"></script>
 <script src="media.js"></script>
+<script src="notifications.js"></script>
 <script>
 /* ============================================================
    CONFIGURAZIONE
@@ -300,6 +301,7 @@ function render() {
   }
   Files.show(d || { agent: false }, d ? state[d.id].status : "");
   Media.show(d || { agent: false }, d ? state[d.id].status : "");
+  Notif.show(d || { agent: false }, d ? state[d.id].status : "");
   document.title = `${d ? d.name : "Panoramica"} · HomeLhub`;
 }
 
