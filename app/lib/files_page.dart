@@ -339,6 +339,9 @@ class _FilesPageState extends State<FilesPage> {
       setState(() { _selected..clear()..add(e.name); _anchor = e.name; });
     }
     final here = _here!;
+    DragOut.onError = (text) {
+      if (mounted) _say(text);
+    };
     try {
       await DragOut.start([
         for (final f in _selection)

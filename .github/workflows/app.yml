@@ -37,3 +37,33 @@ jobs:
         with:
           name: homelhub-apk
           path: app/build/app/outputs/flutter-apk/app-release.apk
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout (repo SHA-256)
+        shell: bash
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git fetch --depth=1 origin "${{ github.sha }}"
+          git checkout --detach FETCH_HEAD
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable }
+      - run: flutter build windows --release --build-number=${{ github.run_number }}
+        working-directory: app
+      - name: Installer
+        shell: pwsh
+        working-directory: app
+        run: |
+          # Librerie di Visual C++ accanto all'app: non serve installarle a parte
+          foreach ($dll in "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
+            Copy-Item "$env:SystemRoot\System32\$dll" build\windows\x64\runner\Release -ErrorAction Stop
+          }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=1.0.${{ github.run_number }}" windows\installer\homelhub.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: homelhub-windows
+          path: app/build/installer/HomeLhub-Setup.exe

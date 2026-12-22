@@ -1,5 +1,6 @@
-// Trascinamento dei file remoti verso altri programmi (Linux). Il codice nativo li mostra in un
-// disco virtuale: qui si scaricano solo quando il programma di destinazione li legge davvero.
+// Trascinamento dei file remoti verso altri programmi. Il codice nativo li mostra in un disco
+// virtuale (Linux) o come file virtuali di Esplora file (Windows): qui si scaricano solo quando il
+// programma di destinazione li legge davvero.
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/services.dart';
@@ -26,10 +27,13 @@ class RemoteFile {
 
 class DragOut {
   static const _channel = MethodChannel('it.homelhub/drag');
-  static bool get supported => Platform.isLinux;
+  static bool get supported => Platform.isLinux || Platform.isWindows;
 
   /// Vero dall'inizio alla fine: i file rilasciati sulla nostra finestra non vanno ricaricati.
   static bool active = false;
+
+  /// Errori che il programma di destinazione non saprebbe spiegare.
+  static void Function(String)? onError;
 
   static final Map<int, RemoteFile> _files = {};
   static int _nextId = 1;
@@ -54,7 +58,7 @@ class DragOut {
     _files[id] = f;
     return {
       'id': id,
-      'name': f.name,
+      'name': Platform.isWindows ? safeName(f.name) : f.name,
       'dir': f.isDir,
       'size': f.size,
       'mtime': f.modified.millisecondsSinceEpoch ~/ 1000,
@@ -86,6 +90,7 @@ class DragOut {
       n.isNotEmpty && n != '.' && n != '..' && !n.contains('/') && !n.contains('\x00');
 
   static Future<void> _onCall(MethodCall call) async {
+    if (call.method == 'error') return onError?.call(call.arguments as String);
     if (call.method == 'ended') {
       // I dati del rilascio possono arrivare un attimo dopo la fine.
       await Future<void>.delayed(const Duration(milliseconds: 500));
