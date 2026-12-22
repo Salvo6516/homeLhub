@@ -21,6 +21,7 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fileshare import CFG, CONFIG_PATH, require_token, router as files_router
 from media import router as media_router
+from notifications import router as notifications_router
 
 # --- GPU NVIDIA (opzionale: se non c'e', l'agent funziona lo stesso) ---------
 try:
@@ -42,6 +43,7 @@ app.add_middleware(
 )
 app.include_router(files_router)
 app.include_router(media_router)
+app.include_router(notifications_router)
 
 
 # --- Campionamento CPU in background -----------------------------------------

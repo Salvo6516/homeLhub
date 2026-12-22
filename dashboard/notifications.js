@@ -97,7 +97,7 @@ const Notif = (() => {
   return {
     /* chiamata da render() a ogni lettura: non fa nulla se e' tutto gia' avviato */
     show(d, status) {
-      const want = d.agent && status === "online" && /^android/i.test(d.os || "");
+      const want = d.agent && status === "online";
       if (!want) { if (active) stop(); dev = null; return; }
       if (!dev || dev.id !== d.id) { stop(); dev = d; }
       if (!active) start();
