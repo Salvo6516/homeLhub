@@ -21,7 +21,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 import fileshare_lite as fs
-import fileshare_lite as nl
+import media_lite as ml
+import notifications_lite as nl
 
 
 # ---------------------------------------------------------------- utilita'
@@ -230,7 +231,8 @@ def uptime():
         return 0
 
 # ---------------------------------------------------------------- multimedia
-# Termux non puo' controllare i lettori delle altre app: da qui si regola solo il volume.
+# Termux non puo' controllare i lettori delle altre app: lo fa l'app HomeLhub (media_lite).
+# Senza l'app da qui si regola solo il volume.
 def _music_stream():
     if not shutil.which("termux-volume"):
         return None
@@ -242,11 +244,14 @@ def _music_stream():
 
 
 def media_status():
+    from_app = ml.status()
+    if from_app:
+        return from_app
     m = _music_stream()
     pct = round(m["volume"] / m["max_volume"] * 100) if m else None
     return {
         "available": False,
-        "reason": "Android non permette a Termux di controllare i lettori di altre app: qui si regola solo il volume.",
+        "reason": "Per i controlli completi serve l'app HomeLhub su questo telefono, con l'accesso alle notifiche: qui si regola solo il volume.",
         "player": None, "state": "none",
         "title": None, "artist": None, "album": None, "position_s": None, "length_s": None,
         "can": {"play_pause": False, "next": False, "previous": False, "volume": pct is not None, "mute": False},
@@ -255,8 +260,10 @@ def media_status():
 
 
 def media_command(action, value):
+    if ml.command(action, value):
+        return {"ok": True}
     if action != "volume":
-        raise fs.HttpError(501, "Android non permette a Termux questo comando: solo il volume")
+        raise fs.HttpError(501, "Serve l'app HomeLhub attiva su questo telefono: senza si regola solo il volume")
     try:
         pct = max(0, min(100, int(value)))
     except (TypeError, ValueError):
@@ -337,6 +344,10 @@ def make_handler(name):
                     return self._send(200, media_status())
                 if method == "POST" and u.path == "/media/command":
                     return self._send(200, media_command(q.get("action", ""), q.get("value")))
+                if method == "POST" and u.path == "/media/session":
+                    return self._send(200, ml.receive(self))
+                if method == "GET" and u.path == "/media/commands":
+                    return self._send(200, ml.commands(q.get("wait")))
                 if method == "GET" and u.path == "/notifications":
                     return self._send(200, nl.status())
                 if method == "POST" and u.path == "/notifications":

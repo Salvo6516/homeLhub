@@ -1,19 +1,19 @@
 package it.homelhub.app
 
 import android.app.Notification
+import android.content.ComponentName
 import android.os.Handler
 import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.Executors
 
 class Listener : NotificationListenerService() {
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
+    private val agent = Agent(this)
     private var connected = false
 
     private val tick = object : Runnable {
@@ -25,8 +25,27 @@ class Listener : NotificationListenerService() {
     }
     private val soon = Runnable { send() }
 
-    override fun onListenerConnected() { connected = true; main.removeCallbacks(tick); main.post(tick) }
-    override fun onListenerDisconnected() { connected = false; main.removeCallbacks(tick) }
+    private var media: MediaBridge? = null
+
+    override fun onListenerConnected() {
+        connected = true
+        main.removeCallbacks(tick)
+        main.post(tick)
+        media = media ?: MediaBridge(this, ComponentName(this, Listener::class.java), ::label)
+        media?.start()
+    }
+
+    override fun onListenerDisconnected() {
+        connected = false
+        main.removeCallbacks(tick)
+        media?.stop()
+    }
+
+    override fun onDestroy() {
+        media?.stop()
+        super.onDestroy()
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) = changed()
     override fun onNotificationRemoved(sbn: StatusBarNotification?) = changed()
 
@@ -51,25 +70,13 @@ class Listener : NotificationListenerService() {
                     .put("text", x.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.take(500) ?: "")
                     .put("time", it.postTime))
             }
-        val prefs = getSharedPreferences("cfg", MODE_PRIVATE)
-        val host = prefs.getString("host", "") ?: ""
-        val token = prefs.getString("token", "") ?: ""
-        val port = prefs.getInt("port", 8000)
-        if (host.isEmpty() || token.isEmpty()) return
-        val body = JSONObject().put("items", items).toString().toByteArray()
+        val body = JSONObject().put("items", items)
         io.execute {
             val result = try {
-                val c = URL("http://$host:$port/notifications").openConnection() as HttpURLConnection
-                c.requestMethod = "POST"
-                c.connectTimeout = 4000
-                c.readTimeout = 4000
-                c.doOutput = true
-                c.setRequestProperty("Authorization", "Bearer $token")
-                c.setFixedLengthStreamingMode(body.size)
-                c.outputStream.use { o -> o.write(body) }
-                "HTTP ${c.responseCode}".also { c.disconnect() }
+                val reply = agent.request("/notifications", body) ?: return@execute
+                "HTTP ${reply.code}"
             } catch (e: Exception) { "errore: ${e.message}" }
-            prefs.edit().putString("last", result).apply()
+            getSharedPreferences("cfg", MODE_PRIVATE).edit().putString("last", result).apply()
         }
     }
 }
