@@ -6,9 +6,11 @@ Stesso formato dell'agent Android: {available, reason, updated_s_ago, items:[{ap
 
 Linux:   si ascoltano le chiamate Notify sul bus D-Bus della sessione utente (busctl monitor):
          funziona con qualsiasi ambiente grafico, ma vede solo le notifiche arrivate DOPO l'avvio dell'agent.
-Windows: non ancora supportato.
+Windows: si legge il centro notifiche (UserNotificationListener) quando arriva una richiesta: una notifica
+         chiusa sul PC sparisce anche da qui. Gli avvisi in tempo reale richiederebbero un'app pacchettizzata.
 Le notifiche restano solo in memoria (ultime 50).
 """
+import asyncio
 import json
 import platform
 import shutil
@@ -77,8 +79,61 @@ if SYSTEM == "Linux":
         _state["reason"] = "busctl non trovato (serve systemd)"
 
 
+# ------------------------------------------------------------------ Windows
+_win = {"at": 0.0, "answer": None}
+
+
+def _win_item(n):
+    """Una notifica del centro notifiche -> formato comune, oppure None se non e' leggibile."""
+    try:
+        texts = [t.text.strip() for b in n.notification.visual.bindings for t in b.get_text_elements()]
+        texts = [t for t in texts if t]
+        when = int(n.creation_time.timestamp() * 1000)
+    except Exception:
+        return None
+    if not texts:
+        return None
+    try:
+        app = n.app_info.display_info.display_name
+    except Exception:       # programmi senza un nome registrato in Windows
+        app = None
+    return {"app": app or "?", "title": texts[0][:200], "text": "\n".join(texts[1:])[:500], "time": when}
+
+
+async def _win_read():
+    try:
+        from winrt.windows.ui.notifications import NotificationKinds
+        from winrt.windows.ui.notifications.management import UserNotificationListener
+    except ImportError:
+        return [], "Librerie mancanti: pip install --upgrade -r requirements.txt"
+    try:
+        listener = UserNotificationListener.current
+        access = listener.get_access_status()
+        if access == 0:     # mai chiesto: Windows puo' mostrare una richiesta sul PC
+            access = await asyncio.wait_for(listener.request_access_async(), 15)
+        if access != 1:
+            return [], "Accesso negato: Impostazioni > Privacy e sicurezza > Notifiche"
+        found = await asyncio.wait_for(listener.get_notifications_async(NotificationKinds.TOAST), 5)
+        items = [i for i in map(_win_item, found) if i]
+    except Exception as e:
+        return [], f"Notifiche non leggibili: {type(e).__name__} {e}".strip()
+    return sorted(items, key=lambda i: i["time"], reverse=True)[:50], None
+
+
+async def _win_status():
+    if _win["answer"] is None or time.monotonic() - _win["at"] > 2:    # piu' app aperte, una sola lettura
+        items, reason = await _win_read()
+        _win.update(at=time.monotonic(), answer={
+            "available": reason is None, "reason": reason,
+            "updated_s_ago": 0 if reason is None else None, "items": items})
+    return _win["answer"]
+
+
+# ------------------------------------------------------------------ endpoint
 @router.get("")
-def status():
+async def status():
+    if SYSTEM == "Windows":
+        return await _win_status()
     if SYSTEM != "Linux":
         return {"available": False, "reason": "Notifiche non ancora supportate su questo sistema.",
                 "updated_s_ago": None, "items": []}
