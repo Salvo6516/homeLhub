@@ -104,7 +104,6 @@ def send_download(h, root, rel):
         h.send_header("Content-Type", "application/octet-stream")
         h.send_header("Content-Length", str(os.fstat(fh.fileno()).st_size))
         h.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(f.name))
-        h._cors()
         h.end_headers()
         while True:
             chunk = fh.read(65536)

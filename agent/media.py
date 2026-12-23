@@ -9,7 +9,7 @@ Linux:   playerctl (MPRIS) per il lettore, wpctl o pactl per il volume di sistem
 Windows: winsdk (Global System Media Transport Controls) per il lettore, pycaw per il volume.
 
 Il formato della risposta e' lo stesso dell'agent Android (che sa solo regolare il volume):
-il campo "can" dice alla dashboard quali controlli mostrare.
+il campo "can" dice all'app quali controlli mostrare.
 """
 import asyncio
 import os

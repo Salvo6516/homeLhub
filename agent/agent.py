@@ -18,7 +18,6 @@ import urllib.request
 import psutil
 import uvicorn
 from fastapi import Depends, FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 from fileshare import CFG, CONFIG_PATH, require_token, router as files_router
 from media import router as media_router
 from notifications import router as notifications_router
@@ -34,13 +33,6 @@ except Exception as e:
 
 app = FastAPI(title="Device Agent")
 
-# Serve alla dashboard (altra origine nel browser). In Fase 4 lo restringeremo.
-app.add_middleware(
-    CORSMiddleware,
-    allow_origin_regex=r"^http://(100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])(\.\d{1,3}){2}|localhost|127\.0\.0\.1)(:\d+)?$",
-    allow_methods=["GET", "PUT", "POST"],
-    allow_headers=["Authorization"],
-)
 app.include_router(files_router)
 app.include_router(media_router)
 app.include_router(notifications_router)
@@ -48,7 +40,7 @@ app.include_router(notifications_router)
 
 # --- Campionamento CPU in background -----------------------------------------
 # cpu_percent misura l'uso dalla chiamata precedente. Se lo facessimo dentro
-# /stats, piu' client (o piu' schede della dashboard) si "ruberebbero" il punto
+# /stats, piu' client (o piu' app aperte) si "ruberebbero" il punto
 # di partenza a vicenda, ottenendo intervalli minuscoli e valori rumorosi.
 # Un solo thread misura a intervalli fissi; /stats legge soltanto l'ultimo valore.
 CPU_SAMPLE_SECONDS = 1.0

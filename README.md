@@ -1,2 +1,35 @@
 # HomeLhub
-Multi-Device hub for diagnostics and control
+
+Un'app per vedere e controllare i propri dispositivi (Android, Windows e Linux) attraverso la rete privata [Tailscale](https://tailscale.com).
+
+- **Stato:** CPU, RAM, GPU, dischi, temperatura e batteria
+- **File:** sfogliare, caricare e scaricare, anche trascinando file e cartelle
+- **Multimedia:** brano in riproduzione, play/pausa, avanti, indietro e volume
+- **Notifiche:** quelle in arrivo su telefoni e PC
+
+## Come funziona
+
+Su ogni dispositivo gira un **agent** Python (`agent/`), raggiungibile solo dalla rete Tailscale e protetto da un token. L'**app** (`app/`, Flutter) si collega agli agent.
+
+## Installare l'app
+
+| Sistema | Come |
+|---|---|
+| Android | `HomeLhub.apk` dalla pagina Releases |
+| Windows | `HomeLhub-Setup.exe` dalla pagina Releases |
+| Arch Linux | `cd app/linux/arch && makepkg -si` (serve [Flutter](https://docs.flutter.dev/get-started/install)) |
+
+## Installare l'agent
+
+1. Installa Tailscale sul dispositivo.
+2. Installa le dipendenze: `pip install -r agent/requirements.txt`. Su Android bastano Termux, Python e Termux:API.
+3. Imposta l'avvio automatico come spiegato in [`autostart/README.md`](autostart/README.md).
+4. Nell'app scegli **Aggiungi** e inserisci l'IP Tailscale e il token, che si trova in `agent/agent_config.json`. Lì si scelgono anche le cartelle condivise.
+
+Su Android, per notifiche e controlli multimediali servono anche l'app sul telefono e l'accesso alle notifiche.
+
+**Il token dà accesso a file e notifiche del dispositivo:** non condividerlo e non metterlo su Git.
+
+## Documenti
+
+[Descrizione del progetto](docs/Progetto.md) e report di ogni fase in [`docs/`](docs/).

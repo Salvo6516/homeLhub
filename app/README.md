@@ -1,17 +1,11 @@
-# homelhub
+# App HomeLhub
 
-Monitor e controllo dei dispositivi della tailnet
+App Flutter per Android, Windows e Linux. Presentazione e installazione: [README principale](../README.md).
 
-## Getting Started
+```
+flutter run -d linux              # prova in sviluppo
+flutter analyze && flutter test   # controlli, gli stessi di GitHub
+python3 icon/make_icon.py         # rigenera l'icona per ogni sistema
+```
 
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Codice nativo: `android/app/src/main/kotlin` (notifiche, media, file), `linux/runner` e `windows/runner` (trascinamento verso altri programmi).

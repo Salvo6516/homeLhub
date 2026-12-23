@@ -2,7 +2,7 @@
 Fase 4 - sicurezza e accesso ai file per l'agent.
 
 - Config in agent/agent_config.json (creata al primo avvio, NON metterla su Git):
-    token         segreto da incollare nella dashboard
+    token         segreto da inserire nell'app
     shared_dirs   {"nome": "percorso"}: le uniche cartelle accessibili
     max_upload_mb limite per file caricato
 - Ogni endpoint /files/* richiede l'header  Authorization: Bearer <token>

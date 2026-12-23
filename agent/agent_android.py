@@ -288,36 +288,17 @@ def build_stats(name):
 
 
 # ---------------------------------------------------------------- server
-# Stesse origini accettate dall'agent dei PC: pagine HTTP da un IP Tailscale o da localhost.
-ORIGIN_RE = re.compile(r"^http://(100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])(\.\d{1,3}){2}|localhost|127\.0\.0\.1)(:\d+)?$")
-
-
 def make_handler(name):
     class H(BaseHTTPRequestHandler):
         timeout = 120   # un client fermo a meta' upload non blocca il thread per sempre
-
-        def _cors(self):
-            o = self.headers.get("Origin", "")
-            if ORIGIN_RE.match(o):
-                self.send_header("Access-Control-Allow-Origin", o)
-                self.send_header("Vary", "Origin")
 
         def _send(self, code, body):
             raw = json.dumps(body).encode()
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(raw)))
-            self._cors()
             self.end_headers()
             self.wfile.write(raw)
-
-        def do_OPTIONS(self):
-            self.send_response(204)
-            self.send_header("Content-Length", "0")
-            self._cors()
-            self.send_header("Access-Control-Allow-Methods", "GET, PUT, POST")
-            self.send_header("Access-Control-Allow-Headers", "Authorization")
-            self.end_headers()
 
         def _route(self, method):
             u = urlsplit(self.path)
@@ -402,7 +383,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default=None, help="IP Tailscale del telefono, es. 100.64.0.13")
     ap.add_argument("--port", type=int, default=8000)
-    ap.add_argument("--name", default="android", help="nome mostrato nella dashboard")
+    ap.add_argument("--name", default="android", help="nome mostrato nell'app")
     ap.add_argument("--check", action="store_true", help="stampa cosa Android permette di leggere")
     args = ap.parse_args()
 
