@@ -45,6 +45,50 @@ class Metric extends StatelessWidget {
   }
 }
 
+/// Core, thread, frequenza e temperatura: solo cio' che il sistema lascia leggere.
+String cpuDetails(Map cpu) {
+  final cores = cpu['cores_physical'], threads = cpu['cores_logical'];
+  final mhz = cpu['freq_mhz'], temperature = cpu['temperature_c'];
+  return [
+    if (cores is num) '$cores core',
+    if (threads is num) '$threads thread',
+    if (mhz is num) '${(mhz / 1000).toStringAsFixed(2)} GHz',
+    if (temperature is num) '${temperature.round()} °C',
+  ].join(' · ');
+}
+
+/// Una colonnina per ogni thread della CPU.
+class CoreBars extends StatelessWidget {
+  const CoreBars(this.values, {super.key});
+  final List<num> values;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return Semantics(
+      label: 'Uso di ogni core: ${values.map((v) => '${v.round()}%').join(', ')}',
+      child: Container(
+        height: 36,
+        margin: const EdgeInsets.only(top: 2, bottom: 6),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final v in values)
+            Expanded(
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 1),
+                color: c.secondaryContainer,
+                alignment: Alignment.bottomCenter,
+                child: FractionallySizedBox(
+                  heightFactor: (v / 100).clamp(0, 1).toDouble(),
+                  child: ColoredBox(color: c.primary, child: const SizedBox.expand()),
+                ),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
 String gb(Object? bytes) => bytes is num ? '${(bytes / (1 << 30)).toStringAsFixed(1)} GB' : 'n/d';
 
 String uptime(num s) {
@@ -99,12 +143,15 @@ class DevicePage extends StatelessWidget {
       );
 
   List<Widget> _stats(Map<String, dynamic> t) {
+    final cpu = t['cpu'] as Map? ?? {}, details = cpuDetails(cpu);
+    final cores = (cpu['per_core_percent'] as List? ?? []).whereType<num>().toList();
     final ram = t['ram'], bat = t['battery'], dev = t['device'];
     return [
       if (dev != null) Text('${dev['os']} · acceso da ${uptime(dev['uptime_seconds'] ?? 0)}'),
       const SizedBox(height: 12),
-      Metric('CPU', t['cpu']?['usage_percent'],
-          detail: t['cpu']?['temperature_c'] is num ? '${(t['cpu']['temperature_c'] as num).round()} °C' : null),
+      Metric('CPU', cpu['usage_percent']),
+      if (cores.length > 1) CoreBars(cores),
+      if (details.isNotEmpty) Text(details),
       Metric('RAM', ram?['usage_percent']),
       for (final g in t['gpus'] as List? ?? []) ...[
         Metric('GPU ${g['name'] ?? ''}', g['usage_percent']),
