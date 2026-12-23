@@ -6,13 +6,19 @@ on:
 jobs:
   android:
     runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.version.outputs.build }}
     steps:
       - name: Checkout (repo SHA-256)
         run: |
           git init --object-format=sha256 .
           git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
-          git fetch --depth=1 origin "${{ github.sha }}"
+          git fetch origin "${{ github.sha }}"
           git checkout --detach FETCH_HEAD
+          # Versione: 1.0.<numero di commit>, uguale su tutti i sistemi
+          echo "BUILD=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
+      - id: version
+        run: echo "build=$BUILD" >> "$GITHUB_OUTPUT"
       - name: Chiave di firma
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -28,7 +34,7 @@ jobs:
         with: { channel: stable }
       - run: flutter analyze && flutter test
         working-directory: app
-      - run: flutter build apk --release --build-number=${{ github.run_number }}
+      - run: flutter build apk --release --build-name=1.0.${{ env.BUILD }} --build-number=${{ env.BUILD }} --dart-define=HOMELHUB_BUILD=${{ env.BUILD }}
         working-directory: app
         env:
           HOMELHUB_KEYSTORE: ${{ runner.temp }}/homelhub.jks
@@ -45,11 +51,13 @@ jobs:
         run: |
           git init --object-format=sha256 .
           git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
-          git fetch --depth=1 origin "${{ github.sha }}"
+          git fetch origin "${{ github.sha }}"
           git checkout --detach FETCH_HEAD
+          # Versione: 1.0.<numero di commit>, uguale su tutti i sistemi
+          echo "BUILD=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
       - uses: subosito/flutter-action@v2
         with: { channel: stable }
-      - run: flutter build windows --release --build-number=${{ github.run_number }}
+      - run: flutter build windows --release --build-name=1.0.${{ env.BUILD }} --build-number=${{ env.BUILD }} --dart-define=HOMELHUB_BUILD=${{ env.BUILD }}
         working-directory: app
       - name: Installer
         shell: pwsh
@@ -61,9 +69,30 @@ jobs:
           }
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
-          & $iscc "/DAppVersion=1.0.${{ github.run_number }}" windows\installer\homelhub.iss
+          & $iscc "/DAppVersion=1.0.${{ env.BUILD }}" windows\installer\homelhub.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: homelhub-windows
           path: app/build/installer/HomeLhub-Setup.exe
+  release:
+    # Ogni push su main riuscito diventa una versione scaricabile: l'app la segnala da sola
+    needs: [android, windows]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { merge-multiple: true }
+      - name: Pubblica
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v1.0.${{ needs.android.outputs.build }}
+        run: |
+          mv app-release.apk HomeLhub.apk
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" HomeLhub.apk HomeLhub-Setup.exe --clobber
+          else
+            gh release create "$TAG" HomeLhub.apk HomeLhub-Setup.exe --target "${{ github.sha }}" --title "HomeLhub ${TAG#v}" --notes "Android: HomeLhub.apk. Windows: HomeLhub-Setup.exe. Arch Linux: vedi app/linux/arch/PKGBUILD."
+          fi

@@ -1,0 +1,31 @@
+# Compila e installa l'app da questa copia del repository:  cd app/linux/arch && makepkg -si
+# Per aggiornare: git pull, poi lo stesso comando. Per togliere: sudo pacman -R homelhub
+pkgname=homelhub
+# Numero di commit, come nelle build di GitHub. Senza pkgver(): riscriverebbe questo file.
+pkgver="1.0.$(git -C "${startdir:-.}" rev-list --count HEAD)"
+pkgrel=1
+pkgdesc="Monitor e controllo dei dispositivi della tailnet"
+arch=(x86_64)
+url="https://github.com/Salvo6516/homeLhub"
+license=(custom)
+depends=(gtk3 fuse3 libsecret)
+makedepends=(git clang cmake ninja pkgconf)
+options=(!strip !debug !buildflags) # la libreria Dart non va modificata
+
+build() {
+  cd "$startdir/../.."
+  export PATH="$PATH:$HOME/.flutter/bin"
+  command -v flutter >/dev/null || { echo "Flutter non trovato (atteso nel PATH o in ~/.flutter)"; return 1; }
+  flutter build linux --release --build-name="$pkgver" --build-number="${pkgver##*.}" \
+    --dart-define=HOMELHUB_BUILD="${pkgver##*.}"
+}
+
+package() {
+  cd "$startdir/../.."
+  install -d "$pkgdir/usr/lib/homelhub" "$pkgdir/usr/bin"
+  cp -r build/linux/x64/release/bundle/. "$pkgdir/usr/lib/homelhub/"
+  chmod -R u=rwX,go=rX "$pkgdir/usr/lib/homelhub"
+  ln -s /usr/lib/homelhub/homelhub "$pkgdir/usr/bin/homelhub"
+  install -Dm644 linux/arch/it.homelhub.app.desktop -t "$pkgdir/usr/share/applications"
+  install -Dm644 icon/homelhub.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/it.homelhub.app.svg"
+}

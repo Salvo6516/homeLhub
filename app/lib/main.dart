@@ -1,9 +1,12 @@
+import 'dart:io';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'device_form.dart';
 import 'device_page.dart';
 import 'devices.dart';
 import 'phone.dart';
 import 'phone_page.dart';
+import 'updates.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -24,7 +27,13 @@ class _HomeLhubAppState extends State<HomeLhubApp> {
   void initState() {
     super.initState();
     // In secondo piano non si interroga nessuno: risparmia batteria sui telefoni.
-    _lifecycle = AppLifecycleListener(onShow: widget.store.start, onHide: widget.store.stop);
+    _lifecycle = AppLifecycleListener(
+        onShow: () {
+          widget.store.start();
+          Updates.check();
+        },
+        onHide: widget.store.stop);
+    Updates.check();
     widget.store.load().then((_) {
       if (mounted) widget.store.start();
     });
@@ -46,6 +55,36 @@ class _HomeLhubAppState extends State<HomeLhubApp> {
         theme: _theme(Brightness.light),
         darkTheme: _theme(Brightness.dark),
         home: HomePage(store: widget.store),
+      );
+}
+
+class UpdateBanner extends StatelessWidget {
+  const UpdateBanner({super.key});
+
+  Future<void> _download(BuildContext context, Update u) async {
+    final messenger = ScaffoldMessenger.of(context);
+    var opened = false;
+    try {
+      opened = await launchUrl(u.url, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+    if (!opened) messenger.showSnackBar(SnackBar(content: Text('Non riesco ad aprire ${u.url}')));
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: Updates.available,
+        builder: (context, u, _) => u == null
+            ? const SizedBox.shrink()
+            : MaterialBanner(
+                leading: const Icon(Icons.system_update_alt),
+                content: Text("È disponibile HomeLhub ${u.version}."
+                    "${Platform.isLinux ? ' Aggiorna il repository e rilancia makepkg -si.' : ''}"),
+                actions: [
+                  TextButton(onPressed: () => Updates.available.value = null, child: const Text('Più tardi')),
+                  TextButton(
+                      onPressed: () => _download(context, u),
+                      child: Text(Platform.isLinux ? 'Novità' : 'Scarica')),
+                ]),
       );
 }
 
@@ -74,7 +113,7 @@ class HomePage extends StatelessWidget {
                   icon: const Icon(Icons.add),
                   label: const Text('Aggiungi'))
               : null,
-          body: _body(context),
+          body: Column(children: [const UpdateBanner(), Expanded(child: _body(context))]),
         ),
       );
 

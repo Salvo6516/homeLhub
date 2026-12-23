@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=HomeLhub
+Comment=Monitor e controllo dei dispositivi della tailnet
+Exec=homelhub
+Icon=it.homelhub.app
+StartupWMClass=it.homelhub.app
+Categories=Utility;
