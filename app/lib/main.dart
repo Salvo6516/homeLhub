@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'appearance.dart';
 import 'device_form.dart';
 import 'device_page.dart';
 import 'devices.dart';
@@ -153,6 +154,8 @@ class HomePage extends StatelessWidget {
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
+                  DeviceAvatar(d),
+                  const SizedBox(width: 12),
                   Expanded(
                       child: Text(d.name,
                           overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium)),

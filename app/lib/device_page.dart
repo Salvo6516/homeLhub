@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'appearance.dart';
 import 'device_form.dart';
 import 'devices.dart';
 import 'files_page.dart';
@@ -109,7 +110,11 @@ class DevicePage extends StatelessWidget {
           if (d == null) return const Scaffold(); // appena rimosso
           final s = store.stateOf(d);
           return Scaffold(
-            appBar: AppBar(title: Text(d.name), actions: [
+            appBar: AppBar(title: Row(children: [
+              DeviceAvatar(d),
+              const SizedBox(width: 12),
+              Flexible(child: Text(d.name, overflow: TextOverflow.ellipsis)),
+            ]), actions: [
               Center(child: StatusLabel(s.status)),
               IconButton(
                 tooltip: 'Modifica',
@@ -123,7 +128,7 @@ class DevicePage extends StatelessWidget {
               if (s.status == Status.auth) const Text('Token mancante o errato: correggilo da Modifica.'),
               if (s.status == Status.online) ...[
                 ..._stats(s.stats!),
-                Card(
+                if (d.has('files')) Card(
                   margin: const EdgeInsets.only(top: 16),
                   clipBehavior: Clip.antiAlias,
                   child: ListTile(
@@ -134,8 +139,8 @@ class DevicePage extends StatelessWidget {
                         MaterialPageRoute<void>(builder: (_) => FilesPage(store: store, device: d))),
                   ),
                 ),
-                MediaPanel(store: store, device: d),
-                NotificationsPanel(store: store, device: d),
+                if (d.has('media')) MediaPanel(store: store, device: d),
+                if (d.has('notifications')) NotificationsPanel(store: store, device: d),
               ],
             ]),
           );

@@ -7,15 +7,28 @@ import 'storage.dart';
 import 'transfers.dart';
 
 class Device {
-  Device({required this.id, required this.name, required this.host, this.port = 8000, required this.token});
+  Device({required this.id, required this.name, required this.host, this.port = 8000, required this.token,
+      this.type, this.color, this.features});
 
   factory Device.fromJson(Map<String, dynamic> j) => Device(
-      id: j['id'], name: j['name'], host: j['host'], port: j['port'] ?? 8000, token: j['token'] ?? '');
+      id: j['id'], name: j['name'], host: j['host'], port: j['port'] ?? 8000, token: j['token'] ?? '',
+      type: j['type'], color: j['color'], features: (j['features'] as List?)?.cast<String>());
 
   final String id, name, host, token;
   final int port;
+  final String? type; // linux, windows, android: lo dice l'agent
+  final int? color; // posizione nella tavolozza
+  final List<String>? features;
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'host': host, 'port': port, 'token': token};
+  /// Un agent vecchio non dichiara nulla: si mostra tutto, come prima.
+  bool has(String feature) => features?.contains(feature) ?? true;
+
+  Device copyWith({String? type, int? color, List<String>? features}) => Device(
+      id: id, name: name, host: host, port: port, token: token,
+      type: type ?? this.type, color: color ?? this.color, features: features ?? this.features);
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'host': host, 'port': port, 'token': token,
+        'type': type, 'color': color, 'features': features};
 
   Uri uri(String path, [Map<String, String>? query]) =>
       Uri(scheme: 'http', host: host, port: port, path: path, queryParameters: query);
@@ -37,6 +50,7 @@ class DeviceState {
   String? detail;
   Map<String, dynamic>? stats;
   bool busy = false;
+  bool described = false;
 }
 
 class DeviceStore extends ChangeNotifier {
@@ -66,6 +80,10 @@ class DeviceStore extends ChangeNotifier {
       devices = [
         for (final j in jsonDecode(raw ?? '[]') as List) Device.fromJson(j as Map<String, dynamic>)
       ];
+      // Elenco salvato prima della Fase 10: colori in ordine, token invariati.
+      for (var i = 0; i < devices.length; i++) {
+        if (devices[i].color == null) devices[i] = devices[i].copyWith(color: i);
+      }
     } catch (e) {
       storageError = '$e';
     }
@@ -82,6 +100,13 @@ class DeviceStore extends ChangeNotifier {
   }
 
   Future<void> put(Device d) async {
+    if (d.color == null) {
+      var free = 0;
+      while (devices.any((x) => x.color == free)) {
+        free++;
+      }
+      d = d.copyWith(color: free);
+    }
     final i = devices.indexWhere((x) => x.id == d.id);
     await _save(i < 0 ? [...devices, d] : ([...devices]..[i] = d));
     _states.remove(d.id);
@@ -133,6 +158,25 @@ class DeviceStore extends ChangeNotifier {
       s.busy = false;
     }
     _changed();
+    if (s.status == Status.online && !s.described) await _describe(d, s);
+  }
+
+  /// Una volta per avvio: che dispositivo e' e cosa sa fare.
+  Future<void> _describe(Device d, DeviceState s) async {
+    s.described = true;
+    try {
+      final r = await request(d, '/info');
+      final features = r['features'];
+      if (features is! List) return;
+      final next = [
+        for (final x in devices)
+          x.id == d.id ? x.copyWith(type: '${r['type']}', features: features.whereType<String>().toList()) : x
+      ];
+      if (jsonEncode(next) != jsonEncode(devices)) await _save(next);
+    } catch (e) {
+      // "Non trovato" = agent vecchio. Negli altri casi si riprova.
+      s.described = const {'Not Found', 'Non trovato'}.contains('$e');
+    }
   }
 
   /// Richiesta singola all'agent (media, notifiche, elenchi). Lancia [AgentException] con un testo leggibile.

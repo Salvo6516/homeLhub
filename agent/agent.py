@@ -282,6 +282,15 @@ def gpus_info() -> list:
     return gpus
 
 
+@app.get("/info", dependencies=[Depends(require_token)])
+def info():
+    import shutil
+    features = ["stats", "files", "media"]
+    if platform.system() == "Windows" or shutil.which("busctl"):
+        features.append("notifications")
+    return {"name": socket.gethostname(), "type": platform.system().lower(), "features": features}
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}

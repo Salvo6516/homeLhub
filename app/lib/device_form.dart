@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'appearance.dart';
 import 'devices.dart';
 import 'phone.dart';
 
@@ -29,6 +30,7 @@ class _DeviceFormState extends State<DeviceForm> {
   late final _port = TextEditingController(text: '${widget.device?.port ?? 8000}');
   late final _token = TextEditingController(text: widget.device?.token);
   bool _busy = false;
+  late int? _color = widget.device?.color;
 
   @override
   void dispose() {
@@ -60,6 +62,9 @@ class _DeviceFormState extends State<DeviceForm> {
       host: _host.text.trim(),
       port: int.parse(_port.text.trim()),
       token: _token.text.trim(),
+      color: _color,
+      type: widget.device?.type,
+      features: widget.device?.features,
     );
     _run(() async {
       await widget.store.put(d);
@@ -121,6 +126,7 @@ class _DeviceFormState extends State<DeviceForm> {
             _field('IP Tailscale o nome MagicDNS', _host, validateHost),
             _field('Porta', _port, validatePort, keyboard: TextInputType.number),
             _field('Token', _token, validateRequired, secret: true),
+            ColorPicker(selected: _color, onSelected: (c) => setState(() => _color = c)),
             FilledButton(onPressed: _busy ? null : _save, child: const Text('Salva')),
           ]),
         ),

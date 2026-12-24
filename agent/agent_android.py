@@ -310,6 +310,9 @@ def make_handler(name):
                 fs.require_token(self.headers)
                 if method == "GET" and u.path == "/stats":
                     return self._send(200, build_stats(name))
+                if method == "GET" and u.path == "/info":
+                    return self._send(200, {"name": name, "type": "android",
+                                            "features": ["stats", "files", "media", "notifications"]})
                 if method == "GET" and u.path == "/files/roots":
                     return self._send(200, fs.roots())
                 if method == "GET" and u.path == "/files/list":
