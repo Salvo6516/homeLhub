@@ -30,6 +30,8 @@ Su Android, per notifiche e controlli multimediali servono anche l'app sul telef
 
 **Il token dà accesso a file e notifiche del dispositivo:** non condividerlo e non metterlo su Git.
 
+Guida completa per ogni sistema, compreso il codice QR: [`docs/Installare_agent.md`](docs/Installare_agent.md).
+
 ## Documenti
 
 [Descrizione del progetto](docs/Progetto.md) e report di ogni fase in [`docs/`](docs/).
