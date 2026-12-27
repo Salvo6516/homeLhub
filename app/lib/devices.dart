@@ -138,6 +138,32 @@ class DeviceStore extends ChangeNotifier {
     }
   }
 
+  /// Importazione: stesso IP e porta = stesso dispositivo, che viene aggiornato.
+  Future<(int, int)> merge(List<Device> incoming) async {
+    final next = [...devices];
+    var added = 0, updated = 0;
+    for (final d in incoming) {
+      final i = next.indexWhere((x) => x.host == d.host && x.port == d.port);
+      final id = i >= 0
+          ? next[i].id
+          : next.any((x) => x.id == d.id)
+              ? '${d.id}-${next.length}'
+              : d.id;
+      final device = Device.fromJson({...d.toJson(), 'id': id});
+      if (i >= 0) {
+        next[i] = device;
+        updated++;
+      } else {
+        next.add(device);
+        added++;
+      }
+    }
+    await _save(next);
+    _states.clear();
+    pollAll();
+    return (added, updated);
+  }
+
   Future<void> move(int index, int by) async {
     final to = index + by;
     if (to < 0 || to >= devices.length) return;

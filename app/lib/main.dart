@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'appearance.dart';
+import 'backup_page.dart';
 import 'device_form.dart';
 import 'device_page.dart';
 import 'devices.dart';
@@ -102,6 +103,11 @@ class HomePage extends StatelessWidget {
         listenable: store,
         builder: (context, _) => Scaffold(
           appBar: AppBar(title: const Text('HomeLhub'), actions: [
+            IconButton(
+              tooltip: 'Esporta o importa',
+              icon: const Icon(Icons.import_export),
+              onPressed: () => _open(context, BackupPage(store: store)),
+            ),
             if (store.devices.length > 1)
               IconButton(
                 tooltip: 'Riordina',
