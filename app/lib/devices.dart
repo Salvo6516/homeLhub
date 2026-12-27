@@ -143,7 +143,8 @@ class DeviceStore extends ChangeNotifier {
     final next = [...devices];
     var added = 0, updated = 0;
     for (final d in incoming) {
-      final i = next.indexWhere((x) => x.host == d.host && x.port == d.port);
+      var i = next.indexWhere((x) => x.token == d.token);
+      if (i < 0) i = next.indexWhere((x) => x.host == d.host && x.port == d.port);
       final id = i >= 0
           ? next[i].id
           : next.any((x) => x.id == d.id)
