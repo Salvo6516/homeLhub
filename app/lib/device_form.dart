@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'appearance.dart';
 import 'devices.dart';
 import 'phone.dart';
+import 'qr.dart';
 
 String? validateHost(String? v) =>
     RegExp(r'^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$').hasMatch(v?.trim() ?? '')
@@ -52,6 +53,16 @@ class _DeviceFormState extends State<DeviceForm> {
       messenger.showSnackBar(SnackBar(content: Text('Operazione non riuscita: $e')));
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _scan() async {
+    final p = await Navigator.of(context)
+        .push(MaterialPageRoute<Pairing>(builder: (_) => const ScanPage()));
+    if (p == null || !mounted) return;
+    if (_name.text.trim().isEmpty) _name.text = p.name;
+    _host.text = p.host;
+    _port.text = '${p.port}';
+    _token.text = p.token;
   }
 
   void _save() {
@@ -122,6 +133,14 @@ class _DeviceFormState extends State<DeviceForm> {
         body: Form(
           key: _form,
           child: ListView(padding: const EdgeInsets.all(16), children: [
+            if (Phone.supported)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: OutlinedButton.icon(
+                    onPressed: _busy ? null : _scan,
+                    icon: const Icon(Icons.qr_code_scanner),
+                    label: const Text('Inquadra il codice QR')),
+              ),
             _field('Nome', _name, validateRequired),
             _field('IP Tailscale o nome MagicDNS', _host, validateHost),
             _field('Porta', _port, validatePort, keyboard: TextInputType.number),
