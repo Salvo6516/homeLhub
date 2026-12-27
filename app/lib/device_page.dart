@@ -115,7 +115,7 @@ class DevicePage extends StatelessWidget {
               const SizedBox(width: 12),
               Flexible(child: Text(d.name, overflow: TextOverflow.ellipsis)),
             ]), actions: [
-              Center(child: StatusLabel(s.status)),
+              Center(child: d.enabled ? StatusLabel(s.status) : const Text('disattivato')),
               IconButton(
                 tooltip: 'Modifica',
                 icon: const Icon(Icons.edit_outlined),
@@ -124,6 +124,7 @@ class DevicePage extends StatelessWidget {
               ),
             ]),
             body: ListView(padding: const EdgeInsets.all(16), children: [
+              if (!d.enabled) const Text('Disattivato: riattivalo da Modifica.'),
               if (s.detail != null) Text(s.detail!),
               if (s.status == Status.auth) const Text('Token mancante o errato: correggilo da Modifica.'),
               if (s.status == Status.online) ...[

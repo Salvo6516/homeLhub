@@ -8,27 +8,28 @@ import 'transfers.dart';
 
 class Device {
   Device({required this.id, required this.name, required this.host, this.port = 8000, required this.token,
-      this.type, this.color, this.features});
+      this.type, this.color, this.features, this.enabled = true});
 
   factory Device.fromJson(Map<String, dynamic> j) => Device(
       id: j['id'], name: j['name'], host: j['host'], port: j['port'] ?? 8000, token: j['token'] ?? '',
-      type: j['type'], color: j['color'], features: (j['features'] as List?)?.cast<String>());
+      type: j['type'], color: j['color'], features: (j['features'] as List?)?.cast<String>(), enabled: j['enabled'] ?? true);
 
   final String id, name, host, token;
   final int port;
   final String? type; // linux, windows, android: lo dice l'agent
   final int? color; // posizione nella tavolozza
   final List<String>? features;
+  final bool enabled;
 
   /// Un agent vecchio non dichiara nulla: si mostra tutto, come prima.
   bool has(String feature) => features?.contains(feature) ?? true;
 
   Device copyWith({String? type, int? color, List<String>? features}) => Device(
       id: id, name: name, host: host, port: port, token: token,
-      type: type ?? this.type, color: color ?? this.color, features: features ?? this.features);
+      type: type ?? this.type, color: color ?? this.color, features: features ?? this.features, enabled: enabled);
 
   Map<String, dynamic> toJson() => {'id': id, 'name': name, 'host': host, 'port': port, 'token': token,
-        'type': type, 'color': color, 'features': features};
+        'type': type, 'color': color, 'features': features, 'enabled': enabled};
 
   Uri uri(String path, [Map<String, String>? query]) =>
       Uri(scheme: 'http', host: host, port: port, path: path, queryParameters: query);
@@ -120,21 +121,34 @@ class DeviceStore extends ChangeNotifier {
 
   void start() {
     _timer?.cancel();
+    _tick = 0;
     pollAll();
     _timer = Timer.periodic(interval, (_) => pollAll());
   }
 
   void stop() => _timer?.cancel();
 
+  int _tick = 0;
+
+  /// Chi e' offline si ricontrolla un giro su cinque (circa 15 s).
   void pollAll() {
+    final all = _tick++ % 5 == 0;
     for (final d in devices) {
-      poll(d);
+      if (all || stateOf(d).status != Status.offline) poll(d);
     }
+  }
+
+  Future<void> move(int index, int by) async {
+    final to = index + by;
+    if (to < 0 || to >= devices.length) return;
+    final next = [...devices];
+    next.insert(to, next.removeAt(index));
+    await _save(next);
   }
 
   Future<void> poll(Device d) async {
     final s = stateOf(d);
-    if (s.busy) return;
+    if (!d.enabled || s.busy) return;
     s.busy = true;
     try {
       final r = await _client.get(d.uri('/stats'), headers: d.headers).timeout(timeout);

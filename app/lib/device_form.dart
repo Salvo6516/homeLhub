@@ -32,6 +32,7 @@ class _DeviceFormState extends State<DeviceForm> {
   late final _token = TextEditingController(text: widget.device?.token);
   bool _busy = false;
   late int? _color = widget.device?.color;
+  late bool _enabled = widget.device?.enabled ?? true;
 
   @override
   void dispose() {
@@ -74,6 +75,7 @@ class _DeviceFormState extends State<DeviceForm> {
       port: int.parse(_port.text.trim()),
       token: _token.text.trim(),
       color: _color,
+      enabled: _enabled,
       type: widget.device?.type,
       features: widget.device?.features,
     );
@@ -145,6 +147,12 @@ class _DeviceFormState extends State<DeviceForm> {
             _field('IP Tailscale o nome MagicDNS', _host, validateHost),
             _field('Porta', _port, validatePort, keyboard: TextInputType.number),
             _field('Token', _token, validateRequired, secret: true),
+            SwitchListTile(
+              title: const Text('Attivo'),
+              subtitle: const Text("Se spento, l'app non lo interroga"),
+              value: _enabled,
+              onChanged: (v) => setState(() => _enabled = v),
+            ),
             ColorPicker(selected: _color, onSelected: (c) => setState(() => _color = c)),
             FilledButton(onPressed: _busy ? null : _save, child: const Text('Salva')),
           ]),

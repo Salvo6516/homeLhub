@@ -5,6 +5,7 @@ import 'appearance.dart';
 import 'device_form.dart';
 import 'device_page.dart';
 import 'devices.dart';
+import 'order_page.dart';
 import 'phone.dart';
 import 'phone_page.dart';
 import 'updates.dart';
@@ -101,6 +102,12 @@ class HomePage extends StatelessWidget {
         listenable: store,
         builder: (context, _) => Scaffold(
           appBar: AppBar(title: const Text('HomeLhub'), actions: [
+            if (store.devices.length > 1)
+              IconButton(
+                tooltip: 'Riordina',
+                icon: const Icon(Icons.swap_vert),
+                onPressed: () => _open(context, OrderPage(store: store)),
+              ),
             if (Phone.supported)
               IconButton(
                 tooltip: 'Notifiche di questo telefono',
@@ -159,7 +166,7 @@ class HomePage extends StatelessWidget {
                   Expanded(
                       child: Text(d.name,
                           overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium)),
-                  StatusLabel(s.status),
+                  d.enabled ? StatusLabel(s.status) : const Text('disattivato'),
                 ]),
                 const SizedBox(height: 12),
                 if (stats != null) ...[
