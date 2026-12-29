@@ -91,6 +91,42 @@ class UpdateBanner extends StatelessWidget {
       );
 }
 
+/// Saluto, dispositivi online e orologio.
+class Welcome extends StatelessWidget {
+  const Welcome({super.key, required this.store});
+  final DeviceStore store;
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder(
+        stream: Stream<void>.periodic(const Duration(seconds: 5)),
+        builder: (context, _) {
+          final now = DateTime.now(), text = Theme.of(context).textTheme;
+          String two(int x) => x.toString().padLeft(2, '0');
+          final greeting = now.hour >= 5 && now.hour < 13
+              ? 'Buongiorno'
+              : now.hour >= 13 && now.hour < 18
+                  ? 'Buon pomeriggio'
+                  : 'Buonasera';
+          final online = store.devices
+              .where((d) => d.enabled && store.stateOf(d).status == Status.online)
+              .length;
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            child: Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(greeting, style: text.headlineSmall),
+                  if (store.devices.isNotEmpty)
+                    Text('$online di ${store.devices.length} online'),
+                ]),
+              ),
+              Text('${two(now.hour)}:${two(now.minute)}', style: text.displaySmall),
+            ]),
+          );
+        },
+      );
+}
+
 class HomePage extends StatelessWidget {
   const HomePage({super.key, required this.store});
   final DeviceStore store;
@@ -127,7 +163,7 @@ class HomePage extends StatelessWidget {
                   icon: const Icon(Icons.add),
                   label: const Text('Aggiungi'))
               : null,
-          body: Column(children: [const UpdateBanner(), Expanded(child: _body(context))]),
+          body: Column(children: [const UpdateBanner(), Welcome(store: store), Expanded(child: _body(context))]),
         ),
       );
 
@@ -172,6 +208,12 @@ class HomePage extends StatelessWidget {
                   Expanded(
                       child: Text(d.name,
                           overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium)),
+                  if (stats != null && (s.notifications ?? 0) > 0) ...[
+                    Badge(
+                        label: Text('${s.notifications}'),
+                        child: const Icon(Icons.notifications_outlined, size: 20)),
+                    const SizedBox(width: 16),
+                  ],
                   d.enabled ? StatusLabel(s.status) : const Text('disattivato'),
                 ]),
                 const SizedBox(height: 12),

@@ -117,6 +117,8 @@ void main() {
     await t.tap(find.text('pc'));
     await t.pumpAndSettle();
     expect(find.textContaining('acceso da 1 g 1 h'), findsOneWidget);
+    await t.tap(find.text('Media'));
+    await t.pumpAndSettle();
     expect(find.text('Perché no'), findsOneWidget);
     expect(find.text('Tizio'), findsOneWidget);
     expect(find.text('1:01'), findsOneWidget);
@@ -127,7 +129,9 @@ void main() {
     await t.pump();
     await t.pump();
     expect(find.text('Il lettore ha rifiutato il comando'), findsOneWidget);
-    await t.scrollUntilVisible(find.text('Ciao'), 200, scrollable: find.byType(Scrollable).last);
+    await t.tap(find.text('Notifiche'));
+    await t.pumpAndSettle();
+    expect(find.text('Ciao'), findsOneWidget);
     expect(find.text('Posta'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });

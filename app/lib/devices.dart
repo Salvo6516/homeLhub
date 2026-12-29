@@ -52,6 +52,8 @@ class DeviceState {
   Map<String, dynamic>? stats;
   bool busy = false;
   bool described = false;
+  int? notifications; // null = non note
+  int polls = 0;
 }
 
 class DeviceStore extends ChangeNotifier {
@@ -200,6 +202,24 @@ class DeviceStore extends ChangeNotifier {
     }
     _changed();
     if (s.status == Status.online && !s.described) await _describe(d, s);
+    await _count(d, s);
+  }
+
+  /// Contatore delle notifiche: un giro su cinque (circa 15 s).
+  Future<void> _count(Device d, DeviceState s) async {
+    final now = devices.where((x) => x.id == d.id).firstOrNull ?? d;
+    if (s.status != Status.online) {
+      s.notifications = null;
+      return;
+    }
+    if (!now.has('notifications') || s.polls++ % 5 != 0) return;
+    try {
+      final r = await request(now, '/notifications');
+      s.notifications = r['available'] == true ? (r['items'] as List? ?? []).length : null;
+    } catch (_) {
+      s.notifications = null;
+    }
+    _changed();
   }
 
   /// Una volta per avvio: che dispositivo e' e cosa sa fare.

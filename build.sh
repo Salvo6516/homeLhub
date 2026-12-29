@@ -7,7 +7,7 @@ set -euo pipefail
 
 : "${WIN:?Imposta WIN=utente@IP del PC Windows}"
 ROOT=$(git rev-parse --show-toplevel)
-KEY=${HOMELHUB_KEYSTORE:-$HOME/.homelhub/homelhub.jks}
+KEY=${HOMELHUB_KEYSTORE:-$HOME/homelhub.jks}
 [ -f "$KEY" ] || { echo "Chiave di firma non trovata: $KEY"; exit 1; }
 if [ -z "${HOMELHUB_KEYSTORE_PASSWORD:-}" ]; then
   read -rsp "Password della chiave: " HOMELHUB_KEYSTORE_PASSWORD; echo
@@ -38,7 +38,7 @@ ssh "$WIN" "cd homelhub-build\app && flutter build windows $ARGS \
 && copy /Y %SystemRoot%\System32\msvcp140.dll $REL \
 && copy /Y %SystemRoot%\System32\vcruntime140.dll $REL \
 && copy /Y %SystemRoot%\System32\vcruntime140_1.dll $REL \
-&& \"%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe\" /DAppVersion=1.0.$N windows\installer\homelhub.iss"
+&& \"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe\" /DAppVersion=1.0.$N windows\installer\homelhub.iss"
 scp "$WIN:homelhub-build/app/build/installer/HomeLhub-Setup.exe" "$OUT/"
 
 if [ "${1:-}" = "--publish" ]; then

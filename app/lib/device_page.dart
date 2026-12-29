@@ -97,56 +97,113 @@ String uptime(num s) {
   return [if (d.inDays > 0) '${d.inDays} g', '${d.inHours % 24} h', '${d.inMinutes % 60} min'].join(' ');
 }
 
-class DevicePage extends StatelessWidget {
+class DevicePage extends StatefulWidget {
   const DevicePage({super.key, required this.store, required this.id});
   final DeviceStore store;
   final String id;
+  @override
+  State<DevicePage> createState() => _DevicePageState();
+}
+
+/// Barra in basso sul telefono, menu laterale su PC. Si costruisce solo la pagina
+/// aperta, quindi solo lei interroga l'agent.
+class _DevicePageState extends State<DevicePage> {
+  String _page = 'dashboard';
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: store,
+        listenable: widget.store,
         builder: (context, _) {
-          final d = store.devices.where((x) => x.id == id).firstOrNull;
+          final store = widget.store;
+          final d = store.devices.where((x) => x.id == widget.id).firstOrNull;
           if (d == null) return const Scaffold(); // appena rimosso
           final s = store.stateOf(d);
+          final pages = [
+            ('dashboard', 'Dashboard', Icons.speed),
+            if (d.enabled && d.has('media')) ('media', 'Media', Icons.play_circle_outline),
+            if (d.enabled && d.has('files')) ('files', 'File', Icons.folder_outlined),
+            if (d.enabled && d.has('notifications'))
+              ('notifications', 'Notifiche', Icons.notifications_outlined),
+          ];
+          final index = pages.indexWhere((p) => p.$1 == _page).clamp(0, pages.length - 1);
+          final page = pages[index].$1;
+          final wide = MediaQuery.sizeOf(context).width >= 700;
+          final nav = pages.length > 1;
+          void select(int i) => setState(() => _page = pages[i].$1);
+          Widget icon((String, String, IconData) p) =>
+              p.$1 == 'notifications' && (s.notifications ?? 0) > 0
+                  ? Badge(label: Text('${s.notifications}'), child: Icon(p.$3))
+                  : Icon(p.$3);
+
+          final body = switch (page) {
+            'files' => FilesPage(key: ValueKey(d.id), store: store, device: d),
+            'media' => ListView(
+                key: const ValueKey('media'),
+                padding: const EdgeInsets.all(16),
+                children: [MediaPanel(store: store, device: d)]),
+            'notifications' => ListView(
+                key: const ValueKey('notifications'),
+                padding: const EdgeInsets.all(16),
+                children: [NotificationsPanel(store: store, device: d)]),
+            _ => ListView(
+                key: const ValueKey('dashboard'),
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (!d.enabled) const Text('Disattivato: riattivalo da Modifica.'),
+                  if (s.detail != null) Text(s.detail!),
+                  if (s.status == Status.auth)
+                    const Text('Token mancante o errato: correggilo da Modifica.'),
+                  if (s.status == Status.online) ..._stats(s.stats!),
+                ]),
+          };
+
           return Scaffold(
-            appBar: AppBar(title: Row(children: [
-              DeviceAvatar(d),
-              const SizedBox(width: 12),
-              Flexible(child: Text(d.name, overflow: TextOverflow.ellipsis)),
-            ]), actions: [
-              Center(child: d.enabled ? StatusLabel(s.status) : const Text('disattivato')),
-              IconButton(
-                tooltip: 'Modifica',
-                icon: const Icon(Icons.edit_outlined),
-                onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => DeviceForm(store: store, device: d))),
-              ),
-            ]),
-            body: ListView(padding: const EdgeInsets.all(16), children: [
-              if (!d.enabled) const Text('Disattivato: riattivalo da Modifica.'),
-              if (s.detail != null) Text(s.detail!),
-              if (s.status == Status.auth) const Text('Token mancante o errato: correggilo da Modifica.'),
-              if (s.status == Status.online) ...[
-                ..._stats(s.stats!),
-                if (d.has('files')) Card(
-                  margin: const EdgeInsets.only(top: 16),
-                  clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    leading: const Icon(Icons.folder_outlined),
-                    title: const Text('File'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(builder: (_) => FilesPage(store: store, device: d))),
+            // La pagina File ha gia' la sua barra in alto.
+            appBar: page == 'files'
+                ? null
+                : AppBar(title: Row(children: [
+                    DeviceAvatar(d),
+                    const SizedBox(width: 12),
+                    Flexible(child: Text(d.name, overflow: TextOverflow.ellipsis)),
+                  ]), actions: [
+                    Center(child: d.enabled ? StatusLabel(s.status) : const Text('disattivato')),
+                    IconButton(
+                      tooltip: 'Modifica',
+                      icon: const Icon(Icons.edit_outlined),
+                      onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                          builder: (_) => DeviceForm(store: store, device: d))),
+                    ),
+                  ]),
+            body: wide && nav
+                ? Row(children: [
+                    SafeArea(
+                      child: NavigationRail(
+                        selectedIndex: index,
+                        onDestinationSelected: select,
+                        labelType: NavigationRailLabelType.all,
+                        destinations: [
+                          for (final p in pages)
+                            NavigationRailDestination(icon: icon(p), label: Text(p.$2)),
+                        ],
+                      ),
+                    ),
+                    const VerticalDivider(width: 1),
+                    Expanded(child: body),
+                  ])
+                : body,
+            bottomNavigationBar: wide || !nav
+                ? null
+                : NavigationBar(
+                    selectedIndex: index,
+                    onDestinationSelected: select,
+                    destinations: [
+                      for (final p in pages) NavigationDestination(icon: icon(p), label: p.$2),
+                    ],
                   ),
-                ),
-                if (d.has('media')) MediaPanel(store: store, device: d),
-                if (d.has('notifications')) NotificationsPanel(store: store, device: d),
-              ],
-            ]),
           );
         },
       );
+}
 
   List<Widget> _stats(Map<String, dynamic> t) {
     final cpu = t['cpu'] as Map? ?? {}, details = cpuDetails(cpu);
@@ -171,4 +228,3 @@ class DevicePage extends StatelessWidget {
         Metric('Batteria', bat['percent'], detail: bat['plugged'] == true ? 'collegata' : null),
     ];
   }
-}
