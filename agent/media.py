@@ -2,8 +2,10 @@
 Fase 6 - controlli multimediali dei PC (Linux e Windows).
 
 Endpoint (stesso token di /stats e /files):
-    GET  /media/status
-    POST /media/command?action=play|pause|toggle|next|previous|volume|mute[&value=0-100]
+    GET  /media/status[?player=]
+    GET  /media/art[?key=]          copertina; key e' il campo "art" dello stato
+    POST /media/command?action=play|pause|toggle|next|previous|volume|mute|seek[&value=][&player=]
+                                    value: 0-100 per volume, secondi per seek
 
 Linux:   playerctl (MPRIS) per il lettore, wpctl o pactl per il volume di sistema.
 Windows: winsdk (Global System Media Transport Controls) per il lettore, pycaw per il volume.
@@ -21,6 +23,7 @@ import platform
 import re
 import shutil
 import subprocess
+import threading
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
@@ -46,8 +49,10 @@ def empty(reason=None):
 
 
 MAX_ART = 5 * 1024 * 1024
-_art = (None, b"", "")          # chiave, immagine, tipo: l'unica servita da /media/art
-_lin_cache = None
+KEEP_ART = 6                    # piu' lettori e piu' app: ognuno chiede la sua
+_arts = {}                      # chiave -> (immagine, tipo), dalla piu' vecchia; le sole servite da /media/art
+_art_urls = {}                  # Linux: (indirizzo, data) -> chiave, per non rileggere ogni volta
+_art_lock = threading.Lock()
 
 
 def _shrink(data, kind):
@@ -65,15 +70,27 @@ def _shrink(data, kind):
 
 def _set_art(data):
     """Accetta solo vere immagini entro il limite. Ritorna la chiave, o None."""
-    global _art
     kinds = {b"\xff\xd8\xff": "image/jpeg", b"\x89PNG": "image/png", b"GIF8": "image/gif", b"RIFF": "image/webp"}
     kind = next((v for k, v in kinds.items() if data.startswith(k)), None)
     if not kind or len(data) > MAX_ART:
         return None
     key = hashlib.sha256(data).hexdigest()[:16]   # dell'originale: si riduce una volta sola
-    if key != _art[0]:
-        _art = (key, *_shrink(data, kind))
+    if not _use_art(key):
+        small = _shrink(data, kind)
+        with _art_lock:
+            _arts[key] = small
+            while len(_arts) > KEEP_ART:
+                del _arts[next(iter(_arts))]
     return key
+
+
+def _use_art(key):
+    """Se c'e' ancora, la segna come la piu' recente."""
+    with _art_lock:
+        if key not in _arts:
+            return False
+        _arts[key] = _arts.pop(key)
+        return True
 
 
 def _lin_players():
@@ -91,7 +108,6 @@ def _lin_pick(players, wanted):
 
 def _lin_art(player):
     """Solo l'indirizzo indicato dal lettore, mai uno scelto dal client."""
-    global _lin_cache
     rc, url = _run(["playerctl", "-p", player, "metadata", "mpris:artUrl"])
     if rc != 0 or not url:
         return None
@@ -101,20 +117,23 @@ def _lin_art(player):
             path = unquote(u.path)
             if not os.path.isfile(path):
                 return None
-            mark = (url, os.path.getmtime(path), _art[0])
+            mark = (url, os.path.getmtime(path))
             opener = lambda: open(path, "rb")
         elif u.scheme in ("http", "https"):
-            mark = (url, 0, _art[0])
+            mark = (url, 0)
             opener = lambda: urllib.request.urlopen(url, timeout=3)
         else:
             return None
-        if mark != _lin_cache:
-            with opener() as f:
-                key = _set_art(f.read(MAX_ART + 1))
-            if not key:
-                return None
-            _lin_cache = (mark[0], mark[1], key)
-        return _art[0]
+        key = _art_urls.get(mark)
+        if key and _use_art(key):
+            return key
+        with opener() as f:
+            key = _set_art(f.read(MAX_ART + 1))
+        if key:
+            if len(_art_urls) > 50:
+                _art_urls.clear()
+            _art_urls[mark] = key
+        return key
     except (OSError, ValueError):
         return None
 
@@ -351,11 +370,12 @@ async def status(player: str | None = None):
 
 
 @router.get("/art")
-def art():
-    key, data, kind = _art
-    if not key:
+def art(key: str | None = None):
+    with _art_lock:
+        found = _arts.get(key or next(reversed(_arts), None))     # app vecchia: l'ultima
+    if not found:
         raise HTTPException(404, "Nessuna copertina")
-    return Response(data, media_type=kind)
+    return Response(found[0], media_type=found[1])
 
 
 @router.post("/command")

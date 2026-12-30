@@ -243,7 +243,7 @@ class _CoverBackgroundState extends State<CoverBackground> {
     if (art == null || art == _loaded || _busy) return;
     _busy = true;
     try {
-      final bytes = await widget.store.requestBytes(widget.device, '/media/art');
+      final bytes = await widget.store.requestBytes(widget.device, '/media/art', query: {'key': art});
       if (mounted) setState(() { _bytes = bytes; _loaded = art; });
     } catch (_) {
       // Si riprova al prossimo aggiornamento del pannello.

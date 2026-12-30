@@ -4,6 +4,7 @@ Fase 4 - sicurezza e accesso ai file per l'agent.
 - Config in agent/agent_config.json (creata al primo avvio, NON metterla su Git):
     token         segreto da inserire nell'app
     shared_dirs   {"nome": "percorso"}: le uniche cartelle accessibili
+    writable_dirs ["nome"]: quali di queste si possono modificare (nessuna, se manca)
     max_upload_mb limite per file caricato
 - Ogni endpoint /files/* richiede l'header  Authorization: Bearer <token>
 - Nessun percorso puo' uscire dalle cartelle condivise (anche con .. o symlink).
@@ -15,8 +16,10 @@ import secrets
 import tempfile
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
+
+import fileops as ops
 
 CONFIG_PATH = Path(__file__).with_name("agent_config.json")
 
@@ -27,6 +30,7 @@ def load_config() -> dict:
     cfg = {
         "token": secrets.token_urlsafe(32),
         "shared_dirs": {"Download": str(Path.home() / "Downloads")},
+        "writable_dirs": [],
         "max_upload_mb": 500,
     }
     CONFIG_PATH.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
@@ -50,21 +54,21 @@ def require_token(request: Request):
 router = APIRouter(prefix="/files", dependencies=[Depends(require_token)])
 
 
+def _call(fn, *args):
+    try:
+        return fn(CFG, *args)
+    except ops.FileError as e:
+        raise HTTPException(e.code, e.detail)
+
+
 def _resolve(root: str, rel: str = ""):
     """Ritorna (cartella_base, percorso_reale) oppure solleva 404/403."""
-    dirs = CFG["shared_dirs"]
-    if root not in dirs:
-        raise HTTPException(404, "Cartella condivisa sconosciuta")
-    base = Path(dirs[root]).expanduser().resolve()
-    target = (base / rel.lstrip("/\\")).resolve()   # resolve() segue anche i symlink
-    if target != base and base not in target.parents:
-        raise HTTPException(403, "Percorso fuori dalla cartella condivisa")
-    return base, target
+    return _call(ops.resolve, root, rel)
 
 
 @router.get("/roots")
 def roots():
-    return [{"id": k, "name": k} for k in CFG["shared_dirs"]]
+    return ops.roots(CFG)
 
 
 @router.get("/list")
@@ -75,6 +79,8 @@ def list_dir(root: str, path: str = ""):
     items = []
     try:
         for e in os.scandir(d):
+            if e.name.casefold() == ops.TRASH:
+                continue
             try:
                 st = e.stat()
                 is_dir = e.is_dir()
@@ -100,9 +106,10 @@ def download(root: str, path: str):
 @router.post("/mkdir")
 def mkdir(root: str, path: str = "", name: str = ""):
     """Crea una cartella per il caricamento di cartelle intere. Se esiste gia' va bene cosi'."""
+    _call(ops.require_write, root)
     _, d = _resolve(root, path)
     dname = Path(name.replace("\\", "/")).name
-    if not d.is_dir() or dname in ("", ".", ".."):
+    if not d.is_dir() or dname in ("", ".", "..", ops.TRASH):
         raise HTTPException(400, "Cartella o nome non valido")
     _, dest = _resolve(root, (Path(path.lstrip("/\\")) / dname).as_posix())   # un symlink non porta fuori
     try:
@@ -119,9 +126,10 @@ def mkdir(root: str, path: str = "", name: str = ""):
 @router.put("/upload")
 async def upload(request: Request, root: str, path: str = "", name: str = "", overwrite: bool = False):
     """Il corpo della richiesta e' il file grezzo (nessuna dipendenza multipart)."""
+    _call(ops.require_write, root)
     _, d = _resolve(root, path)
     fname = Path(name.replace("\\", "/")).name
-    if not d.is_dir() or fname in ("", ".", ".."):
+    if not d.is_dir() or fname.casefold() in ("", ".", "..", ops.TRASH):
         raise HTTPException(400, "Cartella o nome file non valido")
     dest = d / fname
     if dest.exists() and not overwrite:
@@ -141,3 +149,18 @@ async def upload(request: Request, root: str, path: str = "", name: str = "", ov
         Path(tmp).unlink(missing_ok=True)
         raise
     return {"name": fname, "size": size}
+
+
+@router.get("/thumb")
+def thumb(root: str, path: str):
+    return Response(_call(ops.thumb, root, path), media_type="image/jpeg")
+
+
+def _add(method, path, fn):
+    def endpoint(request: Request):     # non async: le copie lunghe non bloccano l'agent
+        return _call(fn, request.query_params)
+    router.add_api_route(path.removeprefix("/files"), endpoint, methods=[method])
+
+
+for (_method, _path), _fn in ops.ROUTES.items():
+    _add(_method, _path, _fn)

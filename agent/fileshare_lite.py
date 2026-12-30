@@ -4,7 +4,7 @@ Stessa configurazione e stessi endpoint di fileshare.py dei PC:
     GET /files/roots   GET /files/list   GET /files/download   PUT /files/upload
 
 Config in agent/agent_config.json (creata al primo avvio, NON copiarla da un altro
-dispositivo e NON metterla su Git): token, shared_dirs, max_upload_mb.
+dispositivo e NON metterla su Git): token, shared_dirs, writable_dirs, max_upload_mb.
 """
 import hmac
 import json
@@ -14,13 +14,10 @@ import tempfile
 from pathlib import Path
 from urllib.parse import quote
 
+import fileops as ops
+from fileops import FileError as HttpError
+
 CONFIG_PATH = Path(__file__).with_name("agent_config.json")
-
-
-class HttpError(Exception):
-    def __init__(self, code, detail):
-        super().__init__(detail)
-        self.code, self.detail = code, detail
 
 
 def load_config():
@@ -30,6 +27,7 @@ def load_config():
         "token": secrets.token_urlsafe(32),
         # ~/storage/downloads esiste dopo "termux-setup-storage"
         "shared_dirs": {"Download": str(Path.home() / "storage" / "downloads")},
+        "writable_dirs": [],
         "max_upload_mb": 500,
     }
     CONFIG_PATH.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
@@ -56,18 +54,11 @@ def require_token(headers):
 
 def resolve(root, rel=""):
     """Ritorna (cartella_base, percorso_reale) oppure solleva 404/403."""
-    dirs = CFG["shared_dirs"]
-    if root not in dirs:
-        raise HttpError(404, "Cartella condivisa sconosciuta")
-    base = Path(dirs[root]).expanduser().resolve()
-    target = (base / rel.lstrip("/\\")).resolve()   # resolve() segue anche i symlink
-    if target != base and base not in target.parents:
-        raise HttpError(403, "Percorso fuori dalla cartella condivisa")
-    return base, target
+    return ops.resolve(CFG, root, rel)
 
 
 def roots():
-    return [{"id": k, "name": k} for k in CFG["shared_dirs"]]
+    return ops.roots(CFG)
 
 
 def list_dir(root, rel=""):
@@ -77,6 +68,8 @@ def list_dir(root, rel=""):
     items = []
     try:
         for e in os.scandir(d):
+            if e.name.casefold() == ops.TRASH:
+                continue
             try:
                 st = e.stat()
                 is_dir = e.is_dir()
@@ -123,9 +116,10 @@ def _drain(h, n):
 
 def make_dir(root, rel, name):
     """Crea una cartella per il caricamento di cartelle intere. Se esiste gia' va bene cosi'."""
+    ops.require_write(CFG, root)
     _, d = resolve(root, rel)
     dname = Path(name.replace("\\", "/")).name
-    if not d.is_dir() or dname in ("", ".", ".."):
+    if not d.is_dir() or dname in ("", ".", "..", ops.TRASH):
         raise HttpError(400, "Cartella o nome non valido")
     _, dest = resolve(root, (Path(rel.lstrip("/\\")) / dname).as_posix())   # un symlink non porta fuori
     try:
@@ -140,7 +134,6 @@ def make_dir(root, rel, name):
 
 
 def receive_upload(h, root, rel, name, overwrite):
-    _, d = resolve(root, rel)
     fname = Path(name.replace("\\", "/")).name
     try:
         length = int(h.headers.get("Content-Length", ""))
@@ -148,7 +141,13 @@ def receive_upload(h, root, rel, name, overwrite):
         raise HttpError(411, "Serve Content-Length")
     if length > int(CFG.get("max_upload_mb", 500)) * 1024 * 1024:
         raise HttpError(413, "File troppo grande")
-    if not d.is_dir() or fname in ("", ".", ".."):
+    try:
+        ops.require_write(CFG, root)
+        _, d = resolve(root, rel)
+    except HttpError:
+        _drain(h, length)
+        raise
+    if not d.is_dir() or fname.casefold() in ("", ".", "..", ops.TRASH):
         _drain(h, length)
         raise HttpError(400, "Cartella o nome file non valido")
     dest = d / fname

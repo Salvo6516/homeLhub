@@ -89,11 +89,13 @@ def _connected():
     return _polls["waiting"] > 0 or time.monotonic() - _polls["last"] < 3
 
 
-def art():
+def art(key=None):
     with _cond:
         data = _session["data"]
         if not data or not data.get("art") or time.monotonic() - _session["at"] > FRESH:
             raise fs.HttpError(404, "Nessuna copertina")
+        if key and key != data["art"]:      # brano cambiato: l'app riprova con la chiave nuova
+            raise fs.HttpError(404, "Copertina non piu' disponibile")
         return _session["art"]
 
 

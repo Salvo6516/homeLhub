@@ -98,8 +98,8 @@ void main() {
         client: MockClient.streaming((r, body) async {
       final path = r.url.queryParameters['path'];
       if (r.method == 'PUT') {
+        await body.drain<void>(); // prima: chi aspetta l'elenco non deve trovarlo a meta' lettura
         uploads.add('$path/${r.url.queryParameters['name']}');
-        await body.drain<void>();
       }
       if (r.url.path == '/files/mkdir') uploads.add('mkdir $path/${r.url.queryParameters['name']}');
       final reply = switch (r.url.path) {

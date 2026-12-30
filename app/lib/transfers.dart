@@ -158,18 +158,48 @@ class Transfers extends ChangeNotifier {
       {required bool overwrite}) async {
     final t = Transfer(d, name, null, upload: true);
     await _run(t, () async {
-      final length = t.total = await file.length();
-      final body = file.openRead().map((b) {
-        _progress(t, b.length);
-        return b;
-      });
-      final uri = d.uri('/files/upload', {'root': root, 'path': path, 'name': name, 'overwrite': '$overwrite'});
-      final r = await _client.send(_Put(uri, body, t._abort.future)
-        ..contentLength = length
-        ..headers.addAll(d.headers));
-      final reply = await r.stream.toBytes();
-      if (r.statusCode != 200) throw AgentException.fromResponse(r.statusCode, reply);
+      await _put(t, d, root, path, name, file.openRead(), await file.length(), overwrite);
       return 'Caricato';
+    });
+    return t;
+  }
+
+  Future<void> _put(Transfer t, Device d, String root, String path, String name, Stream<List<int>> data,
+      int length, bool overwrite) async {
+    t.total = length;
+    final body = data.map((b) {
+      _progress(t, b.length);
+      return b;
+    });
+    final uri = d.uri('/files/upload', {'root': root, 'path': path, 'name': name, 'overwrite': '$overwrite'});
+    final r = await _client.send(_Put(uri, body, t._abort.future)
+      ..contentLength = length
+      ..headers.addAll(d.headers));
+    final reply = await r.stream.toBytes();
+    if (r.statusCode != 200) throw AgentException.fromResponse(r.statusCode, reply);
+  }
+
+  /// Da un dispositivo a un altro: i dati passano da qui senza essere salvati.
+  Future<Transfer> relay(Device from, String fromRoot, String fromPath, Device to, String root, String path,
+      String name, {required bool overwrite}) async {
+    final t = Transfer(to, name, null, upload: true);
+    await _run(t, () async {
+      final over = Completer<void>(); // chiude la sorgente anche se la destinazione rifiuta
+      try {
+        final r = await _client.send(http.AbortableRequest(
+            'GET', from.uri('/files/download', {'root': fromRoot, 'path': fromPath}),
+            abortTrigger: Future.any([t._abort.future, over.future]))
+          ..headers.addAll(from.headers));
+        if (r.statusCode != 200) {
+          throw AgentException.fromResponse(r.statusCode, await r.stream.toBytes());
+        }
+        final length = r.contentLength;
+        if (length == null) throw const AgentException('Dimensione del file sconosciuta');
+        await _put(t, to, root, path, name, r.stream, length, overwrite);
+        return 'Copiato da ${from.name}';
+      } finally {
+        over.complete();
+      }
     });
     return t;
   }

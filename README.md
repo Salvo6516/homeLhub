@@ -3,7 +3,7 @@
 Un'app per vedere e controllare i propri dispositivi (Android, Windows e Linux) attraverso la rete privata [Tailscale](https://tailscale.com).
 
 - **Stato:** CPU, RAM, GPU, dischi, temperatura e batteria
-- **File:** sfogliare, caricare e scaricare, anche trascinando file e cartelle
+- **File:** sfogliare, cercare, vedere in anteprima, caricare e scaricare, anche trascinando; rinominare, spostare, copiare (anche tra dispositivi) ed eliminare con cestino, solo nelle cartelle in cui lo permetti
 - **Multimedia:** brano in riproduzione, play/pausa, avanti, indietro e volume
 - **Notifiche:** quelle in arrivo su telefoni e PC
 
@@ -24,7 +24,7 @@ Su ogni dispositivo gira un **agent** Python (`agent/`), raggiungibile solo dall
 1. Installa Tailscale sul dispositivo.
 2. Installa le dipendenze: `pip install -r agent/requirements.txt`. Su Android bastano Termux, Python e Termux:API.
 3. Imposta l'avvio automatico come spiegato in [`autostart/README.md`](autostart/README.md).
-4. Nell'app scegli **Aggiungi** e inserisci l'IP Tailscale e il token, che si trova in `agent/agent_config.json`. Lì si scelgono anche le cartelle condivise.
+4. Nell'app scegli **Aggiungi** e inserisci l'IP Tailscale e il token, che si trova in `agent/agent_config.json`. Lì si scelgono anche le cartelle condivise e quali si possono modificare.
 
 Su Android, per notifiche e controlli multimediali servono anche l'app sul telefono e l'accesso alle notifiche.
 

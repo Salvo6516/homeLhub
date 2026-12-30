@@ -1,6 +1,7 @@
 // Elenco dei dispositivi e lettura periodica di /stats.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'storage.dart';
@@ -43,6 +44,9 @@ class AgentException implements Exception {
   @override
   String toString() => message;
 }
+
+/// Per copie e spostamenti: l'agent risponde solo a lavoro finito.
+const longTimeout = Duration(minutes: 30);
 
 enum Status { pending, online, auth, error, offline }
 
@@ -266,12 +270,12 @@ class DeviceStore extends ChangeNotifier {
 
   /// Richiesta singola all'agent (media, notifiche, elenchi). Lancia [AgentException] con un testo leggibile.
   Future<Object?> requestJson(Device d, String path,
-      {bool post = false, Map<String, String>? query}) async {
+      {bool post = false, Map<String, String>? query, Duration timeout = const Duration(seconds: 5)}) async {
     final uri = d.uri(path, query);
     final http.Response r;
     try {
       r = await (post ? _client.post(uri, headers: d.headers) : _client.get(uri, headers: d.headers))
-          .timeout(const Duration(seconds: 5));
+          .timeout(timeout);
     } on TimeoutException {
       throw const AgentException('Il dispositivo non risponde');
     } catch (e) {
@@ -285,15 +289,34 @@ class DeviceStore extends ChangeNotifier {
     }
   }
 
-  Future<Uint8List> requestBytes(Device d, String path) async {
-    final r = await _client.get(d.uri(path), headers: d.headers).timeout(const Duration(seconds: 8));
+  Future<Uint8List> requestBytes(Device d, String path, {Map<String, String>? query}) async {
+    final r = await _client.get(d.uri(path, query), headers: d.headers).timeout(const Duration(seconds: 8));
     if (r.statusCode != 200) throw AgentException.fromResponse(r.statusCode, r.bodyBytes);
     return r.bodyBytes;
   }
 
+  /// Legge un file in memoria fino a [limit] byte, poi chiude la connessione.
+  Future<({Uint8List bytes, bool truncated})> readFile(Device d, String root, String path,
+      {required int limit}) async {
+    const wait = Duration(seconds: 15);
+    final r = await _client
+        .send(http.Request('GET', d.uri('/files/download', {'root': root, 'path': path}))
+          ..headers.addAll(d.headers))
+        .timeout(wait);
+    if (r.statusCode != 200) throw AgentException.fromResponse(r.statusCode, await r.stream.toBytes());
+    final out = BytesBuilder(copy: false);
+    await for (final chunk in r.stream.timeout(wait)) {
+      out.add(chunk);
+      if (out.length > limit) {
+        return (bytes: Uint8List.sublistView(out.takeBytes(), 0, limit), truncated: true);
+      }
+    }
+    return (bytes: out.takeBytes(), truncated: false);
+  }
+
   Future<Map<String, dynamic>> request(Device d, String path,
-      {bool post = false, Map<String, String>? query}) async {
-    final body = await requestJson(d, path, post: post, query: query);
+      {bool post = false, Map<String, String>? query, Duration timeout = const Duration(seconds: 5)}) async {
+    final body = await requestJson(d, path, post: post, query: query, timeout: timeout);
     if (body is Map<String, dynamic>) return body;
     throw const AgentException("Risposta non valida dall'agent");
   }
