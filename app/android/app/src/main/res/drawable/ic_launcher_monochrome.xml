@@ -1,20 +1,5 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="100" android:viewportHeight="100">
-    <path android:pathData="M50.00,26.75L36.98,38.16L40.70,45.97Z" android:fillColor="#d8ffffff" />
-    <path android:pathData="M36.98,38.16L25.20,48.45L40.70,45.97Z" android:fillColor="#ceffffff" />
-    <path android:pathData="M25.20,48.45L50.00,54.03L40.70,45.97Z" android:fillColor="#bfffffff" />
-    <path android:pathData="M50.00,26.75L40.70,45.97L50.00,54.03Z" android:fillColor="#c8ffffff" />
-    <path android:pathData="M50.00,26.75L50.00,54.03L58.06,44.73Z" android:fillColor="#b7ffffff" />
-    <path android:pathData="M50.00,26.75L58.06,44.73L61.78,37.04Z" android:fillColor="#aeffffff" />
-    <path android:pathData="M61.78,37.04L74.80,48.45L58.06,44.73Z" android:fillColor="#a3ffffff" />
-    <path android:pathData="M74.80,48.45L50.00,54.03L58.06,44.73Z" android:fillColor="#9bffffff" />
-    <path android:pathData="M32.02,50.00L32.02,73.25L41.94,64.57Z" android:fillColor="#f2ffffff" />
-    <path android:pathData="M32.02,50.00L41.94,64.57L50.00,54.03Z" android:fillColor="#e6ffffff" />
-    <path android:pathData="M32.02,73.25L51.24,73.25L41.94,64.57Z" android:fillColor="#d9ffffff" />
-    <path android:pathData="M51.24,73.25L50.00,54.03L41.94,64.57Z" android:fillColor="#cdffffff" />
-    <path android:pathData="M51.24,73.25L50.00,54.03L59.30,63.33Z" android:fillColor="#bcffffff" />
-    <path android:pathData="M51.24,73.25L67.98,73.25L59.30,63.33Z" android:fillColor="#aeffffff" />
-    <path android:pathData="M67.98,73.25L67.98,50.00L59.30,63.33Z" android:fillColor="#a3ffffff" />
-    <path android:pathData="M67.98,50.00L50.00,54.03L59.30,63.33Z" android:fillColor="#b3ffffff" />
+    <path android:pathData="M23.59,35.94L72.91,30.76L70.71,39.41L74.66,47.41L72.46,56.06L76.41,64.06L27.09,69.24L29.29,60.59L25.34,52.59L27.54,43.94ZM34.19,52.39L30.53,50.07L36.00,41.43L38.48,41.17L45.63,48.48L42.53,51.52L37.81,46.69ZM57.63,49.93L53.96,47.61L59.43,38.97L61.91,38.71L69.06,46.02L65.96,49.05L61.24,44.23ZM43.62,57.53L57.80,56.04L58.23,60.05L44.04,61.54Z" android:fillColor="#ffffff" android:fillType="evenOdd" />
 </vector>

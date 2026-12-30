@@ -267,7 +267,8 @@ class BatteryMark extends StatelessWidget {
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           CustomPaint(size: const Size(37, 17), painter: _Battery(percent / 100, color)),
           const SizedBox(width: 7),
-          Text('${plugged ? '+' : ''}${percent.round()}%', style: typed(16, color: color)),
+          if (plugged) Padding(padding: const EdgeInsets.only(right: 3), child: Px('bolt', size: 17, color: color)),
+          Text('${percent.round()}%', style: typed(16, color: color)),
         ]),
       );
 }

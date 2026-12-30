@@ -7,6 +7,7 @@ import 'package:homelhub/main.dart';
 import 'package:homelhub/palette.dart';
 import 'package:homelhub/settings.dart';
 import 'package:homelhub/storage.dart';
+import 'package:homelhub/ui/icons.dart';
 import 'package:homelhub/ui/kit.dart';
 import 'package:homelhub/vitals.dart';
 import 'package:http/http.dart' as http;
@@ -264,7 +265,7 @@ void main() {
               ? throw const SocketException('spento')
               : http.Response(
                   jsonEncode(r.url.path == '/stats'
-                      ? _stats(97)
+                      ? _stats(97, plugged: true)
                       : {'available': true, 'state': 'playing', 'title': 'Un titolo piuttosto lungo', 'artist': 'Artista', 'can': {'play_pause': true}}),
                   200)));
       for (final width in [320.0, 360.0, 480.0, 600.0, 759.0, 761.0, 820.0, 954.0, 1100.0, 1920.0]) {
@@ -301,6 +302,15 @@ void main() {
       }
     }
     await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('in carica: fulmine accanto alla percentuale', (t) async {
+    for (final plugged in [true, false]) {
+      await t.pumpWidget(MaterialApp(home: BatteryMark(82, plugged: plugged, color: const Color(0xFF000000))));
+      expect(find.text('82%'), findsOneWidget);
+      expect(find.byWidgetPredicate((w) => w is Px && w.name == 'bolt'), plugged ? findsOneWidget : findsNothing);
+      expect(find.bySemanticsLabel(plugged ? 'Batteria 82%, collegata' : 'Batteria 82%'), findsOneWidget);
+    }
   });
 
   testWidgets('riduci movimento: tutto fermo', (t) async {
