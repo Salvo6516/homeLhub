@@ -3,6 +3,10 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'devices.dart';
+import 'palette.dart';
+import 'ui/icons.dart';
+import 'ui/kit.dart';
+import 'ui/theme.dart';
 
 abstract class DevicePanel extends StatefulWidget {
   const DevicePanel({super.key, required this.store, required this.device});
@@ -54,13 +58,12 @@ abstract class _PanelState<T extends DevicePanel> extends State<T> {
   }
 
   @override
-  Widget build(BuildContext context) => Card(
-        margin: const EdgeInsets.only(top: 16),
-        clipBehavior: Clip.antiAlias,
+  Widget build(BuildContext context) => ColoredBox(
+        color: context.pal.bg,
         child: frame(
           context,
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(20),
             child: Column(
                 mainAxisAlignment: MainAxisAlignment.end,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -131,7 +134,6 @@ class _MediaPanelState extends _PanelState<MediaPanel> {
 
   @override
   Widget content(BuildContext context, Map<String, dynamic> s) {
-    final text = Theme.of(context).textTheme;
     final can = s['can'] as Map? ?? {};
     final active = s['available'] == true, playing = s['state'] == 'playing';
     final length = s['length_s'] as num?, position = s['position_s'] as num? ?? 0;
@@ -140,7 +142,7 @@ class _MediaPanelState extends _PanelState<MediaPanel> {
         : '${s['reason'] ?? ''}';
     final volume = (_volume ?? (s['volume_percent'] as num? ?? 0)).clamp(0, 100).toDouble();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('Multimedia${s['player'] == null ? '' : ' · ${s['player']}'}', style: text.labelLarge),
+      Text('Multimedia${s['player'] == null ? '' : ' · ${s['player']}'}', style: typed(16)),
       if ((s['players'] as List? ?? []).length > 1)
         Wrap(spacing: 8, children: [
           for (final p in (s['players'] as List).whereType<String>())
@@ -153,8 +155,8 @@ class _MediaPanelState extends _PanelState<MediaPanel> {
                 }),
         ]),
       const SizedBox(height: 8),
-      Text(active ? '${s['title'] ?? 'Senza titolo'}' : 'Nessun lettore attivo', style: text.titleMedium),
-      if (subtitle.isNotEmpty) Text(subtitle),
+      Text(active ? '${s['title'] ?? 'Senza titolo'}' : 'Nessun lettore attivo', style: typed(28)),
+      if (subtitle.isNotEmpty) Text(subtitle, style: typed(17, bold: false)),
       if (active && length != null && length > 0) ...[
         const SizedBox(height: 12),
         if (can['seek'] == true)
@@ -167,32 +169,34 @@ class _MediaPanelState extends _PanelState<MediaPanel> {
         else
           LinearProgressIndicator(value: (position / length).clamp(0, 1).toDouble()),
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [Text(clock(_seek ?? position)), Text(clock(length))]),
+            children: [Text(clock(_seek ?? position), style: typed(16)), Text(clock(length), style: typed(16))]),
       ],
       if (can['play_pause'] == true || can['next'] == true || can['previous'] == true)
-        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          IconButton(
-              tooltip: 'Precedente',
-              onPressed: can['previous'] == true ? () => _send('previous') : null,
-              icon: const Icon(Icons.skip_previous)),
-          IconButton.filled(
-              tooltip: playing ? 'Pausa' : 'Riproduci',
-              onPressed: can['play_pause'] == true ? () => _send('toggle') : null,
-              icon: Icon(playing ? Icons.pause : Icons.play_arrow)),
-          IconButton(
-              tooltip: 'Successivo',
-              onPressed: can['next'] == true ? () => _send('next') : null,
-              icon: const Icon(Icons.skip_next)),
-        ]),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            PushKey('previous',
+                tooltip: 'Precedente', onPressed: can['previous'] == true ? () => _send('previous') : null),
+            const SizedBox(width: 12),
+            PushKey(playing ? 'pause' : 'play',
+                tooltip: playing ? 'Pausa' : 'Riproduci',
+                width: 84,
+                height: 58,
+                color: context.pal.accent,
+                onPressed: can['play_pause'] == true ? () => _send('toggle') : null),
+            const SizedBox(width: 12),
+            PushKey('next', tooltip: 'Successivo', onPressed: can['next'] == true ? () => _send('next') : null),
+          ]),
+        ),
       if (can['volume'] == true)
         Row(children: [
           if (can['mute'] == true)
             IconButton(
                 tooltip: s['muted'] == true ? 'Riattiva audio' : 'Disattiva audio',
                 onPressed: () => _send('mute'),
-                icon: Icon(s['muted'] == true ? Icons.volume_off : Icons.volume_up))
+                icon: Px(s['muted'] == true ? 'mute' : 'volume'))
           else
-            const Icon(Icons.volume_up),
+            const Padding(padding: EdgeInsets.all(12), child: Px('volume')),
           Expanded(
             child: Slider(
               max: 100,
@@ -202,7 +206,7 @@ class _MediaPanelState extends _PanelState<MediaPanel> {
               onChangeEnd: _setVolume,
             ),
           ),
-          Text('${volume.round()}%'),
+          SizedBox(width: 54, child: Text('${volume.round()}%', textAlign: TextAlign.right, style: typed(17))),
         ]),
     ]);
   }
@@ -252,14 +256,23 @@ class _CoverBackgroundState extends State<CoverBackground> {
     }
   }
 
+  (AppPalette, ThemeData)? _cover;
+  ThemeData _onCover(AppPalette p) {
+    if (_cover?.$1 != p) {
+      const black = Color(0xFF000000), white = Color(0xFFFFFAF0);
+      final theme = appTheme(AppPalette(p.name, [black, mix(black, white, .16), mix(black, white, .24), white,
+          mix(black, white, .8), mix(black, white, .4), ...p.colors.sublist(6)]));
+      _cover = (p, theme.copyWith(
+          sliderTheme: theme.sliderTheme.copyWith(inactiveTrackColor: white.withValues(alpha: .35))));
+    }
+    return _cover!.$2;
+  }
+
   @override
   Widget build(BuildContext context) {
     final bytes = widget.art == null ? null : _bytes;
-    // Sulla copertina il testo deve restare leggibile: tema scuro e un velo nero.
-    final theme = bytes == null
-        ? Theme.of(context)
-        : ThemeData(
-            colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal, brightness: Brightness.dark));
+    // Sulla copertina il testo deve restare leggibile: chiaro su un velo nero, con l'accento del dispositivo.
+    final p = context.pal, theme = bytes == null ? Theme.of(context) : _onCover(p);
     return Theme(
       data: theme,
       child: Material(
@@ -270,8 +283,7 @@ class _CoverBackgroundState extends State<CoverBackground> {
                 ? (widget.active
                     ? Align(
                         alignment: Alignment.topRight,
-                        child: Icon(Icons.music_note,
-                            size: 160, color: theme.colorScheme.primary.withValues(alpha: .15)))
+                        child: Px('note', size: 170, color: mix(p.bg, p.accent, .22)))
                     : const SizedBox.shrink())
                 : Image.memory(bytes,
                     fit: BoxFit.cover,
@@ -297,7 +309,7 @@ class _CoverBackgroundState extends State<CoverBackground> {
               ),
             ),
           ConstrainedBox(
-              constraints: BoxConstraints(minHeight: bytes == null ? 0 : 360),
+              constraints: BoxConstraints(minHeight: bytes == null ? 0 : 460),
               child: widget.child),
         ]),
       ),
@@ -330,20 +342,31 @@ class _NotificationsPanelState extends _PanelState<NotificationsPanel> {
     final text = Theme.of(context).textTheme;
     final items = s['items'] as List? ?? [];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('Notifiche${items.isEmpty ? '' : ' · ${items.length}'}', style: text.labelLarge),
-      const SizedBox(height: 8),
+      Text('Notifiche${items.isEmpty ? '' : ' · ${items.length}'}', style: typed(24)),
+      const SizedBox(height: 12),
       if (s['available'] != true)
         Text('${s['reason'] ?? 'Notifiche non disponibili.'}')
       else if (items.isEmpty)
-        const Text('Nessuna notifica.'),
+        const Column(children: [
+          SizedBox(height: 40),
+          Face(Mood.awake, size: 56),
+          SizedBox(height: 16),
+          Text('Nessuna notifica.'),
+        ]),
       for (final n in items) ...[
         const Divider(),
+        const SizedBox(height: 12),
         Row(children: [
-          Expanded(child: Text('${n['app'] ?? ''}', style: text.labelMedium)),
-          if (n['time'] is int) Text(when(n['time'] as int), style: text.labelMedium),
+          Expanded(
+              child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Tape('${n['app'] ?? ''}', size: 14, color: context.pal.accent))),
+          if (n['time'] is int) Text(when(n['time'] as int), style: typed(15, bold: false)),
         ]),
+        const SizedBox(height: 6),
         if ('${n['title'] ?? ''}'.isNotEmpty) Text('${n['title']}', style: text.titleSmall),
         if ('${n['text'] ?? ''}'.isNotEmpty) Text('${n['text']}'),
+        const SizedBox(height: 12),
       ],
     ]);
   }

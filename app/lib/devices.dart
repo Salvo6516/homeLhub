@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'storage.dart';
 import 'transfers.dart';
+import 'vitals.dart';
 
 class Device {
   Device({required this.id, required this.name, required this.host, this.port = 8000, required this.token,
@@ -18,7 +19,7 @@ class Device {
   final String id, name, host, token;
   final int port;
   final String? type; // linux, windows, android: lo dice l'agent
-  final int? color; // posizione nella tavolozza
+  final int? color; // posizione nella palette, o colore libero da 0xFF000000 in su
   final List<String>? features;
   final bool enabled;
 
@@ -60,6 +61,14 @@ class DeviceState {
   int polls = 0;
   Map<String, dynamic>? media;
   int mediaPolls = 0;
+  bool seen = false; // ha risposto almeno una volta da quando l'app e' aperta
+  final watch = Watch();
+
+  Vitals? get vitals => status == Status.online && stats != null ? Vitals(stats!) : null;
+  bool get playing =>
+      status == Status.online &&
+      media?['available'] == true &&
+      (media?['state'] == 'playing' || media?['state'] == 'paused');
 }
 
 class DeviceStore extends ChangeNotifier {
@@ -75,12 +84,28 @@ class DeviceStore extends ChangeNotifier {
   late final transfers = Transfers(_client);
   final Map<String, DeviceState> _states = {};
   List<Device> devices = [];
+  final List<Event> _events = [];
   bool loaded = false;
   String? storageError;
   Timer? _timer;
   bool _disposed = false;
 
   DeviceState stateOf(Device d) => _states.putIfAbsent(d.id, DeviceState.new);
+
+  /// Avvisi di oggi, dal piu' recente.
+  List<Event> eventsOf([String? id]) {
+    final now = DateTime.now();
+    return [
+      for (final e in _events.reversed)
+        if (e.time.day == now.day && now.difference(e.time).inHours < 24 && (id == null || e.device == id)) e
+    ];
+  }
+
+  void _tell(Device d, List<String> texts) {
+    if (!devices.any((x) => x.id == d.id)) return; // tolto nel frattempo
+    _events.addAll([for (final t in texts) Event(d.id, t)]);
+    if (_events.length > 60) _events.removeRange(0, _events.length - 60);
+  }
 
   Future<void> load() async {
     storageError = null;
@@ -125,6 +150,7 @@ class DeviceStore extends ChangeNotifier {
   Future<void> remove(Device d) async {
     await _save([for (final x in devices) if (x.id != d.id) x]);
     _states.remove(d.id);
+    _events.removeWhere((e) => e.device == d.id);
   }
 
   void start() {
@@ -206,6 +232,13 @@ class DeviceStore extends ChangeNotifier {
     } finally {
       s.busy = false;
     }
+    final v = s.vitals;
+    if (v != null) {
+      _tell(d, s.watch.online(v));
+      s.seen = true;
+    } else if (s.status == Status.offline) {
+      _tell(d, s.watch.offline(known: s.seen));
+    }
     _changed();
     if (s.status == Status.online && !s.described) await _describe(d, s);
     await _count(d, s);
@@ -223,6 +256,7 @@ class DeviceStore extends ChangeNotifier {
     try {
       final r = await request(now, '/notifications');
       s.notifications = r['available'] == true ? (r['items'] as List? ?? []).length : null;
+      _tell(d, s.watch.notifications(s.notifications));
     } catch (_) {
       s.notifications = null;
     }

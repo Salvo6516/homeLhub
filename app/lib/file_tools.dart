@@ -126,8 +126,7 @@ class _ThumbState extends State<FileThumb> {
   Widget build(BuildContext context) {
     final bytes = _cache[widget.id];
     if (bytes == null) return widget.fallback;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(4),
+    return ClipRect(
       child: Image.memory(bytes,
           width: widget.size,
           height: widget.size,

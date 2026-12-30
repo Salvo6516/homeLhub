@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'backup.dart';
 import 'devices.dart';
 import 'phone.dart';
+import 'ui/kit.dart';
 
 const _name = 'homelhub-dispositivi.json';
 
@@ -95,7 +96,7 @@ class _BackupPageState extends State<BackupPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Esporta o importa')),
+        appBar: AppBar(title: const Tape('Esporta o importa')),
         body: ListView(padding: const EdgeInsets.all(16), children: [
           const Text('Il file contiene i token ed è protetto da questa password. '
               'Se la dimentichi non si può recuperare.'),
@@ -107,7 +108,6 @@ class _BackupPageState extends State<BackupPage> {
             enableSuggestions: false,
             decoration: InputDecoration(
               labelText: 'Password',
-              border: const OutlineInputBorder(),
               suffixIcon: IconButton(
                   tooltip: _hidden ? 'Mostra' : 'Nascondi',
                   icon: Icon(_hidden ? Icons.visibility : Icons.visibility_off),

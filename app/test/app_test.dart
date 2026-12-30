@@ -111,12 +111,15 @@ void main() {
     storage.value = jsonEncode([pc.toJson()]);
     await t.pumpWidget(HomeLhubApp(store: newStore()));
     await t.pumpAndSettle();
-    expect(find.text('online'), findsOneWidget);
-    expect(find.text('42%'), findsOneWidget);
-    expect(find.text('n/d'), findsOneWidget);
+    expect(find.text('1 acceso su 1'), findsOneWidget);
+    // CPU non leggibile: il numero grande diventa la RAM, senza barre "n/d".
+    expect(find.text('42'), findsOneWidget);
+    expect(find.text('% RAM'), findsOneWidget);
+    expect(find.text('n/d'), findsNothing);
+    expect(find.text('Perché no'), findsOneWidget);
     await t.tap(find.text('pc'));
     await t.pumpAndSettle();
-    expect(find.textContaining('acceso da 1 g 1 h'), findsOneWidget);
+    expect(find.textContaining('acceso da 1\u00a0g\u00a01\u00a0h'), findsOneWidget);
     await t.tap(find.text('Media'));
     await t.pumpAndSettle();
     expect(find.text('Perché no'), findsOneWidget);

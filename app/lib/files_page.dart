@@ -10,8 +10,10 @@ import 'package:material_ui/material_ui.dart';
 import 'devices.dart';
 import 'drag_out.dart';
 import 'file_tools.dart';
+import 'palette.dart';
 import 'phone.dart';
 import 'transfers.dart';
+import 'ui/kit.dart';
 
 String fileSize(num b) {
   if (b < 1024) return '$b B';
@@ -52,21 +54,24 @@ class Entry {
   }
 }
 
-(IconData, Color) entryIcon(Entry e) {
-  if (e.isDir) return (Icons.folder, const Color(0xFFE8B339));
-  return switch (e.ext) {
-    'jpg' || 'jpeg' || 'png' || 'gif' || 'webp' || 'heic' || 'svg' || 'bmp' => (Icons.image, const Color(0xFF3FA66B)),
-    'mp4' || 'mkv' || 'avi' || 'mov' || 'webm' => (Icons.movie, const Color(0xFF9A6BD0)),
-    'mp3' || 'flac' || 'wav' || 'ogg' || 'm4a' || 'opus' => (Icons.audio_file, const Color(0xFFD0608F)),
-    'pdf' => (Icons.picture_as_pdf, const Color(0xFFD9534F)),
-    'zip' || 'rar' || '7z' || 'tar' || 'gz' || 'xz' || 'zst' => (Icons.folder_zip, const Color(0xFFB08850)),
-    'txt' || 'md' || 'doc' || 'docx' || 'odt' => (Icons.description, const Color(0xFF4C8BD6)),
-    'xls' || 'xlsx' || 'ods' || 'csv' => (Icons.table_chart, const Color(0xFF3FA66B)),
-    'apk' => (Icons.android, const Color(0xFF3FA66B)),
-    'exe' || 'msi' || 'appimage' || 'deb' => (Icons.apps, const Color(0xFF4C8BD6)),
-    'py' || 'js' || 'json' || 'html' || 'css' || 'sh' || 'kt' || 'dart' || 'xml' || 'yml' => (Icons.code, const Color(0xFF7B8794)),
-    _ => (Icons.insert_drive_file, const Color(0xFF8A94A0)),
-  };
+/// Ogni famiglia di file ha un colore della palette: cambia con lei.
+(IconData, Color) entryIcon(Entry e, AppPalette p) {
+  final (icon, color) = e.isDir
+      ? (Icons.folder, p.accent)
+      : switch (e.ext) {
+          'jpg' || 'jpeg' || 'png' || 'gif' || 'webp' || 'heic' || 'svg' || 'bmp' => (Icons.image, p.devices[0]),
+          'mp4' || 'mkv' || 'avi' || 'mov' || 'webm' => (Icons.movie, p.devices[2]),
+          'mp3' || 'flac' || 'wav' || 'ogg' || 'm4a' || 'opus' => (Icons.audio_file, p.devices[1]),
+          'pdf' => (Icons.picture_as_pdf, p.bad),
+          'zip' || 'rar' || '7z' || 'tar' || 'gz' || 'xz' || 'zst' => (Icons.folder_zip, p.warn),
+          'txt' || 'md' || 'doc' || 'docx' || 'odt' => (Icons.description, p.devices[3]),
+          'xls' || 'xlsx' || 'ods' || 'csv' => (Icons.table_chart, p.ok),
+          'apk' => (Icons.android, p.ok),
+          'exe' || 'msi' || 'appimage' || 'deb' => (Icons.apps, p.devices[3]),
+          'py' || 'js' || 'json' || 'html' || 'css' || 'sh' || 'kt' || 'dart' || 'xml' || 'yml' => (Icons.code, p.devices[4]),
+          _ => (Icons.insert_drive_file, p.dim),
+        };
+  return (icon, p.legible(color, ratio: 3));
 }
 
 enum SortBy { name, size, type, modified }
@@ -852,7 +857,12 @@ class _FilesPageState extends State<FilesPage> {
           child: Focus(
             autofocus: true,
             child: Scaffold(
-              appBar: AppBar(title: Text('File · ${widget.device.name}'), toolbarHeight: 48),
+              appBar: AppBar(
+                  toolbarHeight: 52,
+                  backgroundColor: context.pal.accent,
+                  foregroundColor: context.pal.on(context.pal.accent),
+                  title: Tape('File · ${widget.device.name}',
+                      size: 18, color: context.pal.on(context.pal.accent), ink: context.pal.accent, tilt: -1.2)),
               body: LayoutBuilder(builder: (context, box) {
                 final wide = box.maxWidth >= 700;
                 return Column(children: [
@@ -931,7 +941,7 @@ class _FilesPageState extends State<FilesPage> {
     return Container(
       height: 36,
       alignment: Alignment.centerLeft,
-      decoration: BoxDecoration(color: colors.surfaceContainerHigh, borderRadius: BorderRadius.circular(8)),
+      decoration: BoxDecoration(color: colors.surfaceContainerHigh),
       child: _here == null
           ? null
           : SingleChildScrollView(
@@ -972,7 +982,6 @@ class _FilesPageState extends State<FilesPage> {
             ListTile(
               dense: true,
               visualDensity: VisualDensity.compact,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
               selected: r == _here?.root,
               selectedTileColor: Theme.of(context).colorScheme.secondaryContainer,
               leading: const Icon(Icons.folder_shared, size: 20),
@@ -1056,9 +1065,7 @@ class _FilesPageState extends State<FilesPage> {
             : _dropFolder == e.id
                 ? colors.primaryContainer
                 : Colors.transparent,
-        borderRadius: BorderRadius.circular(6),
         child: InkWell(
-          borderRadius: BorderRadius.circular(6),
           canRequestFocus: false, // la tastiera resta alla pagina
           onTap: () => _tap(e),
           onSecondaryTapUp: (d) => _menu(e, d.globalPosition),
@@ -1089,7 +1096,7 @@ class _FilesPageState extends State<FilesPage> {
         itemCount: _items.length,
         itemBuilder: (context, i) {
           final e = _items[i];
-          final (icon, color) = entryIcon(e);
+          final (icon, color) = entryIcon(e, context.pal);
           return Tooltip(
             message: e.isDir ? e.name : '${e.name}\n${fileSize(e.size)} · ${e.date}',
             waitDuration: const Duration(milliseconds: 700),
@@ -1153,7 +1160,7 @@ class _FilesPageState extends State<FilesPage> {
           itemCount: _items.length,
           itemBuilder: (context, i) {
             final e = _items[i];
-            final (icon, color) = entryIcon(e);
+            final (icon, color) = entryIcon(e, context.pal);
             return _tile(
               e,
               _columns(

@@ -66,6 +66,23 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  assets:
+    - fonts/CourierPrime-OFL.txt
+    - fonts/AtkinsonHyperlegible-OFL.txt
+
+  # Titoli e numeri da macchina da scrivere, testi molto leggibili. Licenza OFL.
+  fonts:
+    - family: Courier Prime
+      fonts:
+        - asset: fonts/CourierPrime-Regular.ttf
+        - asset: fonts/CourierPrime-Bold.ttf
+          weight: 700
+    - family: Atkinson
+      fonts:
+        - asset: fonts/AtkinsonHyperlegible-Regular.ttf
+        - asset: fonts/AtkinsonHyperlegible-Bold.ttf
+          weight: 700
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg

@@ -1,30 +1,47 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'appearance.dart';
 import 'backup_page.dart';
 import 'device_form.dart';
 import 'device_page.dart';
 import 'devices.dart';
+import 'look_page.dart';
 import 'order_page.dart';
 import 'phone.dart';
 import 'phone_page.dart';
+import 'settings.dart';
+import 'ui/fields.dart';
+import 'ui/icons.dart';
+import 'ui/kit.dart';
+import 'ui/theme.dart';
 import 'updates.dart';
+import 'palette.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(HomeLhubApp(store: DeviceStore()));
+  LicenseRegistry.addLicense(() async* {
+    for (final (name, file) in const [('Courier Prime', 'CourierPrime'), ('Atkinson Hyperlegible', 'AtkinsonHyperlegible')]) {
+      yield LicenseEntryWithLineBreaks([name], await rootBundle.loadString('fonts/$file-OFL.txt'));
+    }
+  });
+  // Prima le preferenze: cosi' la prima schermata ha gia' i colori giusti.
+  final settings = await Settings.open().catchError((_) => Settings());
+  runApp(HomeLhubApp(store: DeviceStore(), settings: settings));
 }
 
 class HomeLhubApp extends StatefulWidget {
-  const HomeLhubApp({super.key, required this.store});
+  const HomeLhubApp({super.key, required this.store, this.settings});
   final DeviceStore store;
+  final Settings? settings;
   @override
   State<HomeLhubApp> createState() => _HomeLhubAppState();
 }
 
 class _HomeLhubAppState extends State<HomeLhubApp> {
   late final AppLifecycleListener _lifecycle;
+  late final _settings = widget.settings ?? Settings();
 
   @override
   void initState() {
@@ -35,7 +52,10 @@ class _HomeLhubAppState extends State<HomeLhubApp> {
           widget.store.start();
           Updates.check();
         },
-        onHide: widget.store.stop);
+        onHide: () {
+          widget.store.stop();
+          _settings.save();
+        });
     Updates.check();
     widget.store.load().then((_) {
       if (mounted) widget.store.start();
@@ -46,18 +66,19 @@ class _HomeLhubAppState extends State<HomeLhubApp> {
   void dispose() {
     _lifecycle.dispose();
     widget.store.dispose();
+    _settings.dispose();
     super.dispose();
   }
 
-  ThemeData _theme(Brightness b) =>
-      ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal, brightness: b));
-
   @override
-  Widget build(BuildContext context) => MaterialApp(
-        title: 'HomeLhub',
-        theme: _theme(Brightness.light),
-        darkTheme: _theme(Brightness.dark),
-        home: HomePage(store: widget.store),
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: _settings,
+        builder: (context, _) => MaterialApp(
+          title: 'HomeLhub',
+          theme: appTheme(_settings.palette(_settings.slotFor(dark: false))),
+          darkTheme: appTheme(_settings.palette(_settings.slotFor(dark: true))),
+          home: HomePage(store: widget.store, settings: _settings),
+        ),
       );
 }
 
@@ -79,7 +100,7 @@ class UpdateBanner extends StatelessWidget {
         builder: (context, u, _) => u == null
             ? const SizedBox.shrink()
             : MaterialBanner(
-                leading: const Icon(Icons.system_update_alt),
+                leading: const Px('down'),
                 content: Text("È disponibile HomeLhub ${u.version}."
                     "${Platform.isLinux ? ' Aggiorna il repository e rilancia makepkg -si.' : ''}"),
                 actions: [
@@ -91,7 +112,7 @@ class UpdateBanner extends StatelessWidget {
       );
 }
 
-/// Saluto, dispositivi online e orologio.
+/// Saluto, dispositivi accesi e orologio.
 class Welcome extends StatelessWidget {
   const Welcome({super.key, required this.store});
   final DeviceStore store;
@@ -100,120 +121,92 @@ class Welcome extends StatelessWidget {
   Widget build(BuildContext context) => StreamBuilder(
         stream: Stream<void>.periodic(const Duration(seconds: 5)),
         builder: (context, _) {
-          final now = DateTime.now(), text = Theme.of(context).textTheme;
+          final now = DateTime.now(), p = context.pal;
           String two(int x) => x.toString().padLeft(2, '0');
           final greeting = now.hour >= 5 && now.hour < 13
               ? 'Buongiorno'
               : now.hour >= 13 && now.hour < 18
                   ? 'Buon pomeriggio'
                   : 'Buonasera';
-          final online = store.devices
-              .where((d) => d.enabled && store.stateOf(d).status == Status.online)
-              .length;
+          final online = store.devices.where((d) => d.enabled && store.stateOf(d).status == Status.online).length;
           return Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
             child: Row(children: [
               Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(greeting, style: text.headlineSmall),
-                  if (store.devices.isNotEmpty)
-                    Text('$online di ${store.devices.length} online'),
+                child: Wrap(spacing: 16, crossAxisAlignment: WrapCrossAlignment.end, children: [
+                  Text(greeting, style: typed(25, color: p.ink)),
+                  if (store.devices.isNotEmpty) Text('$online ${online == 1 ? 'acceso' : 'accesi'} su ${store.devices.length}'),
                 ]),
               ),
-              Text('${two(now.hour)}:${two(now.minute)}', style: text.displaySmall),
+              Text('${two(now.hour)}:${two(now.minute)}', style: typed(30, color: p.ink)),
             ]),
           );
         },
       );
 }
 
-bool _playing(DeviceState s) =>
-    s.status == Status.online &&
-    s.media?['available'] == true &&
-    (s.media?['state'] == 'playing' || s.media?['state'] == 'paused');
-
-class _MiniPlayer extends StatelessWidget {
-  const _MiniPlayer(this.store, this.device, this.media);
-  final DeviceStore store;
-  final Device device;
-  final Map<String, dynamic> media;
-
-  Future<void> _toggle(BuildContext context) async {
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await store.toggle(device);
-    } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('$e')));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final playing = media['state'] == 'playing';
-    final line = [media['title'] ?? 'Senza titolo', media['artist']].whereType<String>().join(' · ');
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Row(children: [
-        const Icon(Icons.music_note, size: 20),
-        const SizedBox(width: 8),
-        Expanded(child: Text(line, maxLines: 1, overflow: TextOverflow.ellipsis)),
-        IconButton(
-            tooltip: playing ? 'Pausa' : 'Riproduci',
-            visualDensity: VisualDensity.compact,
-            onPressed: media['can']?['play_pause'] == true ? () => _toggle(context) : null,
-            icon: Icon(playing ? Icons.pause : Icons.play_arrow)),
-      ]),
-    );
-  }
+/// Chi sta nel campo grande: quello fissato, poi chi e' sotto sforzo, poi l'ultimo aperto.
+Device featured(DeviceStore store, Settings settings) {
+  final all = store.devices;
+  bool online(Device d) => d.enabled && store.stateOf(d).vitals != null;
+  return all.where((d) => d.id == settings.pinned).firstOrNull ??
+      all.where((d) => online(d) && store.stateOf(d).watch.strained).firstOrNull ??
+      all.where((d) => online(d) && d.id == settings.last).firstOrNull ??
+      all.where(online).firstOrNull ??
+      all.first;
 }
 
 class HomePage extends StatelessWidget {
-  const HomePage({super.key, required this.store});
+  const HomePage({super.key, required this.store, required this.settings});
   final DeviceStore store;
+  final Settings settings;
 
   void _open(BuildContext context, Widget page) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
+  void _device(BuildContext context, Device d) {
+    settings.opened(d.id);
+    _open(context, DevicePage(store: store, id: d.id));
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: store,
+        listenable: Listenable.merge([store, settings]),
         builder: (context, _) => Scaffold(
-          appBar: AppBar(title: const Text('HomeLhub'), actions: [
-            IconButton(
-              tooltip: 'Esporta o importa',
-              icon: const Icon(Icons.import_export),
-              onPressed: () => _open(context, BackupPage(store: store)),
-            ),
+          extendBody: true,
+          bottomNavigationBar: Dock([
+            if (store.loaded && store.storageError == null)
+              DockItem('Aggiungi', () => _open(context, DeviceForm(store: store)), selected: store.devices.isEmpty),
+            DockItem('Aspetto', () => _open(context, LookPage(settings: settings))),
             if (store.devices.length > 1)
-              IconButton(
-                tooltip: 'Riordina',
-                icon: const Icon(Icons.swap_vert),
-                onPressed: () => _open(context, OrderPage(store: store)),
-              ),
-            if (Phone.supported)
-              IconButton(
-                tooltip: 'Notifiche di questo telefono',
-                icon: const Icon(Icons.notifications_outlined),
-                onPressed: () => _open(context, PhonePage(store: store)),
-              ),
-          ]),
-          floatingActionButton: store.loaded && store.storageError == null
-              ? FloatingActionButton.extended(
-                  onPressed: () => _open(context, DeviceForm(store: store)),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Aggiungi'))
-              : null,
-          body: Column(children: [const UpdateBanner(), Welcome(store: store), Expanded(child: _body(context))]),
+              DockItem('Riordina', () => _open(context, OrderPage(store: store, settings: settings))),
+          ],
+              trailing: PopupMenuButton<Widget>(
+                tooltip: 'Altro',
+                icon: Text('...', style: typed(24, color: context.pal.ink)),
+                onSelected: (page) => _open(context, page),
+                itemBuilder: (_) => [
+                  PopupMenuItem(value: BackupPage(store: store), child: const Text('Esporta o importa')),
+                  if (Phone.supported)
+                    PopupMenuItem(value: PhonePage(store: store), child: const Text('Notifiche di questo telefono')),
+                ],
+              )),
+          body: SafeArea(
+            bottom: false,
+            child: Column(children: [const UpdateBanner(), Welcome(store: store), Expanded(child: _body(context))]),
+          ),
         ),
       );
 
   Widget _body(BuildContext context) {
-    if (!store.loaded) return const Center(child: CircularProgressIndicator());
+    if (!store.loaded) return const SizedBox.shrink();
     if (store.storageError != null) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Face(Mood.unsure, size: 64),
+            const SizedBox(height: 20),
             const Text("Non riesco a leggere l'elenco dei dispositivi salvato."),
             const SizedBox(height: 8),
             Text(store.storageError!, style: Theme.of(context).textTheme.bodySmall),
@@ -224,54 +217,73 @@ class HomePage extends StatelessWidget {
       );
     }
     if (store.devices.isEmpty) {
-      return const Center(child: Text('Nessun dispositivo. Aggiungi il primo con IP e token.'));
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Face(Mood.waiting, size: 72),
+            SizedBox(height: 24),
+            Text('Qui non abita ancora nessuno. Aggiungi il primo dispositivo con IP e token.', textAlign: TextAlign.center),
+          ]),
+        ),
+      );
     }
-    return GridView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 420,
-          mainAxisExtent: store.devices.any((d) => _playing(store.stateOf(d))) ? 256 : 190,
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12),
-      itemCount: store.devices.length,
-      itemBuilder: (context, i) {
-        final d = store.devices[i];
-        final s = store.stateOf(d);
-        final stats = s.status == Status.online ? s.stats : null;
-        return Card(
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: () => _open(context, DevicePage(store: store, id: d.id)),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  DeviceAvatar(d),
-                  const SizedBox(width: 12),
-                  Expanded(
-                      child: Text(d.name,
-                          overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium)),
-                  if (stats != null && (s.notifications ?? 0) > 0) ...[
-                    Badge(
-                        label: Text('${s.notifications}'),
-                        child: const Icon(Icons.notifications_outlined, size: 20)),
-                    const SizedBox(width: 16),
-                  ],
-                  d.enabled ? StatusLabel(s.status) : const Text('disattivato'),
+
+    final p = context.pal;
+    final first = featured(store, settings);
+    final others = [for (final d in store.devices) if (d.id != first.id) d];
+    final playing = [for (final d in store.devices) if (d.enabled && store.stateOf(d).playing) d];
+    return LayoutBuilder(builder: (context, box) {
+      final wide = !compact(context);
+      final tall = wide ? (box.maxHeight * .66).clamp(400.0, 620.0) : 0.0;
+      final hero = DeviceField(
+          key: ValueKey(first.id),
+          device: first, state: store.stateOf(first), big: true, minHeight: tall, onTap: () => _device(context, first));
+      Widget small(Device d) => DeviceField(
+          key: ValueKey(d.id), device: d, state: store.stateOf(d), onTap: () => _device(context, d));
+      final log = EventLog('È successo oggi', store: store);
+      final music = playing.isEmpty
+          ? null
+          : ColoredBox(
+              color: p.high,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  for (final d in playing) NowPlaying(store: store, device: d),
                 ]),
-                const SizedBox(height: 12),
-                if (stats != null) ...[
-                  Metric('CPU', stats['cpu']?['usage_percent']),
-                  Metric('RAM', stats['ram']?['usage_percent']),
-                  if (stats['battery']?['percent'] != null) Metric('Batteria', stats['battery']['percent']),
-                  if (_playing(s)) _MiniPlayer(store, d, s.media!),
-                ] else
-                  Text(s.detail ?? d.host, maxLines: 3, overflow: TextOverflow.ellipsis),
+              ),
+            );
+      return SingleChildScrollView(
+        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+        child: wide
+            ? FillView(
+                height: box.maxHeight - MediaQuery.paddingOf(context).bottom,
+                top: IntrinsicHeight(
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Expanded(flex: 155, child: hero),
+                    if (others.isNotEmpty)
+                      Expanded(
+                        flex: 100,
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          // Chi dorme occupa meno spazio di chi ha qualcosa da dire.
+                          for (final d in others)
+                            Expanded(flex: store.stateOf(d).vitals != null && d.enabled ? 2 : 1, child: small(d)),
+                        ]),
+                      ),
+                  ]),
+                ),
+                bottom: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Expanded(flex: 155, child: log),
+                  if (music != null) Expanded(flex: 100, child: music),
+                ]),
+              )
+            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                IntrinsicHeight(child: hero),
+                for (final d in others) small(d),
+                ?music,
+                log,
               ]),
-            ),
-          ),
-        );
-      },
-    );
+      );
+    });
   }
 }

@@ -1,0 +1,304 @@
+// Campi di colore: ogni dispositivo ne ha uno, grande o piccolo. Piu' avvisi e lettore.
+import 'package:material_ui/material_ui.dart';
+import '../devices.dart';
+import '../palette.dart';
+import '../vitals.dart';
+import 'kit.dart';
+import 'theme.dart';
+
+Mood moodOf(Device d, DeviceState s) {
+  if (!d.enabled) return Mood.asleep;
+  final v = s.vitals;
+  if (v == null) {
+    return switch (s.status) {
+      Status.pending || Status.online => Mood.waiting,
+      Status.offline => Mood.asleep,
+      _ => Mood.unsure,
+    };
+  }
+  if (s.watch.strained) return Mood.strained;
+  if (v.batteryLow) return Mood.weak;
+  return s.media?['state'] == 'playing' && s.playing ? Mood.music : Mood.awake;
+}
+
+String ago(DateTime t) {
+  final m = DateTime.now().difference(t).inMinutes;
+  if (m < 1) return 'pochi secondi';
+  if (m < 60) return m == 1 ? 'un minuto' : '$m minuti';
+  return m < 120 ? "un'ora" : '${m ~/ 60} ore';
+}
+
+/// Perche' un dispositivo non mostra dati. Vuoto se e' online.
+String trouble(Device d, DeviceState s) => !d.enabled
+    ? 'disattivato'
+    : switch (s.status) {
+        Status.online => '',
+        Status.pending => 'mi collego…',
+        Status.auth => 'token errato',
+        Status.error => 'errore: ${s.detail ?? 'sconosciuto'}',
+        Status.offline => s.seen && s.watch.downSince != null
+            ? 'non risponde da ${ago(s.watch.downSince!)}'
+            : 'non risponde',
+      };
+
+String uptime(num s) {
+  final d = Duration(seconds: s.round());
+  return [if (d.inDays > 0) '${d.inDays} g', '${d.inHours % 24} h', if (d.inDays == 0) '${d.inMinutes % 60} min'].join(' ');
+}
+
+/// Colori di un campo: quello del dispositivo, o la superficie se non risponde.
+({Color back, Color ink, Color tape}) fieldColors(AppPalette p, Device d, DeviceState s) {
+  if (s.vitals == null || !d.enabled) {
+    return (back: p.surf, ink: p.legible(p.dim, from: p.surf), tape: p.legible(p.dim, from: p.surf));
+  }
+  final back = p.device(d.color);
+  return (back: back, ink: p.on(back), tape: p.on(back));
+}
+
+/// Etichetta, valore e tacche su una riga.
+class BarRow extends StatelessWidget {
+  const BarRow(this.vital, {super.key, required this.ink, required this.back, this.small = false});
+  final Vital vital;
+  final Color ink, back;
+  final bool small;
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context); // le colonne crescono con il testo
+    return MergeSemantics(
+        child: Row(children: [
+          SizedBox(width: scale.scale(50), child: Text(vital.label, maxLines: 1, style: TextStyle(color: ink))),
+          Expanded(child: SegBar(vital.value, color: ink, off: mix(back, ink, .2), height: small ? 13 : 18, segments: small ? 14 : 20)),
+          SizedBox(
+              width: scale.scale(48),
+              child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Rolling(vital.value, suffix: vital.kind == Kind.temp ? '°' : '%', style: typed(small ? 16 : 18, color: ink)))),
+        ]),
+      );
+  }
+}
+
+class DeviceField extends StatelessWidget {
+  const DeviceField(
+      {super.key, required this.device, required this.state, this.big = false, this.onTap, this.top, this.side, this.minHeight = 0});
+  final Device device;
+  final DeviceState state;
+  final bool big;
+  final double minHeight;
+  final VoidCallback? onTap;
+  final Widget? top; // sopra il nome
+  final Widget? side; // accanto al numero, al posto delle barre fisse
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width, p = context.pal, narrow = compact(context);
+    final v = device.enabled ? state.vitals : null;
+    final (:back, :ink, :tape) = fieldColors(p, device, state);
+    // La faccina lascia sempre posto al nome (niente LayoutBuilder: sta dentro un IntrinsicHeight).
+    final face = ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: width * (narrow ? .36 : big ? .22 : .12)),
+      child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.topRight,
+          child: Face(moodOf(device, state), size: big ? (narrow ? 46 : 104) : 32, color: ink)),
+    );
+    final name = Wrap(spacing: 14, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      Tape(device.name, size: big ? (narrow ? 26 : 32) : 19, color: tape, ink: back, tilt: big ? -1.6 : 0),
+      if (v?.battery != null)
+        FittedBox(fit: BoxFit.scaleDown, child: BatteryMark(v!.battery!, plugged: v.plugged, color: ink)),
+    ]);
+    final bars = [
+      for (final b in v?.bars(big: big) ?? const <Vital>[])
+        Padding(padding: EdgeInsets.only(top: big ? 9 : 6), child: BarRow(b, ink: ink, back: back, small: !big)),
+    ];
+    Widget number(double size) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          // Gia' enorme: non cresce ancora con il testo ingrandito dal sistema.
+          MediaQuery.withNoTextScaling(
+              child: Rolling(v!.headline.value,
+                  style: typed(size, color: ink, height: .74).copyWith(letterSpacing: -size * .07))),
+          SizedBox(height: big ? 8 : 4),
+          Text('% ${v.headline.label}', style: typed(big ? 24 : 15, color: ink)),
+        ]);
+    final sick = trouble(device, state);
+    final pad = big ? (narrow ? 18.0 : 26.0) : 18.0;
+
+    final content = big
+        ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(pad, top == null ? pad : 6, pad, 0),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                ?top,
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      name,
+                      const SizedBox(height: 10),
+                      Text(
+                          v == null
+                              ? sick
+                              : [
+                                  if (v.os.isNotEmpty) v.os,
+                                  if (v.uptime > 0) 'acceso da ${uptime(v.uptime).replaceAll(' ', '\u00a0')}',
+                                ].join(', '),
+                          style: typed(16, color: ink, bold: false)),
+                    ]),
+                  ),
+                  const SizedBox(width: 12),
+                  face,
+                ]),
+              ]),
+            ),
+            const Spacer(),
+            const SizedBox(height: 36),
+            if (v != null) ...[
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: pad),
+                child: narrow
+                    ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        number(112),
+                        const SizedBox(height: 6),
+                        side ?? Column(children: bars),
+                      ])
+                    : Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                        number(158),
+                        const SizedBox(width: 32),
+                        Expanded(child: side ?? Column(mainAxisSize: MainAxisSize.min, children: bars)),
+                      ]),
+              ),
+              const SizedBox(height: 18),
+              Skyline(state.watch.history,
+                  height: 92, color: state.watch.strained ? mix(back, p.bad, .75) : mix(back, ink, .28)),
+            ] else
+              Padding(
+                padding: EdgeInsets.all(pad),
+                child: Text(
+                    !device.enabled
+                        ? 'Per riattivarlo aprilo e premi Modifica.'
+                        : state.status == Status.auth
+                            ? 'Aprilo e correggi il token da Modifica.'
+                            : state.status == Status.offline
+                                ? (state.detail ?? '')
+                                : '',
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: ink)),
+              ),
+          ])
+        : Padding(
+            padding: EdgeInsets.symmetric(horizontal: pad, vertical: 15),
+            child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: name), const SizedBox(width: 10), face]),
+              const SizedBox(height: 12),
+              if (v == null)
+                Text(sick, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: ink))
+              else
+                Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  SizedBox(width: 82, child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.bottomLeft, child: number(52))),
+                  Expanded(child: Column(mainAxisSize: MainAxisSize.min, children: bars)),
+                ]),
+            ]),
+          );
+
+    return AnimatedContainer(
+      duration: still(context) ? Duration.zero : const Duration(milliseconds: 350),
+      color: back,
+      constraints: BoxConstraints(minHeight: minHeight),
+      child: Material(
+        type: MaterialType.transparency,
+        child: onTap == null
+            ? content
+            : Semantics(button: true, child: InkWell(onTap: onTap, child: content)),
+      ),
+    );
+  }
+}
+
+/// "È successo oggi": gli avvisi, ognuno con la targhetta del suo dispositivo.
+class EventLog extends StatelessWidget {
+  const EventLog(this.title, {super.key, required this.store, this.device, this.limit = 6});
+  final String title;
+  final DeviceStore store;
+  final Device? device;
+  final int limit;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    String two(int x) => x.toString().padLeft(2, '0');
+    final events = store.eventsOf(device?.id).take(limit).toList();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Semantics(header: true, child: Text(title, style: typed(19, color: p.ink))),
+        const SizedBox(height: 8),
+        if (events.isEmpty)
+          Text("Niente da segnalare da quando hai aperto l'app.", style: TextStyle(color: p.legible(p.dim))),
+        for (final e in events)
+          if (store.devices.where((d) => d.id == e.device).firstOrNull case final d?)
+            Container(
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: p.line))),
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SizedBox(
+                    width: 58,
+                    child: Text('${two(e.time.hour)}:${two(e.time.minute)}',
+                        style: typed(16, color: p.legible(p.dim), bold: false))),
+                if (device == null)
+                  Flexible(
+                    child: Container(
+                      margin: const EdgeInsets.only(right: 10),
+                      padding: const EdgeInsets.fromLTRB(7, 2, 7, 0),
+                      color: p.device(d.color),
+                      child: Text(d.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: typed(16, color: p.on(p.device(d.color)))),
+                    ),
+                  ),
+                Expanded(flex: 2, child: Text(e.text, style: typed(16, color: p.ink, bold: false))),
+              ]),
+            ),
+      ]),
+    );
+  }
+}
+
+/// Cosa suona adesso, con il tasto per fermarlo.
+class NowPlaying extends StatelessWidget {
+  const NowPlaying({super.key, required this.store, required this.device});
+  final DeviceStore store;
+  final Device device;
+
+  Future<void> _toggle(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await store.toggle(device);
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal, media = store.stateOf(device).media ?? const {};
+    final playing = media['state'] == 'playing', ink = p.legible(p.ink, from: p.high);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(children: [
+        PushKey(playing ? 'pause' : 'play',
+            tooltip: playing ? 'Pausa' : 'Riproduci',
+            onPressed: media['can']?['play_pause'] == true ? () => _toggle(context) : null),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${media['title'] ?? 'Senza titolo'}',
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: typed(18, color: ink)),
+            Text([media['artist'], 'su ${device.name}'].whereType<String>().join(', '),
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: typed(16, color: ink, bold: false)),
+          ]),
+        ),
+      ]),
+    );
+  }
+}

@@ -1,50 +1,21 @@
+// La pagina di un dispositivo: stessa struttura dell'iniziale, ma qui ogni campo e' una misura.
 import 'package:material_ui/material_ui.dart';
-import 'appearance.dart';
 import 'device_form.dart';
 import 'devices.dart';
 import 'files_page.dart';
+import 'palette.dart';
 import 'panels.dart';
+import 'ui/fields.dart';
+import 'ui/kit.dart';
+import 'ui/theme.dart';
+import 'vitals.dart';
 
-class StatusLabel extends StatelessWidget {
-  const StatusLabel(this.status, {super.key});
-  final Status status;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = Theme.of(context).colorScheme;
-    final (text, color) = switch (status) {
-      Status.pending => ('connessione…', c.outline),
-      Status.online => ('online', c.primary),
-      Status.auth => ('token errato', c.error),
-      Status.error => ('errore', c.error),
-      Status.offline => ('offline', c.outline),
+/// Avviso ed errore prendono il colore della palette, il resto tiene il suo.
+Color? vividOf(AppPalette p, Level level) => switch (level) {
+      Level.normal => null,
+      Level.warn => p.legible(p.warn, from: p.surf, ratio: 2.2),
+      Level.bad => p.legible(p.bad, from: p.surf, ratio: 2.2),
     };
-    return Text(text, style: TextStyle(color: color));
-  }
-}
-
-class Metric extends StatelessWidget {
-  const Metric(this.label, this.value, {super.key, this.detail});
-  final String label;
-  final Object? value; // null = non leggibile su questo sistema
-  final String? detail;
-
-  @override
-  Widget build(BuildContext context) {
-    final v = value is num ? value as num : null;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(child: Text(label, overflow: TextOverflow.ellipsis)),
-          Text([?detail, v == null ? 'n/d' : '${v.round()}%'].join(' · ')),
-        ]),
-        const SizedBox(height: 4),
-        LinearProgressIndicator(value: ((v ?? 0) / 100).clamp(0, 1).toDouble()),
-      ]),
-    );
-  }
-}
 
 /// Core, thread, frequenza e temperatura: solo cio' che il sistema lascia leggere.
 String cpuDetails(Map cpu) {
@@ -65,22 +36,22 @@ class CoreBars extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = Theme.of(context).colorScheme;
+    final p = context.pal;
     return Semantics(
       label: 'Uso di ogni core: ${values.map((v) => '${v.round()}%').join(', ')}',
       child: Container(
-        height: 36,
-        margin: const EdgeInsets.only(top: 2, bottom: 6),
+        height: 104,
+        margin: const EdgeInsets.only(top: 14),
         child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           for (final v in values)
             Expanded(
               child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 1),
-                color: c.secondaryContainer,
+                margin: const EdgeInsets.symmetric(horizontal: 2),
+                color: mix(p.surf, p.ink, .14),
                 alignment: Alignment.bottomCenter,
                 child: FractionallySizedBox(
                   heightFactor: (v / 100).clamp(0, 1).toDouble(),
-                  child: ColoredBox(color: c.primary, child: const SizedBox.expand()),
+                  child: ColoredBox(color: vividOf(p, levelOf(Kind.cpu, v)) ?? p.legible(p.accent, from: p.surf, ratio: 2.2), child: const SizedBox.expand()),
                 ),
               ),
             ),
@@ -90,11 +61,61 @@ class CoreBars extends StatelessWidget {
   }
 }
 
-String gb(Object? bytes) => bytes is num ? '${(bytes / (1 << 30)).toStringAsFixed(1)} GB' : 'n/d';
+/// Una misura: numero grande, tacche e, se serve, una parola che spiega il colore.
+class MeasureField extends StatelessWidget {
+  const MeasureField(this.vital, {super.key, required this.tone});
+  final Vital vital;
+  final Color tone;
 
-String uptime(num s) {
-  final d = Duration(seconds: s.round());
-  return [if (d.inDays > 0) '${d.inDays} g', '${d.inHours % 24} h', '${d.inMinutes % 60} min'].join(' ');
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal, narrow = compact(context);
+    final word = switch (vital.level) { Level.normal => '', Level.warn => 'attenzione', Level.bad => vital.kind == Kind.disk ? 'critico' : 'critica' };
+    final vivid = vividOf(p, vital.level);
+    return Container(
+      constraints: const BoxConstraints(minHeight: 104),
+      decoration: BoxDecoration(color: p.surf, border: Border(bottom: BorderSide(color: p.line))),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      child: MergeSemantics(
+        child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          // Se non ci stanno sulla stessa riga, il dettaglio va sotto.
+          Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 10, children: [
+            Text.rich(
+                TextSpan(text: vital.label, children: [
+                  if (word.isNotEmpty)
+                    TextSpan(text: ' $word', style: typed(narrow ? 14 : 16, color: p.legible(vivid!, from: p.surf))),
+                ]),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: typed(narrow ? 18 : 20, color: p.ink)),
+            if ((vital.detail ?? '').isNotEmpty)
+              Text(vital.detail!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: typed(narrow ? 14 : 15, color: p.ink, bold: false)),
+          ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            SizedBox(
+              width: 100,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Rolling(vital.value, style: typed(48, color: p.ink, height: 1).copyWith(letterSpacing: -3)),
+                  if (vital.value != null)
+                    Padding(padding: const EdgeInsets.only(left: 4, top: 2), child: Text('%', style: typed(20, color: p.ink))),
+                ]),
+              ),
+            ),
+            Expanded(
+                child: SegBar(vital.value,
+                    color: vivid ?? tone, off: mix(p.surf, p.ink, .12), height: narrow ? 30 : 34, segments: 24)),
+          ]),
+        ]),
+      ),
+    );
+  }
 }
 
 class DevicePage extends StatefulWidget {
@@ -105,10 +126,12 @@ class DevicePage extends StatefulWidget {
   State<DevicePage> createState() => _DevicePageState();
 }
 
-/// Barra in basso sul telefono, menu laterale su PC. Si costruisce solo la pagina
-/// aperta, quindi solo lei interroga l'agent.
+/// Si costruisce solo la pagina aperta, quindi solo lei interroga l'agent.
 class _DevicePageState extends State<DevicePage> {
   String _page = 'dashboard';
+
+  void _edit(Device d) => Navigator.of(context)
+      .push(MaterialPageRoute<void>(builder: (_) => DeviceForm(store: widget.store, device: d)));
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -118,113 +141,190 @@ class _DevicePageState extends State<DevicePage> {
           final d = store.devices.where((x) => x.id == widget.id).firstOrNull;
           if (d == null) return const Scaffold(); // appena rimosso
           final s = store.stateOf(d);
-          final pages = [
-            ('dashboard', 'Dashboard', Icons.speed),
-            if (d.enabled && d.has('media')) ('media', 'Media', Icons.play_circle_outline),
-            if (d.enabled && d.has('files')) ('files', 'File', Icons.folder_outlined),
-            if (d.enabled && d.has('notifications'))
-              ('notifications', 'Notifiche', Icons.notifications_outlined),
-          ];
-          final index = pages.indexWhere((p) => p.$1 == _page).clamp(0, pages.length - 1);
-          final page = pages[index].$1;
-          final wide = MediaQuery.sizeOf(context).width >= 700;
-          final nav = pages.length > 1;
-          void select(int i) => setState(() => _page = pages[i].$1);
-          Widget icon((String, String, IconData) p) =>
-              p.$1 == 'notifications' && (s.notifications ?? 0) > 0
-                  ? Badge(label: Text('${s.notifications}'), child: Icon(p.$3))
-                  : Icon(p.$3);
-
-          final body = switch (page) {
-            'files' => FilesPage(key: ValueKey(d.id), store: store, device: d),
-            'media' => ListView(
-                key: const ValueKey('media'),
-                padding: const EdgeInsets.all(16),
-                children: [MediaPanel(store: store, device: d)]),
-            'notifications' => ListView(
-                key: const ValueKey('notifications'),
-                padding: const EdgeInsets.all(16),
-                children: [NotificationsPanel(store: store, device: d)]),
-            _ => ListView(
-                key: const ValueKey('dashboard'),
-                padding: const EdgeInsets.all(16),
-                children: [
-                  if (!d.enabled) const Text('Disattivato: riattivalo da Modifica.'),
-                  if (s.detail != null) Text(s.detail!),
-                  if (s.status == Status.auth)
-                    const Text('Token mancante o errato: correggilo da Modifica.'),
-                  if (s.status == Status.online) ..._stats(s.stats!),
-                ]),
-          };
-
-          return Scaffold(
-            // La pagina File ha gia' la sua barra in alto.
-            appBar: page == 'files'
-                ? null
-                : AppBar(title: Row(children: [
-                    DeviceAvatar(d),
-                    const SizedBox(width: 12),
-                    Flexible(child: Text(d.name, overflow: TextOverflow.ellipsis)),
-                  ]), actions: [
-                    Center(child: d.enabled ? StatusLabel(s.status) : const Text('disattivato')),
-                    IconButton(
-                      tooltip: 'Modifica',
-                      icon: const Icon(Icons.edit_outlined),
-                      onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                          builder: (_) => DeviceForm(store: store, device: d))),
-                    ),
-                  ]),
-            body: wide && nav
-                ? Row(children: [
-                    SafeArea(
-                      child: NavigationRail(
-                        selectedIndex: index,
-                        onDestinationSelected: select,
-                        labelType: NavigationRailLabelType.all,
-                        destinations: [
-                          for (final p in pages)
-                            NavigationRailDestination(icon: icon(p), label: Text(p.$2)),
-                        ],
-                      ),
-                    ),
-                    const VerticalDivider(width: 1),
-                    Expanded(child: body),
-                  ])
-                : body,
-            bottomNavigationBar: wide || !nav
-                ? null
-                : NavigationBar(
-                    selectedIndex: index,
-                    onDestinationSelected: select,
-                    destinations: [
-                      for (final p in pages) NavigationDestination(icon: icon(p), label: p.$2),
-                    ],
-                  ),
+          final base = context.pal;
+          return Theme(
+            // Da qui in giu' tutto prende il colore del dispositivo.
+            data: _themed(base, base.device(d.color)),
+            child: Builder(builder: (context) {
+              final pages = [
+                ('dashboard', 'Stato'),
+                if (d.enabled && d.has('media')) ('media', 'Media'),
+                if (d.enabled && d.has('files')) ('files', 'File'),
+                if (d.enabled && d.has('notifications')) ('notifications', 'Notifiche'),
+              ];
+              final page = pages.any((p) => p.$1 == _page) ? _page : 'dashboard';
+              return Scaffold(
+                extendBody: page != 'files',
+                body: switch (page) {
+                  'files' => FilesPage(key: ValueKey(d.id), store: store, device: d),
+                  'media' => _Panel(device: d, state: s, child: MediaPanel(store: store, device: d)),
+                  'notifications' => _Panel(device: d, state: s, child: NotificationsPanel(store: store, device: d)),
+                  _ => _Status(store: store, device: d, state: s, onEdit: () => _edit(d)),
+                },
+                bottomNavigationBar: pages.length < 2
+                    ? null
+                    : Dock([
+                        for (final p in pages)
+                          DockItem(p.$2, () => setState(() => _page = p.$1),
+                              selected: p.$1 == page, count: p.$1 == 'notifications' ? s.notifications ?? 0 : 0),
+                      ]),
+              );
+            }),
           );
         },
       );
+
+  // Il tema si ricostruisce solo quando cambiano palette o colore, non a ogni lettura.
+  (AppPalette, Color)? _key;
+  ThemeData? _theme;
+  ThemeData _themed(AppPalette p, Color c) {
+    if (_key != (p, c)) {
+      _key = (p, c);
+      _theme = appTheme(p.around(c));
+    }
+    return _theme!;
+  }
 }
 
-  List<Widget> _stats(Map<String, dynamic> t) {
-    final cpu = t['cpu'] as Map? ?? {}, details = cpuDetails(cpu);
-    final cores = (cpu['per_core_percent'] as List? ?? []).whereType<num>().toList();
-    final ram = t['ram'], bat = t['battery'], dev = t['device'];
-    return [
-      if (dev != null) Text('${dev['os']} · acceso da ${uptime(dev['uptime_seconds'] ?? 0)}'),
-      const SizedBox(height: 12),
-      Metric('CPU', cpu['usage_percent']),
-      if (cores.length > 1) CoreBars(cores),
-      if (details.isNotEmpty) Text(details),
-      Metric('RAM', ram?['usage_percent']),
-      for (final g in t['gpus'] as List? ?? []) ...[
-        Metric('GPU ${g['name'] ?? ''}', g['usage_percent']),
-        Metric('VRAM', g['vram_usage_percent'],
-            detail: '${gb(g['vram_used_bytes'])} / ${gb(g['vram_total_bytes'])}'),
-      ],
-      for (final k in t['disks'] as List? ?? [])
-        Metric('Disco ${k['mountpoint']}', k['usage_percent'],
-            detail: '${gb(k['used_bytes'])} / ${gb(k['total_bytes'])}'),
-      if (bat?['percent'] != null)
-        Metric('Batteria', bat['percent'], detail: bat['plugged'] == true ? 'collegata' : null),
-    ];
+class _Back extends StatelessWidget {
+  const _Back(this.color);
+  final Color color;
+  @override
+  Widget build(BuildContext context) => TextButton(
+      style: TextButton.styleFrom(foregroundColor: color, padding: const EdgeInsets.only(right: 14), alignment: Alignment.centerLeft),
+      onPressed: () => Navigator.of(context).maybePop(),
+      child: Text('< casa', style: typed(18, color: color)));
+}
+
+class _Status extends StatelessWidget {
+  const _Status({required this.store, required this.device, required this.state, required this.onEdit});
+  final DeviceStore store;
+  final Device device;
+  final DeviceState state;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal, v = device.enabled ? state.vitals : null;
+    final ink = fieldColors(p, device, state).ink;
+    final facts = [
+      if (v != null) cpuDetails(v.cpu),
+      if (state.watch.strained) 'sotto sforzo',
+      // Spazi fissi dentro ogni voce: si va a capo solo tra una e l'altra.
+    ].where((x) => x.isNotEmpty).join(' · ').replaceAll(RegExp('(?<!·) (?!·)'), '\u00a0');
+    final all = v?.all ?? const <Vital>[];
+    final tones = p.tones(p.device(device.color), all.length);
+    return LayoutBuilder(builder: (context, box) {
+      final wide = !compact(context);
+      final hero = DeviceField(
+          device: device,
+          state: state,
+          big: true,
+          minHeight: wide ? (box.maxHeight * .6).clamp(400.0, 620.0) : 0,
+          top: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: _Back(ink))),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: TextButton(
+                    style: TextButton.styleFrom(foregroundColor: ink, padding: const EdgeInsets.only(left: 14)),
+                    onPressed: onEdit,
+                    child: Text('Modifica', style: typed(18, color: ink))),
+              ),
+            ),
+          ]),
+          side: Text(facts, style: typed(17, color: ink)),
+      );
+      final measures = [for (final (i, m) in all.indexed) MeasureField(m, tone: tones[i])];
+      final cores = v != null && v.cores.length > 1
+          ? Container(
+              color: p.surf,
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Semantics(header: true, child: Text('Core', style: typed(19, color: p.ink))),
+                CoreBars(v.cores),
+              ]),
+            )
+          : null;
+      final log = EventLog('Oggi qui', store: store, device: device);
+      return ColoredBox(
+        color: fieldColors(p, device, state).back, // dietro la barra di stato del telefono
+        child: SafeArea(
+          bottom: false,
+          child: ColoredBox(
+            color: p.bg,
+            child: SizedBox.expand(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+                child: wide
+                    ? FillView(height: box.maxHeight - MediaQuery.paddingOf(context).bottom, top:
+                        IntrinsicHeight(
+                          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                            Expanded(flex: 155, child: hero),
+                            if (measures.isNotEmpty)
+                              Expanded(
+                                flex: 100,
+                                child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [for (final m in measures) Expanded(child: m)]),
+                              ),
+                          ]),
+                        ),
+                        bottom: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          if (cores != null) Expanded(flex: 155, child: cores),
+                          Expanded(flex: 100, child: log),
+                        ]),
+                      )
+                    : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        IntrinsicHeight(child: hero),
+                        ...measures,
+                        ?cores,
+                        log,
+                      ]),
+              ),
+            ),
+          ),
+        ),
+      );
+    });
   }
+}
+
+/// Media e notifiche: una fascia col nome, poi il contenuto.
+class _Panel extends StatelessWidget {
+  const _Panel({required this.device, required this.state, required this.child});
+  final Device device;
+  final DeviceState state;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final (:back, :ink, :tape) = fieldColors(p, device, state);
+    return Column(children: [
+      ColoredBox(
+        color: back,
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 8, 18, 10),
+            child: Row(children: [
+              _Back(ink),
+              Expanded(
+                  child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Tape(device.name, size: 22, color: tape, ink: back, tilt: -1.2))),
+              Face(moodOf(device, state), size: 34, color: ink),
+            ]),
+          ),
+        ),
+      ),
+      Expanded(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+          child: child,
+        ),
+      ),
+    ]);
+  }
+}

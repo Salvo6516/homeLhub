@@ -1,6 +1,7 @@
 // Abbinamento con il codice QR mostrato da agent/qr.py.
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'ui/kit.dart';
 
 typedef Pairing = ({String name, String host, int port, String token});
 
@@ -37,7 +38,7 @@ class _ScanPageState extends State<ScanPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Inquadra il codice QR')),
+        appBar: AppBar(title: const Tape('Inquadra il codice QR')),
         body: MobileScanner(
           onDetect: _detect,
           errorBuilder: (context, error) => const Center(

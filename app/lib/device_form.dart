@@ -3,6 +3,8 @@ import 'appearance.dart';
 import 'devices.dart';
 import 'phone.dart';
 import 'qr.dart';
+import 'ui/icons.dart';
+import 'ui/kit.dart';
 
 String? validateHost(String? v) =>
     RegExp(r'^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$').hasMatch(v?.trim() ?? '')
@@ -116,20 +118,20 @@ class _DeviceFormState extends State<DeviceForm> {
           autocorrect: false,
           enableSuggestions: !secret,
           keyboardType: keyboard,
-          decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+          decoration: InputDecoration(labelText: label),
         ),
       );
 
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-          title: Text(widget.device == null ? 'Nuovo dispositivo' : 'Modifica'),
+          title: Tape(widget.device == null ? 'Nuovo dispositivo' : 'Modifica'),
           actions: [
             if (widget.device != null)
               IconButton(
                   tooltip: 'Togli',
                   onPressed: _busy ? null : _remove,
-                  icon: const Icon(Icons.delete_outline)),
+                  icon: const Px('trash')),
           ],
         ),
         body: Form(
@@ -147,9 +149,9 @@ class _DeviceFormState extends State<DeviceForm> {
             _field('IP Tailscale o nome MagicDNS', _host, validateHost),
             _field('Porta', _port, validatePort, keyboard: TextInputType.number),
             _field('Token', _token, validateRequired, secret: true),
-            SwitchListTile(
-              title: const Text('Attivo'),
-              subtitle: const Text("Se spento, l'app non lo interroga"),
+            ToggleRow(
+              title: 'Attivo',
+              detail: "Se spento, l'app non lo interroga",
               value: _enabled,
               onChanged: (v) => setState(() => _enabled = v),
             ),

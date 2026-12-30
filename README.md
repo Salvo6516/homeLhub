@@ -6,6 +6,7 @@ Un'app per vedere e controllare i propri dispositivi (Android, Windows e Linux) 
 - **File:** sfogliare, cercare, vedere in anteprima, caricare e scaricare, anche trascinando; rinominare, spostare, copiare (anche tra dispositivi) ed eliminare con cestino, solo nelle cartelle in cui lo permetti
 - **Multimedia:** brano in riproduzione, play/pausa, avanti, indietro e volume
 - **Notifiche:** quelle in arrivo su telefoni e PC
+- **Aspetto:** dieci palette pronte, ogni colore modificabile in esadecimale con effetto immediato
 
 ## Come funziona
 

@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'devices.dart';
 import 'phone.dart';
+import 'ui/icons.dart';
+import 'ui/kit.dart';
 
 /// Quale dispositivo dell'elenco e' questo telefono: le sue notifiche vanno a quell'agent.
 class PhonePage extends StatefulWidget {
@@ -40,7 +42,7 @@ class _PhonePageState extends State<PhonePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Notifiche di questo telefono')),
+        appBar: AppBar(title: const Tape('Notifiche di questo telefono', size: 17)),
         body: ListView(children: [
           const ListTile(title: Text('Quale dispositivo è questo telefono?')),
           for (final (id, name) in [
@@ -59,14 +61,14 @@ class _PhonePageState extends State<PhonePage> {
           ListTile(
             title: const Text('Accesso alle notifiche'),
             subtitle: Text(_status['enabled'] == true ? 'Concesso' : 'Da concedere nelle impostazioni'),
-            trailing: const Icon(Icons.open_in_new),
+            trailing: const Px('open'),
             onTap: Phone.openSettings,
           ),
           ListTile(
             title: const Text('Ultimo invio'),
             subtitle: Text('${_status['last'] ?? 'nessuno'}'),
             trailing: IconButton(
-                tooltip: 'Aggiorna', onPressed: _refresh, icon: const Icon(Icons.refresh)),
+                tooltip: 'Aggiorna', onPressed: _refresh, icon: const Px('refresh')),
           ),
         ]),
       );
