@@ -12,13 +12,16 @@ Il formato della risposta e' lo stesso dell'agent Android (che sa solo regolare 
 il campo "can" dice all'app quali controlli mostrare.
 """
 import asyncio
+import hashlib
+import urllib.request
+from urllib.parse import unquote, urlsplit
 import os
 import platform
 import re
 import shutil
 import subprocess
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 
 from fileshare import require_token
 
@@ -33,12 +36,76 @@ def empty(reason=None):
         "reason": reason,
         "player": None,
         "state": "none",             # playing | paused | stopped | none
-        "title": None, "artist": None, "album": None,
+        "title": None, "artist": None, "album": None, "art": None,
         "position_s": None, "length_s": None,
         "can": {"play_pause": False, "next": False, "previous": False, "volume": False, "mute": False},
         "volume_percent": None,      # volume di sistema
         "muted": None,
     }
+
+
+MAX_ART = 5 * 1024 * 1024
+_art = (None, b"", "")          # chiave, immagine, tipo: l'unica servita da /media/art
+_lin_cache = None
+
+
+def _set_art(data):
+    """Accetta solo vere immagini entro il limite. Ritorna la chiave, o None."""
+    global _art
+    kinds = {b"\xff\xd8\xff": "image/jpeg", b"\x89PNG": "image/png", b"GIF8": "image/gif", b"RIFF": "image/webp"}
+    kind = next((v for k, v in kinds.items() if data.startswith(k)), None)
+    if not kind or len(data) > MAX_ART:
+        return None
+    _art = (hashlib.sha256(data).hexdigest()[:16], data, kind)
+    return _art[0]
+
+
+def _lin_art():
+    """Solo l'indirizzo indicato dal lettore, mai uno scelto dal client."""
+    global _lin_cache
+    rc, url = _run(["playerctl", "metadata", "mpris:artUrl"])
+    if rc != 0 or not url:
+        return None
+    try:
+        u = urlsplit(url)
+        if u.scheme == "file":
+            path = unquote(u.path)
+            if not os.path.isfile(path):
+                return None
+            mark = (url, os.path.getmtime(path), _art[0])
+            opener = lambda: open(path, "rb")
+        elif u.scheme in ("http", "https"):
+            mark = (url, 0, _art[0])
+            opener = lambda: urllib.request.urlopen(url, timeout=3)
+        else:
+            return None
+        if mark != _lin_cache:
+            with opener() as f:
+                key = _set_art(f.read(MAX_ART + 1))
+            if not key:
+                return None
+            _lin_cache = (mark[0], mark[1], key)
+        return _art[0]
+    except (OSError, ValueError):
+        return None
+
+
+async def _win_art(props):
+    try:
+        try:
+            from winrt.windows.storage.streams import Buffer, InputStreamOptions
+        except ImportError:
+            from winsdk.windows.storage.streams import Buffer, InputStreamOptions
+        if props.thumbnail is None:
+            return None
+        stream = await props.thumbnail.open_read_async()
+        size = stream.size
+        if not 0 < size <= MAX_ART:
+            return None
+        got = await stream.read_async(Buffer(size), size, InputStreamOptions.READ_AHEAD)
+        return _set_art(bytes(memoryview(got))[:got.length])
+    except Exception:
+        return None
 
 
 def _num(x):
@@ -118,6 +185,7 @@ def _lin_status():
         title=title or None, artist=artist or None, album=album or None,
         position_s=_num(pos), length_s=length_us / 1e6 if length_us else None,
     )
+    s["art"] = _lin_art()
     s["can"].update(play_pause=True, next=True, previous=True)
     return s
 
@@ -207,6 +275,7 @@ async def _win_status():
         title=props.title or None, artist=props.artist or None, album=props.album_title or None,
         position_s=tl.position.total_seconds(), length_s=length if length > 0 else None,
     )
+    s["art"] = await _win_art(props)
     s["can"].update(play_pause=bool(c.is_play_pause_toggle_enabled),
                     next=bool(c.is_next_enabled), previous=bool(c.is_previous_enabled))
     return s
@@ -236,6 +305,14 @@ async def status():
     if SYSTEM == "Windows":
         return await _win_status()
     return empty("Sistema non supportato")
+
+
+@router.get("/art")
+def art():
+    key, data, kind = _art
+    if not key:
+        raise HTTPException(404, "Nessuna copertina")
+    return Response(data, media_type=kind)
 
 
 @router.post("/command")

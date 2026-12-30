@@ -326,6 +326,13 @@ def make_handler(name):
                     return self._send(200, fs.make_dir(root, rel, q.get("name", "")))
                 if method == "GET" and u.path == "/media/status":
                     return self._send(200, media_status())
+                if method == "GET" and u.path == "/media/art":
+                    data = ml.art()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/jpeg")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    return self.wfile.write(data)
                 if method == "POST" and u.path == "/media/command":
                     return self._send(200, media_command(q.get("action", ""), q.get("value")))
                 if method == "POST" and u.path == "/media/session":

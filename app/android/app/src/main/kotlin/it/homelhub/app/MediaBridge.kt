@@ -3,6 +3,9 @@ package it.homelhub.app
 import android.content.ComponentName
 import android.content.Context
 import android.database.ContentObserver
+import android.graphics.Bitmap
+import android.util.Base64
+import java.io.ByteArrayOutputStream
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
@@ -102,6 +105,18 @@ class MediaBridge(
         return (audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100f / max).roundToInt()
     }
 
+    /** Copertina ridotta a 384 px, in JPEG. */
+    private fun cover(meta: MediaMetadata?): String? {
+        val source = listOf(MediaMetadata.METADATA_KEY_ALBUM_ART, MediaMetadata.METADATA_KEY_ART,
+            MediaMetadata.METADATA_KEY_DISPLAY_ICON).firstNotNullOfOrNull { meta?.getBitmap(it) } ?: return null
+        val scale = minOf(1f, 384f / maxOf(source.width, source.height))
+        val small = Bitmap.createScaledBitmap(source, maxOf(1, (source.width * scale).toInt()),
+            maxOf(1, (source.height * scale).toInt()), true)
+        val out = ByteArrayOutputStream()
+        small.compress(Bitmap.CompressFormat.JPEG, 80, out)
+        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }
+
     private fun describe(): JSONObject {
         val c = current()
         val state = c?.playbackState
@@ -129,6 +144,7 @@ class MediaBridge(
             .put("artist", text(MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_ALBUM_ARTIST,
                 MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE))
             .put("album", text(MediaMetadata.METADATA_KEY_ALBUM))
+            .put("art", cover(meta))
             .put("position_s", position)
             .put("length_s", if (length > 0) length / 1000.0 else null)
             .put("speed", if (state != null && state.playbackSpeed > 0) state.playbackSpeed.toDouble() else 1.0)

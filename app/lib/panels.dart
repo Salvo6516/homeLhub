@@ -1,5 +1,6 @@
 // Pannelli Multimedia e Notifiche: si aggiornano solo mentre sono sullo schermo.
 import 'dart:async';
+import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'devices.dart';
 
@@ -13,6 +14,9 @@ abstract class _PanelState<T extends DevicePanel> extends State<T> {
   String get path;
   Duration get every;
   Widget content(BuildContext context, Map<String, dynamic> data);
+
+  /// Permette a un pannello di mettere qualcosa dietro al contenuto.
+  Widget frame(BuildContext context, Widget child) => child;
 
   Map<String, dynamic>? data;
   String? error;
@@ -51,14 +55,23 @@ abstract class _PanelState<T extends DevicePanel> extends State<T> {
   @override
   Widget build(BuildContext context) => Card(
         margin: const EdgeInsets.only(top: 16),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (data != null) content(context, data!),
-            if (data == null && error == null) const LinearProgressIndicator(),
-            if (error != null)
-              Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-          ]),
+        clipBehavior: Clip.antiAlias,
+        child: frame(
+          context,
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+                mainAxisAlignment: MainAxisAlignment.end,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (data != null) content(context, data!),
+                  if (data == null && error == null) const LinearProgressIndicator(),
+                  if (error != null)
+                    Builder(
+                        builder: (c) =>
+                            Text(error!, style: TextStyle(color: Theme.of(c).colorScheme.error))),
+                ]),
+          ),
         ),
       );
 }
@@ -74,6 +87,13 @@ class MediaPanel extends DevicePanel {
 
 class _MediaPanelState extends _PanelState<MediaPanel> {
   double? _volume; // valore scelto col dito, finche' l'agent non lo conferma
+
+  @override
+  Widget frame(BuildContext context, Widget child) => CoverBackground(
+      store: widget.store,
+      device: widget.device,
+      art: data?['available'] == true ? data!['art'] as String? : null,
+      child: child);
 
   @override
   String get path => '/media/status';
@@ -153,6 +173,97 @@ class _MediaPanelState extends _PanelState<MediaPanel> {
           Text('${volume.round()}%'),
         ]),
     ]);
+  }
+}
+
+/// Copertina del brano come sfondo: si riscarica solo quando cambia la chiave.
+class CoverBackground extends StatefulWidget {
+  const CoverBackground(
+      {super.key, required this.store, required this.device, this.art, required this.child});
+  final Widget child;
+  final DeviceStore store;
+  final Device device;
+  final String? art;
+  @override
+  State<CoverBackground> createState() => _CoverBackgroundState();
+}
+
+class _CoverBackgroundState extends State<CoverBackground> {
+  Uint8List? _bytes;
+  String? _loaded;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(CoverBackground old) {
+    super.didUpdateWidget(old);
+    _load();
+  }
+
+  Future<void> _load() async {
+    final art = widget.art;
+    if (art == null || art == _loaded || _busy) return;
+    _busy = true;
+    try {
+      final bytes = await widget.store.requestBytes(widget.device, '/media/art');
+      if (mounted) setState(() { _bytes = bytes; _loaded = art; });
+    } catch (_) {
+      // Si riprova al prossimo aggiornamento del pannello.
+    } finally {
+      _busy = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bytes = widget.art == null ? null : _bytes;
+    // Sulla copertina il testo deve restare leggibile: tema scuro e un velo nero.
+    final theme = bytes == null
+        ? Theme.of(context)
+        : ThemeData(
+            colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal, brightness: Brightness.dark));
+    return Theme(
+      data: theme,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Stack(fit: StackFit.passthrough, children: [
+          Positioned.fill(
+            child: bytes == null
+                ? const SizedBox.shrink()
+                : Image.memory(bytes,
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    excludeFromSemantics: true,
+                    errorBuilder: (_, _, _) => const SizedBox.shrink()),
+          ),
+          if (bytes != null)
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withValues(alpha: .25),
+                      Colors.black.withValues(alpha: .65),
+                      Colors.black.withValues(alpha: .85),
+                    ],
+                    stops: const [0, .45, 1],
+                  ),
+                ),
+              ),
+            ),
+          ConstrainedBox(
+              constraints: BoxConstraints(minHeight: bytes == null ? 0 : 360),
+              child: widget.child),
+        ]),
+      ),
+    );
   }
 }
 

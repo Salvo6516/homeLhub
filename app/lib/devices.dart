@@ -261,6 +261,12 @@ class DeviceStore extends ChangeNotifier {
     }
   }
 
+  Future<Uint8List> requestBytes(Device d, String path) async {
+    final r = await _client.get(d.uri(path), headers: d.headers).timeout(const Duration(seconds: 8));
+    if (r.statusCode != 200) throw AgentException.fromResponse(r.statusCode, r.bodyBytes);
+    return r.bodyBytes;
+  }
+
   Future<Map<String, dynamic>> request(Device d, String path,
       {bool post = false, Map<String, String>? query}) async {
     final body = await requestJson(d, path, post: post, query: query);

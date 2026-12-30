@@ -3,13 +3,15 @@
 L'app manda lo stato del lettore (POST /media/session) e resta in attesa dei comandi con una
 richiesta lunga (GET /media/commands). Tutto sta solo in memoria e usa lo stesso token.
 """
+import base64
+import hashlib
 import json
 import threading
 import time
 
 import fileshare_lite as fs
 
-MAX_BODY = 64 * 1024
+MAX_BODY = 512 * 1024
 FRESH = 90          # s: l'app rimanda lo stato almeno ogni 30
 MAX_WAIT = 25       # s: durata massima di una richiesta in attesa di comandi
 ACK_TIMEOUT = 4     # s: tempo dato all'app per eseguire un comando
@@ -53,10 +55,12 @@ def receive(h):
             "volume_percent": _num(d.get("volume_percent")), "muted": d.get("muted") is True,
         }
         ack = d.get("ack")
+        art = base64.b64decode(d.get("art") or "")
+        data["art"] = hashlib.sha256(art).hexdigest()[:16] if art.startswith(b"\xff\xd8") else None
     except Exception:
         raise fs.HttpError(400, "JSON non valido")
     with _cond:
-        _session.update(data=data, at=time.monotonic())
+        _session.update(data=data, art=art, at=time.monotonic())
         if isinstance(ack, int) and ack in _acks:
             _acks[ack] = d.get("ok") is True
         _cond.notify_all()
@@ -83,6 +87,14 @@ def commands(wait):
 
 def _connected():
     return _polls["waiting"] > 0 or time.monotonic() - _polls["last"] < 3
+
+
+def art():
+    with _cond:
+        data = _session["data"]
+        if not data or not data.get("art") or time.monotonic() - _session["at"] > FRESH:
+            raise fs.HttpError(404, "Nessuna copertina")
+        return _session["art"]
 
 
 def status():
