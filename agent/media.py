@@ -13,6 +13,7 @@ il campo "can" dice all'app quali controlli mostrare.
 """
 import asyncio
 import hashlib
+import io
 import urllib.request
 from urllib.parse import unquote, urlsplit
 import os
@@ -27,7 +28,7 @@ from fileshare import require_token
 
 router = APIRouter(prefix="/media", dependencies=[Depends(require_token)])
 SYSTEM = platform.system()
-ACTIONS = {"play", "pause", "toggle", "next", "previous", "volume", "mute"}
+ACTIONS = {"play", "pause", "toggle", "next", "previous", "volume", "mute", "seek"}
 
 
 def empty(reason=None):
@@ -38,7 +39,7 @@ def empty(reason=None):
         "state": "none",             # playing | paused | stopped | none
         "title": None, "artist": None, "album": None, "art": None,
         "position_s": None, "length_s": None,
-        "can": {"play_pause": False, "next": False, "previous": False, "volume": False, "mute": False},
+        "can": {"play_pause": False, "next": False, "previous": False, "volume": False, "mute": False, "seek": False},
         "volume_percent": None,      # volume di sistema
         "muted": None,
     }
@@ -49,6 +50,19 @@ _art = (None, b"", "")          # chiave, immagine, tipo: l'unica servita da /me
 _lin_cache = None
 
 
+def _shrink(data, kind):
+    """Riduce a 768 px. Senza Pillow, o se l'immagine non si apre, resta l'originale."""
+    try:
+        from PIL import Image
+        img = Image.open(io.BytesIO(data))
+        img.thumbnail((768, 768))
+        out = io.BytesIO()
+        img.convert("RGB").save(out, "JPEG", quality=85)
+        return out.getvalue(), "image/jpeg"
+    except Exception:
+        return data, kind
+
+
 def _set_art(data):
     """Accetta solo vere immagini entro il limite. Ritorna la chiave, o None."""
     global _art
@@ -56,14 +70,29 @@ def _set_art(data):
     kind = next((v for k, v in kinds.items() if data.startswith(k)), None)
     if not kind or len(data) > MAX_ART:
         return None
-    _art = (hashlib.sha256(data).hexdigest()[:16], data, kind)
-    return _art[0]
+    key = hashlib.sha256(data).hexdigest()[:16]   # dell'originale: si riduce una volta sola
+    if key != _art[0]:
+        _art = (key, *_shrink(data, kind))
+    return key
 
 
-def _lin_art():
+def _lin_players():
+    rc, out = _run(["playerctl", "-l"])
+    return out.split() if rc == 0 else []
+
+
+def _lin_pick(players, wanted):
+    """Quello richiesto, altrimenti chi sta suonando, altrimenti il primo."""
+    if wanted in players:
+        return wanted
+    playing = (p for p in players if _run(["playerctl", "-p", p, "status"])[1] == "Playing")
+    return next(playing, players[0] if players else None)
+
+
+def _lin_art(player):
     """Solo l'indirizzo indicato dal lettore, mai uno scelto dal client."""
     global _lin_cache
-    rc, url = _run(["playerctl", "metadata", "mpris:artUrl"])
+    rc, url = _run(["playerctl", "-p", player, "metadata", "mpris:artUrl"])
     if rc != 0 or not url:
         return None
     try:
@@ -163,7 +192,7 @@ def _lin_toggle_mute():
     return False
 
 
-def _lin_status():
+def _lin_status(player=None):
     s = empty()
     vol, muted = _lin_volume()
     s["volume_percent"], s["muted"] = vol, muted
@@ -171,26 +200,28 @@ def _lin_status():
     if not shutil.which("playerctl"):
         s["reason"] = "playerctl non installato"
         return s
-    rc, state = _run(["playerctl", "status"])
+    s["players"] = _lin_players()
+    chosen = _lin_pick(s["players"], player)
+    rc, state = _run(["playerctl", "-p", chosen, "status"]) if chosen else (1, "")
     if rc != 0:
         s["reason"] = "Nessun lettore multimediale attivo"
         return s
     fmt = "{{playerName}}\t{{title}}\t{{artist}}\t{{album}}\t{{mpris:length}}"
-    _, meta = _run(["playerctl", "metadata", "--format", fmt])
+    _, meta = _run(["playerctl", "-p", chosen, "metadata", "--format", fmt])
     name, title, artist, album, length = (meta.split("\t") + [""] * 5)[:5]
-    _, pos = _run(["playerctl", "position"])
+    _, pos = _run(["playerctl", "-p", chosen, "position"])
     length_us = _num(length)
     s.update(
-        available=True, reason=None, player=name or None, state=state.lower() or "stopped",
+        available=True, reason=None, player=chosen, state=state.lower() or "stopped",
         title=title or None, artist=artist or None, album=album or None,
         position_s=_num(pos), length_s=length_us / 1e6 if length_us else None,
     )
-    s["art"] = _lin_art()
-    s["can"].update(play_pause=True, next=True, previous=True)
+    s["art"] = _lin_art(chosen)
+    s["can"].update(play_pause=True, next=True, previous=True, seek=bool(length_us))
     return s
 
 
-def _lin_command(action, value):
+def _lin_command(action, value, player=None):
     if action == "volume":
         ok = _lin_set_volume(value)
     elif action == "mute":
@@ -198,9 +229,16 @@ def _lin_command(action, value):
     else:
         if not shutil.which("playerctl"):
             raise HTTPException(501, "playerctl non installato")
-        arg = {"play": "play", "pause": "pause", "toggle": "play-pause",
-               "next": "next", "previous": "previous"}[action]
-        ok = _run(["playerctl", arg])[0] == 0
+        players = _lin_players()
+        if player and player not in players:    # mai passare a playerctl un nome scelto dal client
+            raise HTTPException(404, "Lettore non più attivo")
+        chosen = _lin_pick(players, player)
+        if not chosen:
+            raise HTTPException(404, "Nessun lettore multimediale attivo")
+        args = ["position", str(value)] if action == "seek" else [
+            {"play": "play", "pause": "pause", "toggle": "play-pause",
+             "next": "next", "previous": "previous"}[action]]
+        ok = _run(["playerctl", "-p", chosen, *args])[0] == 0
     if not ok:
         raise HTTPException(409, "Comando non riuscito (nessun lettore attivo o volume non regolabile)")
 
@@ -242,22 +280,23 @@ def _win_volume_command(action, value):
         raise HTTPException(503, f"Volume non regolabile: {e}")
 
 
-async def _win_session():
+async def _win_session(player=None):
     try:
         from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as Manager
     except ImportError:
         from winsdk.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as Manager
     mgr = await Manager.request_async()
-    return mgr.get_current_session()
+    sessions = {x.source_app_user_model_id: x for x in mgr.get_sessions()}
+    return sessions.get(player) or mgr.get_current_session(), list(sessions)
 
 
-async def _win_status():
+async def _win_status(player=None):
     s = empty()
     vol, muted = await asyncio.to_thread(_win_volume)
     s["volume_percent"], s["muted"] = vol, muted
     s["can"]["volume"] = s["can"]["mute"] = vol is not None
     try:
-        sess = await _win_session()
+        sess, s["players"] = await _win_session(player)
     except ImportError:
         s["reason"] = "winsdk non installato"
         return s
@@ -277,33 +316,37 @@ async def _win_status():
     )
     s["art"] = await _win_art(props)
     s["can"].update(play_pause=bool(c.is_play_pause_toggle_enabled),
-                    next=bool(c.is_next_enabled), previous=bool(c.is_previous_enabled))
+                    next=bool(c.is_next_enabled), previous=bool(c.is_previous_enabled),
+                    seek=bool(c.is_playback_position_enabled) and length > 0)
     return s
 
 
-async def _win_command(action, value):
+async def _win_command(action, value, player=None):
     if action in ("volume", "mute"):
         return await asyncio.to_thread(_win_volume_command, action, value)
     try:
-        sess = await _win_session()
+        sess, players = await _win_session(player)
     except ImportError:
         raise HTTPException(501, "winsdk non installato")
+    if player and player not in players:
+        raise HTTPException(404, "Lettore non più attivo")
     if sess is None:
         raise HTTPException(404, "Nessun lettore multimediale attivo")
     fn = {"play": sess.try_play_async, "pause": sess.try_pause_async,
           "toggle": sess.try_toggle_play_pause_async,
-          "next": sess.try_skip_next_async, "previous": sess.try_skip_previous_async}[action]
+          "next": sess.try_skip_next_async, "previous": sess.try_skip_previous_async,
+          "seek": lambda: sess.try_change_playback_position_async(value * 10_000_000)}[action]
     if not await fn():
         raise HTTPException(409, "Il lettore ha rifiutato il comando")
 
 
 # ------------------------------------------------------------------ endpoint
 @router.get("/status")
-async def status():
+async def status(player: str | None = None):
     if SYSTEM == "Linux":
-        return await asyncio.to_thread(_lin_status)
+        return await asyncio.to_thread(_lin_status, player)
     if SYSTEM == "Windows":
-        return await _win_status()
+        return await _win_status(player)
     return empty("Sistema non supportato")
 
 
@@ -316,16 +359,18 @@ def art():
 
 
 @router.post("/command")
-async def command(action: str, value: int | None = None):
+async def command(action: str, value: int | None = None, player: str | None = None):
     if action not in ACTIONS:
         raise HTTPException(400, "Azione sconosciuta")
     if action == "volume":
         if value is None or not 0 <= value <= 100:
             raise HTTPException(400, "Serve value tra 0 e 100")
+    if action == "seek" and (value is None or value < 0):
+        raise HTTPException(400, "Serve value in secondi")
     if SYSTEM == "Linux":
-        await asyncio.to_thread(_lin_command, action, value)
+        await asyncio.to_thread(_lin_command, action, value, player)
     elif SYSTEM == "Windows":
-        await _win_command(action, value)
+        await _win_command(action, value, player)
     else:
         raise HTTPException(501, "Sistema non supportato")
     return {"ok": True}

@@ -12,6 +12,7 @@ abstract class DevicePanel extends StatefulWidget {
 
 abstract class _PanelState<T extends DevicePanel> extends State<T> {
   String get path;
+  Map<String, String>? get query => null;
   Duration get every;
   Widget content(BuildContext context, Map<String, dynamic> data);
 
@@ -43,7 +44,7 @@ abstract class _PanelState<T extends DevicePanel> extends State<T> {
     if (_busy) return;
     _busy = true;
     try {
-      final r = await widget.store.request(widget.device, path);
+      final r = await widget.store.request(widget.device, path, query: query);
       if (mounted) setState(() { data = r; error = null; });
     } catch (e) {
       if (mounted) setState(() => error = '$e');
@@ -86,6 +87,17 @@ class MediaPanel extends DevicePanel {
 }
 
 class _MediaPanelState extends _PanelState<MediaPanel> {
+  double? _seek;
+  String? _player; // null = sceglie l'agent
+
+  @override
+  Map<String, String>? get query => _player == null ? null : {'player': _player!};
+
+  Future<void> _setPosition(double v) async {
+    await _send('seek', v.round());
+    if (mounted) setState(() => _seek = null);
+  }
+
   double? _volume; // valore scelto col dito, finche' l'agent non lo conferma
 
   @override
@@ -93,6 +105,7 @@ class _MediaPanelState extends _PanelState<MediaPanel> {
       store: widget.store,
       device: widget.device,
       art: data?['available'] == true ? data!['art'] as String? : null,
+      active: data?['available'] == true,
       child: child);
 
   @override
@@ -104,7 +117,7 @@ class _MediaPanelState extends _PanelState<MediaPanel> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       await widget.store.request(widget.device, '/media/command',
-          post: true, query: {'action': action, if (value != null) 'value': '$value'});
+          post: true, query: {'action': action, if (value != null) 'value': '$value', 'player': ?_player});
       await refresh();
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text('$e')));
@@ -128,14 +141,33 @@ class _MediaPanelState extends _PanelState<MediaPanel> {
     final volume = (_volume ?? (s['volume_percent'] as num? ?? 0)).clamp(0, 100).toDouble();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('Multimedia${s['player'] == null ? '' : ' · ${s['player']}'}', style: text.labelLarge),
+      if ((s['players'] as List? ?? []).length > 1)
+        Wrap(spacing: 8, children: [
+          for (final p in (s['players'] as List).whereType<String>())
+            ChoiceChip(
+                label: Text(p.replaceAll(RegExp(r'\.(exe|instance.*)$', caseSensitive: false), '')),
+                selected: p == s['player'],
+                onSelected: (_) {
+                  setState(() => _player = p);
+                  refresh();
+                }),
+        ]),
       const SizedBox(height: 8),
       Text(active ? '${s['title'] ?? 'Senza titolo'}' : 'Nessun lettore attivo', style: text.titleMedium),
       if (subtitle.isNotEmpty) Text(subtitle),
       if (active && length != null && length > 0) ...[
         const SizedBox(height: 12),
-        LinearProgressIndicator(value: (position / length).clamp(0, 1).toDouble()),
+        if (can['seek'] == true)
+          Slider(
+              max: length.toDouble(),
+              value: (_seek ?? position).clamp(0, length).toDouble(),
+              semanticFormatterCallback: clock,
+              onChanged: (v) => setState(() => _seek = v),
+              onChangeEnd: _setPosition)
+        else
+          LinearProgressIndicator(value: (position / length).clamp(0, 1).toDouble()),
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [Text(clock(position)), Text(clock(length))]),
+            children: [Text(clock(_seek ?? position)), Text(clock(length))]),
       ],
       if (can['play_pause'] == true || can['next'] == true || can['previous'] == true)
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -179,8 +211,9 @@ class _MediaPanelState extends _PanelState<MediaPanel> {
 /// Copertina del brano come sfondo: si riscarica solo quando cambia la chiave.
 class CoverBackground extends StatefulWidget {
   const CoverBackground(
-      {super.key, required this.store, required this.device, this.art, required this.child});
+      {super.key, required this.store, required this.device, this.art, this.active = false, required this.child});
   final Widget child;
+  final bool active;
   final DeviceStore store;
   final Device device;
   final String? art;
@@ -234,7 +267,12 @@ class _CoverBackgroundState extends State<CoverBackground> {
         child: Stack(fit: StackFit.passthrough, children: [
           Positioned.fill(
             child: bytes == null
-                ? const SizedBox.shrink()
+                ? (widget.active
+                    ? Align(
+                        alignment: Alignment.topRight,
+                        child: Icon(Icons.music_note,
+                            size: 160, color: theme.colorScheme.primary.withValues(alpha: .15)))
+                    : const SizedBox.shrink())
                 : Image.memory(bytes,
                     fit: BoxFit.cover,
                     gaplessPlayback: true,

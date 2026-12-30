@@ -15,7 +15,7 @@ MAX_BODY = 512 * 1024
 FRESH = 90          # s: l'app rimanda lo stato almeno ogni 30
 MAX_WAIT = 25       # s: durata massima di una richiesta in attesa di comandi
 ACK_TIMEOUT = 4     # s: tempo dato all'app per eseguire un comando
-APP_ACTIONS = {"play", "pause", "toggle", "next", "previous", "volume", "mute"}
+APP_ACTIONS = {"play", "pause", "toggle", "next", "previous", "volume", "mute", "seek"}
 
 _cond = threading.Condition()
 _session = {"data": None, "at": 0.0}
@@ -51,7 +51,7 @@ def receive(h):
             "title": _text(d.get("title")), "artist": _text(d.get("artist")), "album": _text(d.get("album")),
             "position_s": _num(d.get("position_s")), "length_s": _num(d.get("length_s")),
             "speed": _num(d.get("speed")) or 1,
-            "can": {k: can.get(k) is True for k in ("play_pause", "next", "previous", "volume", "mute")},
+            "can": {k: can.get(k) is True for k in ("play_pause", "next", "previous", "volume", "mute", "seek")},
             "volume_percent": _num(d.get("volume_percent")), "muted": d.get("muted") is True,
         }
         ack = d.get("ack")
@@ -125,12 +125,17 @@ def command(action, value):
             value = max(0, min(100, int(value)))
         except (TypeError, ValueError):
             raise fs.HttpError(400, "Serve value tra 0 e 100")
+    if action == "seek":
+        try:
+            value = max(0, int(value))
+        except (TypeError, ValueError):
+            raise fs.HttpError(400, "Serve value in secondi")
     with _cond:
         if not _connected():
             return None
         cid = _next_id[0]
         _next_id[0] += 1
-        cmd = {"id": cid, "action": action, "value": value if action == "volume" else None}
+        cmd = {"id": cid, "action": action, "value": value if action in ("volume", "seek") else None}
         _acks[cid] = None
         _queue.append(cmd)
         _cond.notify_all()

@@ -127,6 +127,46 @@ class Welcome extends StatelessWidget {
       );
 }
 
+bool _playing(DeviceState s) =>
+    s.status == Status.online &&
+    s.media?['available'] == true &&
+    (s.media?['state'] == 'playing' || s.media?['state'] == 'paused');
+
+class _MiniPlayer extends StatelessWidget {
+  const _MiniPlayer(this.store, this.device, this.media);
+  final DeviceStore store;
+  final Device device;
+  final Map<String, dynamic> media;
+
+  Future<void> _toggle(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await store.toggle(device);
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final playing = media['state'] == 'playing';
+    final line = [media['title'] ?? 'Senza titolo', media['artist']].whereType<String>().join(' · ');
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(children: [
+        const Icon(Icons.music_note, size: 20),
+        const SizedBox(width: 8),
+        Expanded(child: Text(line, maxLines: 1, overflow: TextOverflow.ellipsis)),
+        IconButton(
+            tooltip: playing ? 'Pausa' : 'Riproduci',
+            visualDensity: VisualDensity.compact,
+            onPressed: media['can']?['play_pause'] == true ? () => _toggle(context) : null,
+            icon: Icon(playing ? Icons.pause : Icons.play_arrow)),
+      ]),
+    );
+  }
+}
+
 class HomePage extends StatelessWidget {
   const HomePage({super.key, required this.store});
   final DeviceStore store;
@@ -188,8 +228,11 @@ class HomePage extends StatelessWidget {
     }
     return GridView.builder(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 420, mainAxisExtent: 190, mainAxisSpacing: 12, crossAxisSpacing: 12),
+      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 420,
+          mainAxisExtent: store.devices.any((d) => _playing(store.stateOf(d))) ? 256 : 190,
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12),
       itemCount: store.devices.length,
       itemBuilder: (context, i) {
         final d = store.devices[i];
@@ -221,6 +264,7 @@ class HomePage extends StatelessWidget {
                   Metric('CPU', stats['cpu']?['usage_percent']),
                   Metric('RAM', stats['ram']?['usage_percent']),
                   if (stats['battery']?['percent'] != null) Metric('Batteria', stats['battery']['percent']),
+                  if (_playing(s)) _MiniPlayer(store, d, s.media!),
                 ] else
                   Text(s.detail ?? d.host, maxLines: 3, overflow: TextOverflow.ellipsis),
               ]),

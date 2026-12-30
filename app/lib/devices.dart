@@ -54,6 +54,8 @@ class DeviceState {
   bool described = false;
   int? notifications; // null = non note
   int polls = 0;
+  Map<String, dynamic>? media;
+  int mediaPolls = 0;
 }
 
 class DeviceStore extends ChangeNotifier {
@@ -203,6 +205,7 @@ class DeviceStore extends ChangeNotifier {
     _changed();
     if (s.status == Status.online && !s.described) await _describe(d, s);
     await _count(d, s);
+    await _media(d, s);
   }
 
   /// Contatore delle notifiche: un giro su cinque (circa 15 s).
@@ -220,6 +223,27 @@ class DeviceStore extends ChangeNotifier {
       s.notifications = null;
     }
     _changed();
+  }
+
+  /// Brano in corso per la pagina iniziale: un giro su due (circa 6 s).
+  Future<void> _media(Device d, DeviceState s, {bool now = false}) async {
+    final current = devices.where((x) => x.id == d.id).firstOrNull ?? d;
+    if (s.status != Status.online) {
+      s.media = null;
+      return;
+    }
+    if (!current.has('media') || (!now && s.mediaPolls++ % 2 != 0)) return;
+    try {
+      s.media = await request(current, '/media/status');
+    } catch (_) {
+      s.media = null;
+    }
+    _changed();
+  }
+
+  Future<void> toggle(Device d) async {
+    await request(d, '/media/command', post: true, query: {'action': 'toggle'});
+    await _media(d, stateOf(d), now: true);
   }
 
   /// Una volta per avvio: che dispositivo e' e cosa sa fare.

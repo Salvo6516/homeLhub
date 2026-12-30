@@ -156,7 +156,8 @@ class MediaBridge(
                 .put("next", allows(state, PlaybackState.ACTION_SKIP_TO_NEXT))
                 .put("previous", allows(state, PlaybackState.ACTION_SKIP_TO_PREVIOUS))
                 .put("volume", !fixed)
-                .put("mute", !fixed))
+                .put("mute", !fixed)
+                .put("seek", allows(state, PlaybackState.ACTION_SEEK_TO)))
     }
 
     private fun send(ack: Int?, ok: Boolean) {
@@ -182,6 +183,7 @@ class MediaBridge(
                     "toggle" -> if (playing) c.transportControls.pause() else c.transportControls.play()
                     "next" -> c.transportControls.skipToNext()
                     "previous" -> c.transportControls.skipToPrevious()
+                    "seek" -> c.transportControls.seekTo(value * 1000L)
                     else -> return false
                 }
             }
