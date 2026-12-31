@@ -7,8 +7,9 @@ from pathlib import Path
 
 from . import VERSION, core, loader, logfile, pairing
 from .config import TLS_MODES, Config, default_path
+from .system import SYSTEM
 
-RESTART = "Riavvia l'agent per applicarlo."
+RESTART = "Riavvia l'agent per applicarlo (con il servizio: service resume)."
 
 
 def run(config):
@@ -29,10 +30,9 @@ def warn_public(hosts):
 
 
 def modules(config):
-    wanted = config.get("modules")
+    active = loader.active(config)
     for m in loader.discover():
-        on = m.state != "unsupported" and (wanted is None or m.id in wanted)
-        state = "non adatto a questo sistema" if m.state == "unsupported" else "attivo" if on else "spento"
+        state = "non adatto a questo sistema" if m.state == "unsupported" else "attivo" if m.id in active else "spento"
         print(f"{m.id:15} {state:28} {m.info['description']}")
 
 
@@ -42,10 +42,7 @@ def switch(config, module, on):
         raise SystemExit(f"Modulo sconosciuto: {module}. Disponibili: {', '.join(known)}")
     if on and known[module].state == "unsupported":
         raise SystemExit(f"{module} non funziona su questo sistema")
-    active = config.get("modules")
-    if active is None:
-        active = [i for i, m in known.items() if m.state != "unsupported"]
-    config["modules"] = [i for i in active if i != module] + ([module] if on else [])
+    config["modules"] = [i for i in loader.active(config) if i != module] + ([module] if on else [])
     config.save()
     print(f"{module}: {'attivo' if on else 'spento'}. {RESTART}")
 
@@ -93,14 +90,18 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="homelhub-agent", description="Agent di HomeLhub")
     ap.add_argument("--config", help="file di configurazione")
     ap.add_argument("--version", action="version", version=VERSION)
-    sub = ap.add_subparsers(dest="cmd", required=True, metavar="comando")
+    sub = ap.add_subparsers(dest="cmd", metavar="comando", help="senza comando apre il menu (Linux)")
     p = sub.add_parser("run", help="avvia l'agent")
     p.add_argument("--host", action="append", help="indirizzo su cui ascoltare, al posto di quello configurato")
     p.add_argument("--port", type=int)
     p.add_argument("--name")
     p.add_argument("--log", action="store_true", help="scrive in agent.log, accanto alla configurazione")
     p.add_argument("--supervise", action="store_true", help="lo rilancia se si ferma (dove non c'e' systemd)")
-    p = sub.add_parser("service", help="avvio automatico, usato dall'app: vedi service.py")
+    p = sub.add_parser("update", help="aggiorna il pacchetto per i server")
+    p.add_argument("file", nargs="?", help="un homelhub-agent.pyz gia' copiato qui; se manca, l'ultima versione pubblicata")
+    p = sub.add_parser("uninstall", help="disinstalla il pacchetto per i server")
+    p.add_argument("--purge", action="store_true", help="toglie anche configurazione, token e certificato")
+    p = sub.add_parser("service", help="accensione e avvio automatico: status, start, stop, auto, linger...")
     p.add_argument("action")
     p.add_argument("value", nargs="?", choices=["on", "off"])
     p = sub.add_parser("qr", help="mostra indirizzo, token, impronta e codice QR per l'app")
@@ -116,6 +117,21 @@ def main(argv=None):
     p.add_argument("values", nargs="*")
     args = ap.parse_args(argv)
 
+    if not args.cmd:
+        if SYSTEM != "linux" or not sys.stdin.isatty() or not sys.stdout.isatty():
+            ap.print_help()
+            raise SystemExit(2)
+        from . import tui
+        return tui.Menu(args.config).run()
+    if args.cmd in ("update", "uninstall"):
+        from . import install, service
+        try:
+            if args.cmd == "update":
+                return print(install.update(args.file))
+            install.remove(service.Linux(args.config), args.purge)
+            return print("Disinstallato." + ("" if args.purge else " La configurazione, con il token, e' rimasta: --purge toglie anche quella."))
+        except (service.Fail, OSError) as e:
+            raise SystemExit(str(e))
     if args.cmd == "service":
         from . import service
         return service.main(args.config, args.action, args.value)

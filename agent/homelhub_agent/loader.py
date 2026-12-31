@@ -69,11 +69,17 @@ def discover():
     return [Module(f.parent) for f in sorted(BUILTIN.glob("*/module.json"))]
 
 
+def active(config):
+    """Gli id dei moduli accesi: quelli scelti o, se non si e' scelto, tutti quelli adatti."""
+    wanted = config.get("modules")
+    return [m.id for m in discover() if m.state != "unsupported" and (wanted is None or m.id in wanted)]
+
+
 def load(config):
     """Tutti i moduli, con avviati quelli attivi."""
-    found, wanted = discover(), config.get("modules")
+    found, on = discover(), active(config)
     for m in found:
-        if m.state != "unsupported" and (wanted is None or m.id in wanted):
+        if m.id in on:
             m.start(config)
             if m.error:
                 print(f"ATTENZIONE: modulo {m.id}: {m.error}")

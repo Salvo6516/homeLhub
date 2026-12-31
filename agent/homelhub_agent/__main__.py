@@ -1,3 +1,11 @@
-from .cli import main
+import sys
+from pathlib import Path
+
+# Le librerie incluse nel pacchetto per i server.
+lib = Path(__file__).resolve().parent.parent / "lib"
+if lib.is_dir():
+    sys.path.insert(1, str(lib))
+
+from .cli import main       # noqa: E402
 
 main()

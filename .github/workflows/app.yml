@@ -43,6 +43,11 @@ jobs:
         with:
           name: homelhub-apk
           path: app/build/app/outputs/flutter-apk/app-release.apk
+      - run: python agent/package.py homelhub-agent.pyz "1.0.$BUILD"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: homelhub-server
+          path: homelhub-agent.pyz
   windows:
     runs-on: windows-latest
     steps:
@@ -96,7 +101,7 @@ jobs:
         run: |
           mv app-release.apk HomeLhub.apk
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" HomeLhub.apk HomeLhub-Setup.exe --clobber
+            gh release upload "$TAG" HomeLhub.apk HomeLhub-Setup.exe homelhub-agent.pyz --clobber
           else
-            gh release create "$TAG" HomeLhub.apk HomeLhub-Setup.exe --target "${{ github.sha }}" --title "HomeLhub ${TAG#v}" --notes "Android: HomeLhub.apk. Windows: HomeLhub-Setup.exe. Arch Linux: vedi app/linux/arch/PKGBUILD."
+            gh release create "$TAG" HomeLhub.apk HomeLhub-Setup.exe homelhub-agent.pyz --target "${{ github.sha }}" --title "HomeLhub ${TAG#v}" --notes "Android: HomeLhub.apk. Windows: HomeLhub-Setup.exe. Server Linux: homelhub-agent.pyz. Arch Linux: vedi app/linux/arch/PKGBUILD."
           fi

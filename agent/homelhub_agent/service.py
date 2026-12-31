@@ -13,11 +13,13 @@ Ogni comando stampa lo stato in JSON; un errore esce con 1 e il motivo.
     halt, resume        lo ferma senza spegnere "Condividi", e lo riaccende: li usa l'installer di Windows
     uninstall           toglie ogni traccia dagli avvii automatici; la configurazione resta
 
-Linux: un servizio systemd dell'utente. Windows: un processo staccato e la chiave Run dell'utente.
+Linux: un servizio systemd dell'utente (di sistema, se l'utente e' root). Windows: un processo staccato e la chiave Run dell'utente.
 """
+import getpass
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -26,7 +28,7 @@ import time
 from pathlib import Path
 
 from .config import Config, default_path
-from .system import QUIET, SYSTEM, build
+from .system import QUIET, SYSTEM, build, session_env
 
 HOME = Path(__file__).resolve().parent.parent       # la cartella che contiene homelhub_agent
 PYTHON = [sys.executable, "-X", "utf8", "-m", "homelhub_agent"]
@@ -48,7 +50,7 @@ def _run(*cmd, timeout=30, **kw):
 
 def _must(r, what):
     if r.returncode:
-        raise Fail(f"{what}: {(r.stderr or r.stdout).strip()[-300:] or r.returncode}")
+        raise Fail(f"{what}: {(r.stderr or r.stdout or '').strip()[-300:] or r.returncode}")
     return r
 
 
@@ -161,11 +163,40 @@ class Linux(Service):
     unit = os.environ.get("HOMELHUB_UNIT", "homelhub-agent.service")
     OLD = Path("/etc/systemd/system/device-agent.service")
 
+    def __init__(self, config=None):
+        super().__init__(config)
+        self.root = os.geteuid() == 0
+
+    def start(self):
+        if not os.path.isdir("/run/systemd/system"):
+            raise Fail("Questo sistema non usa systemd. Fai partire l'agent dal tuo gestore dei servizi, con: homelhub-agent run")
+        super().start()
+
     def _ctl(self, *args):
-        return _run("systemctl", "--user", *args)
+        return _run("systemctl", *([] if self.root else ["--user"]), *args, env=session_env())
+
+    def _admin(self, *cmd):
+        """Da amministratore. La password si chiede nel terminale, se c'e', altrimenti sullo schermo."""
+        if self.root:
+            return _run(*cmd)
+        by_hand = f"Si puo' fare anche da terminale, e poi riprovare qui: sudo {shlex.join(cmd)}"
+        if sys.stdin and sys.stdin.isatty():
+            if not shutil.which("sudo"):
+                raise Fail(f"Serve l'amministratore. Come root esegui: {shlex.join(cmd)}")
+            print(f"Serve l'amministratore per: {shlex.join(cmd)}", flush=True)
+            r = subprocess.run(["sudo", *cmd])
+            if r.returncode:
+                raise Fail(f"Autorizzazione non concessa. {by_hand}")
+            return r
+        r = _run("pkexec", *cmd, timeout=180)
+        if r.returncode in (126, 127):
+            raise Fail(f"Autorizzazione non concessa. {by_hand}")
+        return r
 
     @property
     def _unit_file(self):
+        if self.root:
+            return Path("/etc/systemd/system") / self.unit
         base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
         return base / "systemd/user" / self.unit
 
@@ -173,11 +204,21 @@ class Linux(Service):
         def quote(s):
             return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$") + '"'
         home = str(HOME).replace("%", "%%")
-        return ("# Creato dall'app HomeLhub: si gestisce da \"Questo dispositivo\".\n"
+        return ("# Creato da HomeLhub: si gestisce dall'app (\"Questo dispositivo\") o con il comando homelhub-agent.\n"
                 "[Unit]\nDescription=HomeLhub agent\n"
                 f"ConditionPathIsDirectory={home}/homelhub_agent\n\n"
                 f"[Service]\nWorkingDirectory={home}\nExecStart={' '.join(map(quote, self.command))}\n"
-                "Restart=always\nRestartSec=5\n\n[Install]\nWantedBy=default.target\n")
+                "Restart=always\nRestartSec=5\n\n[Install]\n"
+                f"WantedBy={'multi-user' if self.root else 'default'}.target\n")
+
+    def owner(self):
+        """La cartella dell'agent che questo servizio avvia, se c'e' ancora: puo' essere quello dell'app."""
+        try:
+            m = re.search(r"^WorkingDirectory=(.+)$", self._unit_file.read_text(encoding="utf-8"), re.M)
+        except OSError:
+            return None
+        folder = m and Path(m[1].replace("%%", "%"))
+        return folder if folder and (folder / "homelhub_agent").is_dir() else None
 
     def _install(self):
         text = self._unit_text()
@@ -209,13 +250,20 @@ class Linux(Service):
             self._ctl("daemon-reload")
 
     def extra(self):
+        if self.root:
+            return {}           # un servizio di sistema non aspetta nessuno
         try:
             return {"linger": _run("loginctl", "show-user", str(os.getuid()), "-p", "Linger", "--value").stdout.strip() == "yes"}
         except Fail:
             return {"linger": False}
 
     def linger(self, on):
-        _must(_run("loginctl", "enable-linger" if on else "disable-linger", timeout=120), "Non riuscito")
+        cmd = ["loginctl", "enable-linger" if on else "disable-linger"]
+        if _run(*cmd, timeout=120).returncode:
+            _must(self._admin(*cmd, getpass.getuser()), "Non riuscito")
+        end = time.monotonic() + 5      # il gestore dei servizi dell'utente puo' star partendo adesso
+        while on and time.monotonic() < end and not os.path.exists(f"/run/user/{os.getuid()}/systemd/private"):
+            time.sleep(.1)
 
     def old(self):
         try:
@@ -231,11 +279,7 @@ class Linux(Service):
                 "active": states[0] in ("active", "activating") or states[1] == "enabled"}
 
     def retire(self, old):
-        r = _run("pkexec", "systemctl", "disable", "--now", self.OLD.name, timeout=180)
-        if r.returncode in (126, 127):
-            raise Fail("Autorizzazione non concessa. Si puo' fare anche da terminale, e poi riprovare qui: "
-                       f"sudo systemctl disable --now {self.OLD.stem}")
-        _must(r, "Il vecchio agent non si e' fermato")
+        _must(self._admin("systemctl", "disable", "--now", self.OLD.name), "Il vecchio agent non si e' fermato")
 
 
 class Windows(Service):

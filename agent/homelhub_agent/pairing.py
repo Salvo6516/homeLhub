@@ -1,5 +1,7 @@
 """Indirizzo da dare all'app: come testo e come codice QR."""
+import shutil
 import socket
+import sys
 from urllib.parse import urlencode
 
 from . import tls
@@ -41,4 +43,14 @@ def show(config, host=None, qr=True):
         return
     code = qrcode.QRCode(border=4)
     code.add_data("homelhub://add?" + urlencode(data))
-    code.print_ascii(invert=True)
+    code.make()
+    width, height = code.modules_count + 8, (code.modules_count + 9) // 2
+    if sys.stdout.isatty():
+        room = shutil.get_terminal_size()
+        if room.columns < width:
+            print(f"\nLa finestra è stretta per il codice QR: allargala ad almeno {width} colonne.")
+            return
+        if room.lines < height:
+            print(f"\n(Se il codice non si vede intero, ingrandisci la finestra ad almeno {height + 1} righe)")
+    # In un terminale si fissano i colori: scuro su chiaro anche con un tema chiaro.
+    code.print_ascii(tty=sys.stdout.isatty(), invert=True)

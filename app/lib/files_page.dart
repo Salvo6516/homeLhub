@@ -176,7 +176,7 @@ class _FilesPageState extends State<FilesPage> {
     try {
       await _loadRoots();
       if (!mounted) return;
-      if (_roots.isEmpty) throw const AgentException('Nessuna cartella condivisa in agent_config.json');
+      if (_roots.isEmpty) throw const AgentException('Nessuna cartella condivisa. Si scelgono sul dispositivo, in Cartelle');
       await _go((root: _roots.first, path: ''));
     } catch (e) {
       if (mounted) setState(() { _error = '$e'; _loading = false; });

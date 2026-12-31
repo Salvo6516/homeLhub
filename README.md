@@ -28,7 +28,7 @@ Su ogni dispositivo gira un **agent** Python (`agent/`), che risponde solo sugli
 2. Alla prima apertura scegli **Completa** o **Solo agent**, poi accendi **Condividi** in **Questo dispositivo**. Lì si scelgono anche le cartelle.
 3. Sugli altri dispositivi apri **Impostazioni** > **Modifica lista** > **Aggiungi un dispositivo** e inquadra il codice QR, o inserisci i dati a mano.
 
-Sui server senza schermo per ora si installa a mano: vedi la guida.
+**Server Linux:** un file solo, `homelhub-agent.pyz`, con un menu nel terminale. Vedi la guida.
 
 **Il token dà accesso a file e notifiche del dispositivo:** non condividerlo e non metterlo su Git.
 

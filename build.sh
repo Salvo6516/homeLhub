@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Compila l'APK sul PC Linux e l'installer Windows sul PC Windows (via SSH).
+# Compila l'APK e il pacchetto per i server sul PC Linux, e l'installer Windows sul PC Windows (via SSH).
+# Il solo pacchetto per i server: python3 agent/package.py
 # Dalla radice del repository:
 #   WIN=utente@100.64.0.12 bash build.sh              solo build
 #   WIN=utente@100.64.0.12 bash build.sh --publish    build e release su GitHub
@@ -26,6 +27,7 @@ flutter build apk $ARGS
 python3 windows/installer/runtime.py build/python-win
 mkdir -p "$OUT"
 cp build/app/outputs/flutter-apk/app-release.apk "$OUT/HomeLhub.apk"
+python3 "$ROOT/agent/package.py" "$OUT/homelhub-agent.pyz" "1.0.$N"
 
 echo "== Copia del codice sul PC Windows =="
 ssh "$WIN" "if not exist homelhub-build mkdir homelhub-build & if exist homelhub-build\app\lib rmdir /s /q homelhub-build\app\lib & if exist homelhub-build\agent rmdir /s /q homelhub-build\agent"
@@ -52,7 +54,7 @@ scp "$WIN:homelhub-build/app/build/installer/HomeLhub-Setup.exe" "$OUT/"
 if [ "${1:-}" = "--publish" ]; then
   cd "$ROOT"
   [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "Fai prima commit delle modifiche"; exit 1; }
-  gh release create "v1.0.$N" "$OUT/HomeLhub.apk" "$OUT/HomeLhub-Setup.exe" \
+  gh release create "v1.0.$N" "$OUT/HomeLhub.apk" "$OUT/HomeLhub-Setup.exe" "$OUT/homelhub-agent.pyz" \
     --target "$(git rev-parse HEAD)" --title "HomeLhub 1.0.$N" --notes "Build locale"
 fi
 echo "Fatto: $OUT"
