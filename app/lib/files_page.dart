@@ -375,6 +375,9 @@ class _FilesPageState extends State<FilesPage> {
     return [
       if (chosen.length == 1 && (chosen.single.isDir || canPreview(chosen.single)))
         PopupMenuItem(value: () => _open(chosen.single), child: const Text('Apri')),
+      if (chosen.length == 1 && !chosen.single.isDir)
+        if (_downloaded(chosen.single) case final t?)
+          PopupMenuItem(value: () => _launch(t), child: const Text('Apri il file scaricato')),
       PopupMenuItem(
           enabled: files > 0,
           value: () => _download(chosen),
@@ -423,7 +426,7 @@ class _FilesPageState extends State<FilesPage> {
     return false;
   }
 
-  String get _readOnly => '"${_here!.root}" è in sola lettura: si cambia in agent_config.json';
+  String get _readOnly => '"${_here!.root}" è in sola lettura: si cambia su ${widget.device.name}';
 
   Future<void> _rename() async {
     final chosen = _selection.toList(), root = _here!.root;
@@ -565,6 +568,22 @@ class _FilesPageState extends State<FilesPage> {
     }
     for (final f in [for (final f in files) (path: _pathOf(f), name: f.name, size: f.size)]) {
       await widget.store.transfers.download(widget.device, root, f.path, f.name, f.size);
+    }
+  }
+
+  /// Lo scaricamento riuscito piu' recente di questo file.
+  Transfer? _downloaded(Entry e) {
+    final source = '${_here!.root}/${_pathOf(e)}';
+    return widget.store.transfers.items
+        .where((t) => t.canOpen && t.device.id == widget.device.id && t.source == source)
+        .firstOrNull;
+  }
+
+  Future<void> _launch(Transfer t) async {
+    try {
+      await t.open();
+    } catch (e) {
+      if (mounted) _say('$e');
     }
   }
 
@@ -1238,10 +1257,12 @@ class _FilesPageState extends State<FilesPage> {
               if (t.device.id == widget.device.id) t
           ];
           if (ts.isEmpty) return const SizedBox.shrink();
-          return Container(
-            constraints: const BoxConstraints(maxHeight: 160),
+          return Material(
             color: Theme.of(context).colorScheme.surfaceContainer,
-            child: ListView(shrinkWrap: true, children: [for (final t in ts) _transfer(t)]),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 160),
+              child: ListView(shrinkWrap: true, children: [for (final t in ts) _transfer(t)]),
+            ),
           );
         },
       );
@@ -1269,11 +1290,15 @@ class _FilesPageState extends State<FilesPage> {
               Text(fileSize(t.done) + (total == null ? '' : ' / ${fileSize(total)}')),
             ])
           : Text(t.error ?? t.result!, overflow: TextOverflow.ellipsis),
-      trailing: IconButton(
-        tooltip: t.running ? 'Annulla' : 'Chiudi',
-        icon: const Icon(Icons.close, size: 18),
-        onPressed: () => t.running ? t.cancel() : widget.store.transfers.dismiss(t),
-      ),
+      onTap: t.canOpen ? () => _launch(t) : null,
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (t.canOpen) TextButton(onPressed: () => _launch(t), child: const Text('Apri')),
+        IconButton(
+          tooltip: t.running ? 'Annulla' : 'Chiudi',
+          icon: const Icon(Icons.close, size: 18),
+          onPressed: () => t.running ? t.cancel() : widget.store.transfers.dismiss(t),
+        ),
+      ]),
     );
   }
 }

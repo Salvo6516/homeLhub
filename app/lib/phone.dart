@@ -25,9 +25,14 @@ class Phone {
           (file: File(f['path'] as String), name: f['name'] as String)
       ];
 
-  /// Copia il file nella cartella Download pubblica e ritorna il nome finale.
-  static Future<String> saveDownload(String path, String name) async =>
-      (await _files.invokeMethod<String>('save', {'path': path, 'name': name}))!;
+  /// Copia il file nella cartella Download pubblica: nome finale e indirizzo per aprirlo.
+  static Future<({String name, String uri})> saveDownload(String path, String name) async {
+    final r = (await _files.invokeMapMethod<String, String>('save', {'path': path, 'name': name}))!;
+    return (name: r['name']!, uri: r['uri']!);
+  }
+
+  /// Con l'app che Android propone per quel tipo di file.
+  static Future<void> openDownload(String uri) => _files.invokeMethod('open', uri);
 
   /// Dopo una modifica: se e' il dispositivo di questo telefono, riallinea il servizio.
   static Future<void> sync(Device d, {bool removed = false}) async {

@@ -19,6 +19,8 @@ class MainActivity : FlutterActivity() {
         files = Files(this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "it.homelhub/files")
             .setMethodCallHandler(files)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "it.homelhub/agent")
+            .setMethodCallHandler(AgentControl(this))
         val prefs = getSharedPreferences("cfg", MODE_PRIVATE)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "it.homelhub/notifications")
             .setMethodCallHandler { call, result ->

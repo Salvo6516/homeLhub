@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from homelhub_agent import cli, core, loader, tls
+from homelhub_agent.builtin.dashboard import cpuidle
 from homelhub_agent.config import Config
 
 TOKEN = "t" * 32
@@ -220,17 +221,65 @@ class Setup(unittest.TestCase):
         self.assertEqual((mods["media"].state, mods["files"].state), ("error", "on"))
         self.assertFalse(mods["media"].routes)
 
-    def test_senza_openssl(self):
-        d = self.path.parent
-        d.mkdir()
-        with mock.patch.object(tls.shutil, "which", lambda x: None):
-            try:
-                import cryptography  # noqa: F401
-                tls.context(*tls.ensure(d))
-            except ImportError:
-                with self.assertRaises(tls.NoTls):
-                    tls.ensure(d)
-                self.assertEqual(list(d.iterdir()), [])
+    def test_certificato_in_ogni_modo(self):
+        fail = mock.Mock(side_effect=tls.NoTls)
+        for i, make in enumerate((tls._native, tls._openssl, tls._library)):
+            d = self.path.parent / str(i)
+            d.mkdir(parents=True)
+            others = {f.__name__: fail for f in (tls._native, tls._openssl, tls._library) if f is not make}
+            with mock.patch.multiple(tls, **others):
+                try:
+                    cert, key = tls.ensure(d)
+                except tls.NoTls:       # qui manca quel mezzo: non deve lasciare niente a meta'
+                    self.assertNotEqual(make, tls._native)
+                    self.assertEqual(list(d.iterdir()), [])
+                    continue
+            tls.context(cert, key)
+            self.assertEqual(sorted(p.name for p in d.iterdir()), ["cert.pem", "key.pem"])
+
+
+class CpuIdle(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def core(self, n, idle=None, speed=1000):
+        d = self.root / f"cpu{n}"
+        (d / "cpufreq").mkdir(parents=True, exist_ok=True)
+        (d / "cpufreq" / "scaling_cur_freq").write_text(str(speed))
+        (d / "cpufreq" / "cpuinfo_max_freq").write_text("1000")
+        if idle is not None:
+            (d / "cpuidle" / "state0").mkdir(parents=True, exist_ok=True)
+            (d / "cpuidle" / "state0" / "time").write_text(str(idle))
+
+    def read(self, reader, at):
+        with mock.patch.object(cpuidle.time, "monotonic_ns", lambda: at * 1000), \
+                mock.patch.object(cpuidle.os, "sched_setaffinity", mock.Mock(side_effect=OSError), create=True):
+            return reader.read()
+
+    def test_uso(self):
+        self.core(0, 0)
+        self.core(1, 0)
+        self.core(2, 0, speed=300)
+        r = cpuidle.Reader(str(self.root))
+        self.assertEqual(self.read(r, 0), (None, False))
+        self.core(0, 750)
+        # Nessun aggiornamento: il core 1 corre, quindi lavora; il 2 e' lento, quindi dorme
+        self.assertEqual(self.read(r, 1000), ([25.0, 100.0, 0.0], False))
+
+    def test_stima(self):
+        self.core(0, speed=500)
+        r = cpuidle.Reader(str(self.root))
+        for _ in range(5):
+            self.assertEqual(self.read(r, 0), (None, False))        # frequenza fissa: non dice nulla
+        self.core(0, speed=700)
+        self.read(r, 0)
+        self.core(0, speed=1000)
+        self.assertEqual(self.read(r, 0), ([80.0], True))
+
+    def test_illeggibile(self):
+        self.assertEqual(self.read(cpuidle.Reader(str(self.root / "boh")), 0), (None, False))
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
+import 'local_agent.dart' show Mode;
 import 'palette.dart';
 import 'storage.dart';
 
@@ -30,6 +31,7 @@ class Settings extends ChangeNotifier {
   List<AppPalette> custom = [];
   String? pinned; // dispositivo sempre in primo piano
   String? last; // ultimo aperto
+  Mode? mode; // null finche' non si sceglie
 
   List<AppPalette> get palettes => [...presets, ...custom];
   bool isCustom(AppPalette p) => custom.any((x) => x.name == p.name);
@@ -54,6 +56,7 @@ class Settings extends ChangeNotifier {
       }
       if (j['pinned'] is String) pinned = j['pinned'];
       if (j['last'] is String) last = j['last'];
+      mode = Mode.values.where((m) => m.name == j['mode']).firstOrNull;
     } catch (_) {}
     notifyListeners();
   }
@@ -82,6 +85,7 @@ class Settings extends ChangeNotifier {
       'palettes': [for (final p in custom) p.toJson()],
       'pinned': ?pinned,
       'last': ?last,
+      'mode': ?mode?.name,
     });
     // Una scrittura alla volta, poi rename: mai un file a meta'.
     return _writing = _writing.then((_) async {
@@ -153,6 +157,11 @@ class Settings extends ChangeNotifier {
 
   void pin(String? id) {
     pinned = id;
+    _changed();
+  }
+
+  void use(Mode m) {
+    mode = m;
     _changed();
   }
 

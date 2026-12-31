@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'appearance.dart';
 import 'connection.dart';
 import 'devices.dart';
+import 'file_tools.dart' show confirm;
+import 'local_agent.dart' show LocalAgent;
 import 'phone.dart';
 import 'qr.dart';
 import 'trust.dart';
@@ -21,6 +23,15 @@ String? validatePort(String? v) {
 }
 
 String? validateRequired(String? v) => (v?.trim() ?? '').isEmpty ? 'Obbligatorio' : null;
+
+Future<bool> confirmRemoval(BuildContext context, Device d) =>
+    confirm(context, 'Togliere ${d.name}?', 'Per aggiungerlo di nuovo servirà il token.', 'Togli');
+
+Future<void> removeDevice(DeviceStore store, Device d) async {
+  // Quello di questo telefono lo gestisce "Questo dispositivo": tolto dalla casa, resta condiviso.
+  if (d.id != LocalAgent.deviceId) await Phone.sync(d, removed: true);
+  await store.remove(d);
+}
 
 class DeviceForm extends StatefulWidget {
   const DeviceForm({super.key, required this.store, this.device});
@@ -115,22 +126,8 @@ class _DeviceFormState extends State<DeviceForm> {
 
   Future<void> _remove() async {
     final d = widget.device!;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text('Togliere ${d.name}?'),
-        content: const Text('Per aggiungerlo di nuovo servirà il token.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annulla')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Togli')),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    await _run(() async {
-      await Phone.sync(d, removed: true);
-      await widget.store.remove(d);
-    }, toHome: true);
+    if (!await confirmRemoval(context, d) || !mounted) return;
+    await _run(() => removeDevice(widget.store, d), toHome: true);
   }
 
   Widget _field(String label, TextEditingController c, String? Function(String?) validator,

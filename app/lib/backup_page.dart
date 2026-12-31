@@ -59,7 +59,7 @@ class _BackupPageState extends State<BackupPage> {
       final temp = File('${(await getTemporaryDirectory()).path}/$_name');
       await temp.writeAsString(text);
       try {
-        return 'Salvato in Download: ${await Phone.saveDownload(temp.path, _name)}';
+        return 'Salvato in Download: ${(await Phone.saveDownload(temp.path, _name)).name}';
       } finally {
         await temp.delete();
       }

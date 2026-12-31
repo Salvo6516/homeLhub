@@ -5,12 +5,10 @@ richiesta lunga (GET /media/commands). Tutto sta solo in memoria e usa lo stesso
 """
 import base64
 import hashlib
-import json
-import shutil
-import subprocess
 import threading
 import time
 
+from ... import androidos
 from ...core import Data, HttpError
 
 FRESH = 90          # s: l'app rimanda lo stato almeno ogni 30
@@ -148,29 +146,14 @@ def command(action, value):
 
 
 # ------------------------------------------------------------------ senza l'app: solo il volume
-def _run(cmd):
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout
-
-
-def _music_stream():
-    if not shutil.which("termux-volume"):
-        return None
-    try:
-        streams = json.loads(_run(["termux-volume"]))
-    except Exception:
-        return None
-    return next((s for s in streams if s.get("stream") == "music" and s.get("max_volume")), None)
-
-
 def media_status():
     from_app = status()
     if from_app:
         return from_app
-    m = _music_stream()
-    pct = round(m["volume"] / m["max_volume"] * 100) if m else None
+    pct = androidos.volume()
     return {
         "available": False,
-        "reason": "Per i controlli completi serve l'app HomeLhub su questo telefono, con l'accesso alle notifiche: qui si regola solo il volume.",
+        "reason": "Per vedere e controllare il lettore dai a HomeLhub l'accesso alle notifiche, su questo telefono: ora si regola solo il volume.",
         "player": None, "state": "none",
         "title": None, "artist": None, "album": None, "position_s": None, "length_s": None,
         "can": {"play_pause": False, "next": False, "previous": False, "volume": pct is not None, "mute": False},
@@ -187,10 +170,8 @@ def media_command(action, value):
         pct = max(0, min(100, int(value)))
     except (TypeError, ValueError):
         raise HttpError(400, "Serve value tra 0 e 100")
-    m = _music_stream()
-    if not m:
-        raise HttpError(503, "termux-volume non disponibile (serve Termux:API)")
-    _run(["termux-volume", "music", str(round(pct / 100 * m["max_volume"]))])
+    if not androidos.set_volume(pct):
+        raise HttpError(503, "Volume non regolabile (in Termux serve Termux:API)")
     return {"ok": True}
 
 

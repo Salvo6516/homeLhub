@@ -105,7 +105,7 @@ void main() {
   }
 
   Future<void> menu(WidgetTester t, String on, String voice) async {
-    await t.tap(find.text(on), buttons: kSecondaryButton);
+    await t.tap(find.text(on).first, buttons: kSecondaryButton);
     await t.pumpAndSettle();
     await t.tap(find.text(voice).last);
     await t.pumpAndSettle();
@@ -166,6 +166,36 @@ void main() {
     await t.tap(find.text('Svuota').last);
     await t.pumpAndSettle();
     expect(calls.last, 'a /files/trash/empty R');
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('un file appena scaricato si apre dal pannello e dal menu', (t) async {
+    final opened = <String>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('it.homelhub/files'), (c) async {
+      opened.add('${c.method} ${c.arguments}');
+      if (opened.length > 2) throw PlatformException(code: 'file', message: 'Nessuna app');
+      return null;
+    });
+    final store = fake();
+    await open(t, store, dev('a'));
+    await t.tap(find.text('uno.txt'), buttons: kSecondaryButton);
+    await t.pumpAndSettle();
+    expect(find.text('Apri il file scaricato'), findsNothing);
+    await t.tapAt(const Offset(5, 5));
+    await t.pumpAndSettle();
+    store.transfers.items.add(Transfer(dev('a'), 'uno.txt', 4, upload: false, source: 'R/uno.txt')
+      ..result = 'Salvato'
+      ..uri = 'content://x/1');
+    await open(t, store, dev('b')); // riapre la pagina
+    expect(find.text('Salvato'), findsNothing);
+    await open(t, store, dev('a'));
+    await t.tap(find.text('Apri'));
+    await t.pumpAndSettle();
+    await menu(t, 'uno.txt', 'Apri il file scaricato');
+    expect(opened, ['open content://x/1', 'open content://x/1']);
+    await t.tap(find.text('Apri'));
+    await t.pumpAndSettle();
+    expect(find.text('Nessuna app'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 

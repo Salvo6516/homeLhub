@@ -3,14 +3,17 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'devices.dart';
 import 'phone.dart';
 
 class Transfer {
-  Transfer(this.device, this.name, this.total, {required this.upload});
+  Transfer(this.device, this.name, this.total, {required this.upload, this.source});
   final Device device;
+  final String? source; // "cartella condivisa/percorso" di un download
   final String name;
   final bool upload;
   int? total;
@@ -18,6 +21,8 @@ class Transfer {
   String? result, error;
   bool refused = false; // errore dell'agent su questo file: gli altri possono riuscire
   File? file; // copia locale di un download riuscito (non su Android)
+  String? uri; // la stessa cosa su Android
+  bool get canOpen => result != null && (file != null || uri != null);
   bool get running => result == null && error == null;
 
   final _abort = Completer<void>();
@@ -30,6 +35,25 @@ class Transfer {
   }
 
   String? _reason;
+
+  /// Apre il file appena scaricato con il programma predefinito.
+  Future<void> open() async {
+    if (uri case final u?) {
+      try {
+        return await Phone.openDownload(u);
+      } on PlatformException catch (e) {
+        throw AgentException(e.message ?? 'Non riesco ad aprirlo');
+      }
+    }
+    if (!await file!.exists()) throw const AgentException('Il file scaricato non c\'è più');
+    var opened = false;
+    try {
+      opened = await launchUrl(Uri.file(file!.absolute.path));
+    } on PlatformException {
+      // nessun programma per quel tipo
+    }
+    if (!opened) throw const AgentException('Nessun programma può aprire questo file');
+  }
 }
 
 class _Put extends http.BaseRequest with http.Abortable {
@@ -111,7 +135,7 @@ class Transfers extends ChangeNotifier {
   /// [onStart]: riceve il file parziale appena creato, da leggere mentre cresce.
   Future<Transfer> download(Device d, String root, String path, String name, int? size,
       {Directory? into, Future<void> Function(Transfer, File)? onStart}) async {
-    final t = Transfer(d, name, size, upload: false);
+    final t = Transfer(d, name, size, upload: false, source: '$root/$path');
     await _run(t, () async {
       final r = await _client.send(http.AbortableRequest(
           'GET', d.uri('/files/download', {'root': root, 'path': path}),
@@ -143,7 +167,11 @@ class Transfers extends ChangeNotifier {
         if (r.contentLength != null && t.done != r.contentLength) {
           throw const AgentException('Download incompleto');
         }
-        if (Phone.supported && into == null) return 'Salvato in Download: ${await Phone.saveDownload(part.path, clean)}';
+        if (Phone.supported && into == null) {
+          final saved = await Phone.saveDownload(part.path, clean);
+          t.uri = saved.uri;
+          return 'Salvato in Download: ${saved.name}';
+        }
         final dest = await freeFile(dir, clean);
         t.file = await part.rename(dest.path);
         return 'Salvato in ${dest.path}';

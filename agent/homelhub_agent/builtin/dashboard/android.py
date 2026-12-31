@@ -1,12 +1,12 @@
-"""Statistiche di un telefono Android, da Termux. Alcune letture le nega Android: restano nulle."""
+"""Statistiche di un telefono Android. Alcune letture le nega Android: restano nulle."""
 import glob
-import json
 import os
 import re
-import shutil
-import subprocess
 import threading
 import time
+
+from ... import androidos
+from .cpuidle import Reader
 
 
 # ---------------------------------------------------------------- utilita'
@@ -18,89 +18,24 @@ def read(path):
         return None
 
 
-def run(cmd, timeout=6):
-    try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
-    except Exception:
-        return None
-
-
 # ---------------------------------------------------------------- CPU
-# Da Android 8 /proc/stat e' di solito negato alle app. Provo prima quello,
-# poi il riepilogo di `top`. Se nessuno funziona, usage_percent resta null.
-_cpu = {"total": None, "cores": [], "method": None}
+_cpu = {"total": None, "cores": [], "estimated": False}
 _cpu_lock = threading.Lock()
 
 
-def _proc_stat():
-    txt = read("/proc/stat")
-    if not txt:
-        return None
-    res = {}
-    for line in txt.splitlines():
-        if line.startswith("cpu"):
-            p = line.split()
-            v = [int(x) for x in p[1:9]]
-            res[p[0]] = (sum(v), v[3] + v[4])   # (totale, idle+iowait)
-    return res or None
-
-
-def _top_usage():
-    # Il primo campione di top e' senza riferimento (0%): serve il secondo.
-    out = run(["top", "-b", "-n", "2", "-d", "1"], timeout=8)
-    if not out:
-        return None
-    found = re.findall(r"(\d+)%cpu.*?(\d+)%idle", out)
-    if not found or int(found[-1][0]) == 0:
-        return None
-    total, idle = int(found[-1][0]), int(found[-1][1])
-    if idle == total:
-        # Android nasconde /proc/stat: top mostra solo "idle" anche sotto carico.
-        # Meglio "non disponibile" che uno 0% falso.
-        return None
-    return round((total - idle) / total * 100, 1)
-
-
 def _cpu_sampler():
+    reader = Reader()
     while True:
-        a = _proc_stat()
-        if a:
-            time.sleep(1.0)
-            b = _proc_stat()
-            if b:
-                def pct(k):
-                    dt = b[k][0] - a[k][0]
-                    return round((1 - (b[k][1] - a[k][1]) / dt) * 100, 1) if dt > 0 else 0.0
-                cores = sorted((k for k in b if k != "cpu"), key=lambda k: int(k[3:]))
-                with _cpu_lock:
-                    _cpu.update(total=pct("cpu"), cores=[pct(k) for k in cores], method="/proc/stat")
-            continue
-        val = _top_usage()
+        cores, estimated = reader.read()
         with _cpu_lock:
-            _cpu.update(total=val, cores=[], method="top" if val is not None else None)
-        time.sleep(2.0)
+            _cpu.update(total=round(sum(cores) / len(cores), 1) if cores else None, cores=cores or [],
+                        estimated=estimated)
+        time.sleep(1.5 if cores else 5)
 
 
 # ---------------------------------------------------------------- batteria / temperatura
-_bat = (0.0, None)
-
-
-def battery():
-    global _bat
-    if time.time() - _bat[0] < 10:
-        return _bat[1]
-    data = None
-    if shutil.which("termux-battery-status"):
-        out = run(["termux-battery-status"], timeout=5)
-        try:
-            data = json.loads(out)
-        except Exception:
-            data = None
-    _bat = (time.time(), data)
-    return data
-
 def battery_info():
-    b = battery()
+    b = androidos.battery()
     if not b:
         return None
     plugged = str(b.get("plugged", "")).upper()
@@ -133,7 +68,7 @@ def cpu_temp():
         best = best or round(x, 1)
     if best is not None:
         return best
-    b = battery()
+    b = androidos.battery()
     return b.get("temperature") if b else None   # ripiego: temperatura batteria
 
 
@@ -144,16 +79,17 @@ def cpu_freq_mhz():
             vals.append(int(read(f).strip()) / 1000)
         except Exception:
             pass
-    return round(max(vals)) if vals else None
+    return round(max(vals)) or None if vals else None
 
 
 # ---------------------------------------------------------------- sezioni del JSON
 def cpu_info():
     with _cpu_lock:
-        total, cores = _cpu["total"], list(_cpu["cores"])
+        total, cores, estimated = _cpu["total"], list(_cpu["cores"]), _cpu["estimated"]
     return {
         "usage_percent": total,
         "per_core_percent": cores,
+        "estimated": estimated,
         "cores_physical": None,
         "cores_logical": os.cpu_count(),
         "freq_mhz": cpu_freq_mhz(),
@@ -199,23 +135,10 @@ def disks_info():
     return out
 
 
-def android_release():
-    v = (run(["getprop", "ro.build.version.release"]) or "").strip()
-    return f"Android {v}" if v else "Android"
-
-
-def uptime():
-    t = read("/proc/uptime")
-    try:
-        return round(float(t.split()[0]))
-    except Exception:
-        return 0
-
-
 def build_stats(name):
     return {
         "timestamp": time.time(),
-        "device": {"hostname": name, "os": android_release(), "uptime_seconds": uptime()},
+        "device": {"hostname": name, "os": androidos.release(), "uptime_seconds": androidos.uptime()},
         "cpu": cpu_info(),
         "ram": ram_info(),
         "disks": disks_info(),

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homelhub/devices.dart';
+import 'package:homelhub/list_page.dart';
 import 'package:homelhub/main.dart';
 import 'package:homelhub/palette.dart';
 import 'package:homelhub/settings.dart';
@@ -221,6 +222,8 @@ void main() {
     final settings = Settings()..follow(false);
     await t.pumpWidget(HomeLhubApp(store: store([device('a')]), settings: settings));
     await t.pumpAndSettle();
+    await t.tap(find.text('Impostazioni'));
+    await t.pumpAndSettle();
     await t.tap(find.text('Aspetto'));
     await t.pumpAndSettle();
     await t.tap(find.text('Nord'));
@@ -284,12 +287,63 @@ void main() {
     });
   }
 
+  testWidgets('in casa resta solo Impostazioni, con dentro tutto il resto', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(360, 800);
+    addTearDown(t.view.reset);
+    final home = store([device('a'), device('b')]);
+    await t.pumpWidget(HomeLhubApp(store: home, settings: Settings()));
+    await t.pumpAndSettle();
+    expect(find.text('Aggiungi'), findsNothing);
+    expect(find.text('Aspetto'), findsNothing);
+    await t.tap(find.text('Impostazioni'));
+    await t.pumpAndSettle();
+    expect(t.getTopLeft(find.text('Aspetto')).dy, lessThan(t.getTopLeft(find.text('Modifica lista')).dy));
+    expect(find.text('Questo dispositivo'), findsNothing); // qui l'agent non si gestisce ancora
+    await t.tap(find.text('Modifica lista'));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Su'), findsNWidgets(2));
+    await t.tap(find.byTooltip('Rinomina').first);
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'Salotto');
+    await t.tap(find.text('Rinomina').last);
+    await t.pumpAndSettle();
+    expect(home.devices.first.name, 'Salotto');
+    expect(find.text('Salotto'), findsOneWidget);
+    await t.tap(find.byTooltip('Togli').first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Annulla'));
+    await t.pumpAndSettle();
+    expect(home.devices, hasLength(2));
+    await t.tap(find.byTooltip('Togli').first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Togli'));
+    await t.pumpAndSettle();
+    expect(home.devices.single.name, isNot('Salotto'));
+    for (final x in ['Aggiungi un dispositivo', 'Esporta o importa']) {
+      await t.tap(find.text(x));
+      await t.pumpAndSettle();
+      expect(find.byType(ListPage), findsNothing);
+      await t.pageBack();
+      await t.pumpAndSettle();
+    }
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+
+    await t.pumpWidget(HomeLhubApp(store: store([]), settings: Settings()));
+    await t.pumpAndSettle();
+    expect(find.text('Aggiungi il primo dispositivo'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('i testi di Aspetto si leggono con ogni palette', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(420, 2800);
     addTearDown(t.view.reset);
     final settings = Settings();
     await t.pumpWidget(HomeLhubApp(store: store([device('a')]), settings: settings));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Impostazioni'));
     await t.pumpAndSettle();
     await t.tap(find.text('Aspetto'));
     await t.pumpAndSettle();

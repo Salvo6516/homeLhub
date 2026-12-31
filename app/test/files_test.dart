@@ -66,9 +66,13 @@ void main() {
     expect(t.items.map((x) => x.error), [null, null]);
     expect(await File('${dir.path}/foto.jpg').readAsBytes(), data);
     expect(await File('${dir.path}/foto (1).jpg').exists(), isTrue);
+    expect(t.items.map((x) => (x.canOpen, x.source)), [(true, 'R/a/foto.jpg'), (true, 'R/a/foto.jpg')]);
+    await File('${dir.path}/foto (1).jpg').delete();
+    await expectLater(t.items.first.open(), throwsA(isA<AgentException>())); // cancellato nel frattempo
 
     await t.download(d, 'R', 'manca', 'manca', null);
     expect(t.items.first.error, 'File non trovato');
+    expect(t.items.first.canOpen, isFalse);
 
     final stuck = t.download(d, 'R', 'fermo', 'fermo', null);
     while (t.items.first.done == 0) {

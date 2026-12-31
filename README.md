@@ -22,12 +22,12 @@ Su ogni dispositivo gira un **agent** Python (`agent/`), che risponde solo sugli
 
 ## Installare l'agent
 
-1. Fai in modo che il dispositivo sia raggiungibile: stessa rete, VPN o IP pubblico.
-2. Installa le dipendenze: `pip install -r agent/requirements.txt`. Su Android bastano Termux, Python e Termux:API.
-3. Imposta l'avvio automatico come spiegato in [`autostart/README.md`](autostart/README.md).
-4. Nell'app scegli **Aggiungi** e inserisci indirizzo e token, che si trova in `agent/agent_config.json`. Lì si scelgono anche le cartelle condivise e quali si possono modificare.
+**Android:** è già nell'app, si accende da **Questo dispositivo**. Per Windows e Linux:
 
-Su Android, per notifiche e controlli multimediali servono anche l'app sul telefono e l'accesso alle notifiche.
+1. Fai in modo che il dispositivo sia raggiungibile: stessa rete, VPN o IP pubblico.
+2. Installa le dipendenze: `pip install -r agent/requirements.txt`.
+3. Imposta l'avvio automatico come spiegato in [`autostart/README.md`](autostart/README.md).
+4. Nell'app apri **Impostazioni** > **Modifica lista** > **Aggiungi un dispositivo** e inserisci indirizzo e token, che si trova in `agent/agent_config.json`. Lì si scelgono anche le cartelle condivise e quali si possono modificare.
 
 **Il token dà accesso a file e notifiche del dispositivo:** non condividerlo e non metterlo su Git.
 

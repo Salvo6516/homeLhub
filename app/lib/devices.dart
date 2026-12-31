@@ -165,6 +165,11 @@ class DeviceStore extends ChangeNotifier {
     await poll(d);
   }
 
+  /// Solo il nome: lo stato resta quello che e'.
+  Future<void> rename(String id, String name) => _save([
+        for (final x in devices) x.id == id ? Device.fromJson({...x.toJson(), 'name': name}) : x
+      ]);
+
   Future<void> remove(Device d) async {
     await _save([for (final x in devices) if (x.id != d.id) x]);
     _states.remove(d.id);

@@ -345,8 +345,9 @@ class _PushKeyState extends State<PushKey> {
 }
 
 class DockItem {
-  const DockItem(this.label, this.onTap, {this.selected = false, this.count = 0});
+  const DockItem(this.label, this.onTap, {this.selected = false, this.count = 0, this.icon});
   final String label;
+  final String? icon;
   final VoidCallback onTap;
   final bool selected;
   final int count;
@@ -374,8 +375,8 @@ class Dock extends StatelessWidget {
               child: Row(children: [
                 Expanded(
                   child: Row(
-                    mainAxisAlignment: narrow && trailing == null ? MainAxisAlignment.spaceBetween : MainAxisAlignment.start,
-                    // Spazio in proporzione al nome: su un telefono stretto si stringono tutte allo stesso modo.
+                    mainAxisAlignment: narrow && trailing == null ? MainAxisAlignment.center : MainAxisAlignment.start,
+                    // Una accanto all'altra, quante che siano. Spazio in proporzione al nome: su un telefono stretto si stringono tutte allo stesso modo.
                     children: [
                       for (final i in items)
                         Flexible(flex: i.label.length + 3 + (i.count > 0 ? 3 : 0), child: _Strip(i, narrow)),
@@ -436,6 +437,8 @@ class _StripState extends State<_Strip> {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          if (i.icon case final icon?)
+                            Padding(padding: const EdgeInsets.only(right: 9), child: Px(icon, size: 20, color: p.on(back))),
                           Text(i.label, style: typed(widget.narrow ? 15 : 18, color: p.on(back))),
                           if (i.count > 0)
                             Padding(
@@ -515,4 +518,18 @@ class ToggleRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Porta a un'altra pagina: nome e, sotto, come stanno le cose adesso.
+class NavRow extends StatelessWidget {
+  const NavRow(this.title, this.detail, this.onTap, {super.key});
+  final String title, detail;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(title),
+      subtitle: Text(detail, maxLines: 2, overflow: TextOverflow.ellipsis),
+      trailing: Text('>', style: typed(22, color: context.pal.ink), semanticsLabel: ''),
+      onTap: onTap);
 }

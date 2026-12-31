@@ -310,12 +310,18 @@ def _bind(agent, host, port):
             time.sleep(5)
 
 
+def fatal(reason):
+    """L'agent non puo' lavorare: chi lo ha avviato (systemd, attivita' pianificata) riprova."""
+    os._exit(1)
+
+
 def _listen(agent, host, port):
     try:
         server = _bind(agent, host, port)
     except SystemExit as e:
         print(e, flush=True)
-        os._exit(1)
+        fatal(str(e))
+        return
     how = {"required": "https", "off": "http"}.get(agent.config.tls, "https o http")
     print(f"In ascolto su {host}:{port} ({how})", flush=True)
     server.serve_forever()

@@ -28,6 +28,7 @@ import unicodedata
 from collections import deque
 from pathlib import Path
 
+from ... import androidos
 from ...core import HttpError as FileError
 
 TRASH = ".homelhub-trash"       # dentro la cartella condivisa: spostarci un file e' immediato
@@ -83,8 +84,8 @@ def require_write(cfg, root):
     if root not in cfg["shared_dirs"]:
         raise FileError(404, "Cartella condivisa sconosciuta")
     if not writable(cfg, root):
-        raise FileError(403, f'"{root}" e\' in sola lettura: aggiungila a writable_dirs nella '
-                             "configurazione dell'agent e riavvialo")
+        raise FileError(403, f'"{root}" e\' in sola lettura: si puo\' cambiare solo '
+                             "su quel dispositivo, nelle impostazioni dell'agent")
 
 
 def roots(cfg):
@@ -391,10 +392,11 @@ def search(cfg, root, rel, q):
 
 
 def thumb(cfg, root, rel):
-    try:
-        from PIL import Image, ImageOps
-    except ImportError:
-        raise FileError(501, "Miniature non disponibili: manca Pillow")
+    if not androidos.EMBEDDED:
+        try:
+            from PIL import Image, ImageOps
+        except ImportError:
+            raise FileError(501, "Miniature non disponibili: manca Pillow")
     _, f = resolve(cfg, root, rel)
     if not f.is_file():
         raise FileError(404, "File non trovato")
@@ -402,6 +404,8 @@ def thumb(cfg, root, rel):
         raise FileError(413, "Immagine troppo grande")
     with _thumbs:
         try:
+            if androidos.EMBEDDED:
+                return androidos.thumbnail(f)
             with Image.open(f, formats=["JPEG", "PNG", "GIF", "WEBP", "BMP"]) as img:
                 img.draft("RGB", (512, 512))       # JPEG: decodifica gia' ridotta, molto piu' veloce
                 img = ImageOps.exif_transpose(img)

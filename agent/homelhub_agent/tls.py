@@ -1,4 +1,6 @@
 """Certificato di questo dispositivo, creato qui al primo avvio. L'app lo riconosce dall'impronta."""
+import ctypes
+import ctypes.util
 import hashlib
 import os
 import shutil
@@ -12,6 +14,61 @@ DAYS = 7300
 
 class NoTls(Exception):
     pass
+
+
+def _libcrypto():
+    """La stessa OpenSSL che usa Python: su Android sta nell'app, su Windows accanto a Python."""
+    names = ("libcrypto_python.so", ctypes.util.find_library("crypto"), "libcrypto-3.dll", "libcrypto-3-x64.dll")
+    for name in filter(None, names):
+        try:
+            lib = ctypes.CDLL(name)
+            lib.EVP_PKEY_Q_keygen       # da OpenSSL 3
+            return lib
+        except (OSError, AttributeError):
+            continue
+    raise NoTls("libreria OpenSSL non trovata")
+
+
+def _native(cert, key):
+    c, ptr = _libcrypto(), ctypes.c_void_p
+
+    def call(name, *args, result=ctypes.c_int):
+        fn = getattr(c, name)
+        fn.restype = result
+        out = fn(*args)
+        if not out:
+            raise NoTls(f"OpenSSL: {name} non riuscita")
+        return ptr(out) if result is ptr else out
+
+    def text(write):
+        """Cio' che una funzione PEM scrive, in memoria."""
+        bio = call("BIO_new", call("BIO_s_mem", result=ptr), result=ptr)
+        try:
+            write(bio)
+            buf = ctypes.create_string_buffer(8192)
+            size = call("BIO_read", bio, buf, len(buf))
+            return buf.raw[:size]
+        finally:
+            c.BIO_free_all(bio)
+
+    pkey = call("EVP_PKEY_Q_keygen", None, None, ctypes.c_char_p(b"EC"), ctypes.c_char_p(b"P-256"), result=ptr)
+    x = call("X509_new", result=ptr)
+    try:
+        call("X509_set_version", x, ctypes.c_long(2))
+        serial = int.from_bytes(os.urandom(8), "big") >> 1 | 1
+        call("ASN1_INTEGER_set_uint64", call("X509_get_serialNumber", x, result=ptr), ctypes.c_uint64(serial))
+        call("X509_gmtime_adj", call("X509_getm_notBefore", x, result=ptr), ctypes.c_long(-86400), result=ptr)
+        call("X509_time_adj_ex", call("X509_getm_notAfter", x, result=ptr), DAYS, ctypes.c_long(0), None, result=ptr)
+        call("X509_set_pubkey", x, pkey)
+        name = call("X509_get_subject_name", x, result=ptr)
+        call("X509_NAME_add_entry_by_txt", name, b"CN", 0x1001, b"HomeLhub", -1, -1, 0)
+        call("X509_set_issuer_name", x, name)
+        call("X509_sign", x, pkey, call("EVP_sha256", result=ptr))
+        key.write_bytes(text(lambda b: call("PEM_write_bio_PrivateKey", b, pkey, None, None, 0, None, None)))
+        cert.write_bytes(text(lambda b: call("PEM_write_bio_X509", b, x)))
+    finally:
+        c.X509_free(x)
+        c.EVP_PKEY_free(pkey)
 
 
 def _openssl(cert, key):
@@ -51,14 +108,16 @@ def ensure(folder):
     # mkdtemp e' leggibile solo dal proprietario: la chiave non e' mai esposta
     tmp = Path(tempfile.mkdtemp(dir=folder, prefix=".tls-"))
     try:
-        if shutil.which("openssl"):
-            _openssl(tmp / "cert.pem", tmp / "key.pem")
-        else:
+        for make in (_native, _openssl, _library):
             try:
-                _library(tmp / "cert.pem", tmp / "key.pem")
-            except ImportError:
-                raise NoTls("Per la connessione cifrata serve openssl (in Termux: pkg install openssl-tool) "
-                            "oppure: pip install cryptography")
+                make(tmp / "cert.pem", tmp / "key.pem")
+                context(tmp / "cert.pem", tmp / "key.pem")      # si leggono davvero?
+                break
+            except (NoTls, OSError, ImportError, subprocess.SubprocessError):
+                continue
+        else:
+            raise NoTls("Non riesco a creare il certificato: installa openssl (in Termux: pkg install "
+                        "openssl-tool) oppure: pip install cryptography")
         os.chmod(tmp / "key.pem", 0o600)
         os.replace(tmp / "key.pem", key)
         os.replace(tmp / "cert.pem", cert)

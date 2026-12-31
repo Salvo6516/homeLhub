@@ -11,7 +11,10 @@ Future<SecretKey> _key(String password, List<int> salt) =>
 
 // In un isolate: la derivazione della chiave bloccherebbe l'interfaccia.
 Future<String> seal(List<Device> devices, String password) {
-  final text = jsonEncode([for (final d in devices) d.toJson()]);
+  final text = jsonEncode([
+    // "127.0.0.1" altrove sarebbe un altro dispositivo.
+    for (final d in devices) if (d.host != '127.0.0.1') d.toJson()
+  ]);
   return Isolate.run(() async {
     final random = Random.secure();
     final salt = List.generate(16, (_) => random.nextInt(256));

@@ -28,6 +28,7 @@ String cpuDetails(Map cpu) {
     if (threads is num) '$threads thread',
     if (mhz is num) '${(mhz / 1000).toStringAsFixed(2)} GHz',
     if (temperature is num) '${temperature.round()} °C',
+    if (cpu['estimated'] == true) 'uso stimato',
   ].join(' · ');
 }
 

@@ -3,15 +3,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'backup_page.dart';
 import 'device_form.dart';
 import 'device_page.dart';
 import 'devices.dart';
-import 'look_page.dart';
-import 'order_page.dart';
-import 'phone.dart';
-import 'phone_page.dart';
+import 'local_agent.dart';
 import 'settings.dart';
+import 'settings_page.dart';
+import 'this_device_page.dart';
 import 'ui/fields.dart';
 import 'ui/icons.dart';
 import 'ui/kit.dart';
@@ -28,13 +26,14 @@ Future<void> main() async {
   });
   // Prima le preferenze: cosi' la prima schermata ha gia' i colori giusti.
   final settings = await Settings.open().catchError((_) => Settings());
-  runApp(HomeLhubApp(store: DeviceStore(), settings: settings));
+  runApp(HomeLhubApp(store: DeviceStore(), settings: settings, agent: LocalAgent.forPlatform()));
 }
 
 class HomeLhubApp extends StatefulWidget {
-  const HomeLhubApp({super.key, required this.store, this.settings});
+  const HomeLhubApp({super.key, required this.store, this.settings, this.agent});
   final DeviceStore store;
   final Settings? settings;
+  final LocalAgent? agent;
   @override
   State<HomeLhubApp> createState() => _HomeLhubAppState();
 }
@@ -49,7 +48,7 @@ class _HomeLhubAppState extends State<HomeLhubApp> {
     // In secondo piano non si interroga nessuno: risparmia batteria sui telefoni.
     _lifecycle = AppLifecycleListener(
         onShow: () {
-          widget.store.start();
+          _poll();
           Updates.check();
         },
         onHide: () {
@@ -57,15 +56,65 @@ class _HomeLhubAppState extends State<HomeLhubApp> {
           _settings.save();
         });
     Updates.check();
-    widget.store.load().then((_) {
-      if (mounted) widget.store.start();
-    });
+    widget.store.load().then((_) => _poll());
+    widget.agent?.addListener(_follow);
+    // Aperta l'app, un agent che doveva essere acceso e non lo e' piu' riparte.
+    widget.agent?.load().then((_) {
+      final a = widget.agent!;
+      if (mounted && a.running == Running.failed && _settings.mode != Mode.hub) return a.start();
+    }).catchError((Object e) => debugPrint('Agent: $e'));
+  }
+
+  /// Porta o codice cambiati in "Questo dispositivo": in casa valgono subito.
+  void _follow() {
+    final a = widget.agent!;
+    final d = widget.store.devices.where((x) => x.id == LocalAgent.deviceId).firstOrNull;
+    if (d == null || a.running != Running.on) return;
+    if (d.port == a.port && d.token == a.token && d.fingerprint == a.fingerprint) return;
+    widget.store
+        .put(Device.fromJson({...d.toJson(), 'port': a.port, 'token': a.token, 'fingerprint': a.fingerprint}))
+        .catchError((Object e) => debugPrint('Casa: $e'));
+  }
+
+  /// "Solo agent" non interroga gli altri dispositivi.
+  void _poll() {
+    if (!mounted) return;
+    _settings.mode == Mode.agent ? widget.store.stop() : widget.store.start();
+  }
+
+  void _choose(Mode m) {
+    _settings.use(m);
+    _poll();
+    if (m == Mode.full) {
+      _nav.currentState?.push(MaterialPageRoute<void>(
+          builder: (_) => ThisDevicePage(agent: widget.agent!, settings: _settings, store: widget.store)));
+    }
+  }
+
+  final _nav = GlobalKey<NavigatorState>();
+  Mode? _polled;
+
+  Widget _home() {
+    final agent = widget.agent, mode = _settings.mode;
+    if (_polled != mode) {
+      _polled = mode;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (widget.store.loaded) _poll();
+      });
+    }
+    if (agent != null && mode == null) return ModePage(onChoose: _choose);
+    if (agent != null && mode == Mode.agent) {
+      return AgentHome(agent: agent, settings: _settings, store: widget.store);
+    }
+    return HomePage(store: widget.store, settings: _settings, agent: agent);
   }
 
   @override
   void dispose() {
     _lifecycle.dispose();
     widget.store.dispose();
+    widget.agent?.removeListener(_follow);
+    widget.agent?.dispose();
     _settings.dispose();
     super.dispose();
   }
@@ -77,7 +126,8 @@ class _HomeLhubAppState extends State<HomeLhubApp> {
           title: 'HomeLhub',
           theme: appTheme(_settings.palette(_settings.slotFor(dark: false))),
           darkTheme: appTheme(_settings.palette(_settings.slotFor(dark: true))),
-          home: HomePage(store: widget.store, settings: _settings),
+          navigatorKey: _nav,
+          home: _home(),
         ),
       );
 }
@@ -157,7 +207,8 @@ Device featured(DeviceStore store, Settings settings) {
 }
 
 class HomePage extends StatelessWidget {
-  const HomePage({super.key, required this.store, required this.settings});
+  const HomePage({super.key, required this.store, required this.settings, this.agent});
+  final LocalAgent? agent;
   final DeviceStore store;
   final Settings settings;
 
@@ -175,22 +226,9 @@ class HomePage extends StatelessWidget {
         builder: (context, _) => Scaffold(
           extendBody: true,
           bottomNavigationBar: Dock([
-            if (store.loaded && store.storageError == null)
-              DockItem('Aggiungi', () => _open(context, DeviceForm(store: store)), selected: store.devices.isEmpty),
-            DockItem('Aspetto', () => _open(context, LookPage(settings: settings))),
-            if (store.devices.length > 1)
-              DockItem('Riordina', () => _open(context, OrderPage(store: store, settings: settings))),
-          ],
-              trailing: PopupMenuButton<Widget>(
-                tooltip: 'Altro',
-                icon: Text('...', style: typed(24, color: context.pal.ink)),
-                onSelected: (page) => _open(context, page),
-                itemBuilder: (_) => [
-                  PopupMenuItem(value: BackupPage(store: store), child: const Text('Esporta o importa')),
-                  if (Phone.supported)
-                    PopupMenuItem(value: PhonePage(store: store), child: const Text('Notifiche di questo telefono')),
-                ],
-              )),
+            DockItem('Impostazioni', () => _open(context, SettingsPage(store: store, settings: settings, agent: agent)),
+                icon: 'gear'),
+          ]),
           body: SafeArea(
             bottom: false,
             child: Column(children: [const UpdateBanner(), Welcome(store: store), Expanded(child: _body(context))]),
@@ -217,13 +255,16 @@ class HomePage extends StatelessWidget {
       );
     }
     if (store.devices.isEmpty) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
+          padding: const EdgeInsets.all(24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Face(Mood.waiting, size: 72),
-            SizedBox(height: 24),
-            Text('Qui non abita ancora nessuno. Aggiungi il primo dispositivo con indirizzo e token.', textAlign: TextAlign.center),
+            const Face(Mood.waiting, size: 72),
+            const SizedBox(height: 24),
+            const Text('Qui non abita ancora nessuno.', textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            FilledButton(
+                onPressed: () => _open(context, DeviceForm(store: store)), child: const Text('Aggiungi il primo dispositivo')),
           ]),
         ),
       );

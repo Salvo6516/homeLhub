@@ -28,6 +28,8 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/homelhub.jks"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
+      - uses: actions/setup-python@v5 # la stessa versione che finisce nell'APK (build.gradle.kts)
+        with: { python-version: "3.14" }
       - uses: subosito/flutter-action@v2
         with: { channel: stable }
       - run: flutter analyze && flutter test

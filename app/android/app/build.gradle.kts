@@ -1,5 +1,6 @@
 plugins {
     id("com.android.application")
+    id("com.chaquo.python")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
@@ -26,6 +27,8 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Python 3.14 non esiste per i telefoni a 32 bit (vedi anche disable-abi-filtering in gradle.properties).
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
     // Chiave fissa: arriva dai segreti della CI. Senza, si usa quella di debug (solo prove locali).
@@ -45,6 +48,24 @@ android {
         }
     }
 }
+
+// L'agent e' lo stesso dei PC. Solo il pacchetto: in agent/ ci sono anche token e ambiente di sviluppo.
+val agentSource = tasks.register<Sync>("agentSource") {
+    from("../../../agent") {
+        include("homelhub_agent/**")
+        exclude("**/__pycache__/**")
+    }
+    into(layout.buildDirectory.dir("agent"))
+}
+
+chaquopy {
+    defaultConfig { version = "3.14" }
+    sourceSets { getByName("main") { srcDir(layout.buildDirectory.dir("agent")) } }
+}
+
+tasks.matching { it.name.contains("PythonSources") }.configureEach { dependsOn(agentSource) }
+
+dependencies { implementation("androidx.annotation:annotation:1.9.1") }
 
 kotlin {
     compilerOptions {

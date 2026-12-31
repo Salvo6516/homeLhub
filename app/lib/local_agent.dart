@@ -1,0 +1,320 @@
+// L'agent di questo dispositivo: configurazione, avvio e permessi.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'package:cryptography/dart.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+import 'connection.dart';
+import 'devices.dart';
+import 'phone.dart';
+
+/// Come si usa l'app su questo dispositivo.
+enum Mode {
+  full('Completa', 'Controlli gli altri dispositivi e condividi questo.'),
+  hub('Solo hub', 'Controlli gli altri. Questo non viene condiviso.'),
+  agent('Solo agent', 'Condividi questo dispositivo e basta.');
+
+  const Mode(this.title, this.detail);
+  final String title, detail;
+}
+
+/// Un permesso che serve all'agent.
+class Need {
+  const Need(this.id, this.title, this.why);
+  final String id, title, why;
+}
+
+/// Cio' che cambia da un sistema all'altro.
+abstract interface class AgentHost {
+  /// on, auto, name e, per ogni permesso, se e' concesso.
+  Future<Map<String, dynamic>> state();
+  Future<void> start();
+  Future<void> stop();
+  Future<void> setAuto(bool v);
+  Future<void> ask(String need);
+  Future<Directory> folder();
+  List<Need> get needs;
+  Map<String, String> get sharedByDefault;
+}
+
+class AndroidHost implements AgentHost {
+  const AndroidHost();
+  static const _channel = MethodChannel('it.homelhub/agent');
+  @override
+  Future<Map<String, dynamic>> state() async => await _channel.invokeMapMethod<String, dynamic>('state') ?? {};
+  @override
+  Future<void> start() => _channel.invokeMethod('start');
+  @override
+  Future<void> stop() => _channel.invokeMethod('stop');
+  @override
+  Future<void> setAuto(bool v) => _channel.invokeMethod('auto', v);
+  @override
+  Future<void> ask(String need) => _channel.invokeMethod('ask', need);
+  @override
+  Future<Directory> folder() async => Directory('${(await getApplicationSupportDirectory()).path}/agent');
+  @override
+  List<Need> get needs => const [
+        Need('files', 'Accesso ai file', 'Per mostrare le cartelle che scegli qui sotto'),
+        Need('listener', 'Notifiche e lettore', 'Per vedere da altrove notifiche e musica di questo telefono'),
+        Need('battery', 'Nessun risparmio energetico', 'Altrimenti a schermo spento Android ferma la condivisione'),
+        Need('notices', 'Avviso di condivisione attiva', 'La notifica fissa che ricorda che il telefono è condiviso'),
+      ];
+  @override
+  Map<String, String> get sharedByDefault => const {'Download': '/storage/emulated/0/Download'};
+}
+
+enum Running { unknown, off, starting, on, failed }
+
+class LocalAgent extends ChangeNotifier {
+  LocalAgent(this.host, {Future<Map<String, dynamic>?> Function(Device)? probe,
+      this.step = const Duration(milliseconds: 400)}) {
+    _probe = probe ?? _info;
+  }
+
+  /// null dove l'agent non si gestisce ancora dall'app.
+  static LocalAgent? forPlatform() => Platform.isAndroid ? LocalAgent(const AndroidHost()) : null;
+
+  final Duration step; // tra un controllo e l'altro mentre si accende: 40 in tutto
+  static const deviceId = 'questo';
+  final AgentHost host;
+  late final Future<Map<String, dynamic>?> Function(Device) _probe;
+  Map<String, dynamic> config = {};
+  Map<String, dynamic> state = {};
+  Map<String, dynamic>? info; // risposta di /info, se e' acceso
+  List<({String name, String address})> networks = [];
+  Running running = Running.unknown;
+  String? problem;
+  String? fingerprint;
+  late File _file;
+  bool _disposed = false;
+
+  String get name => '${config['name'] ?? state['name'] ?? 'questo dispositivo'}';
+  int get port => config['port'] is int ? config['port'] as int : 8000;
+  String get token => '${config['token'] ?? ''}';
+  bool get auto => state['auto'] == true;
+  bool has(String need) => state[need] == true;
+  List<String> get listen => [for (final x in config['listen'] as List? ?? const []) '$x'];
+  bool get everywhere => listen.contains('0.0.0.0');
+  Map<String, String> get folders =>
+      {for (final e in (config['shared_dirs'] as Map? ?? const {}).entries) '${e.key}': '${e.value}'};
+  List<String> get writable => [for (final x in config['writable_dirs'] as List? ?? const []) '$x'];
+
+  /// Dove lo trovano gli altri.
+  List<String> get reachable => everywhere
+      ? [for (final n in networks) n.address]
+      : [for (final a in listen) if (a != '127.0.0.1') a];
+  List<Need> get missing => [for (final n in host.needs) if (!has(n.id)) n];
+
+  /// Questo dispositivo visto da se stesso.
+  Device get device => Device(
+      id: deviceId, name: name, host: '127.0.0.1', port: port, token: token, secure: true, fingerprint: fingerprint);
+
+  void _tell() {
+    if (!_disposed) notifyListeners();
+  }
+
+  static String _newToken() {
+    final r = Random.secure();
+    return base64Url.encode([for (var i = 0; i < 32; i++) r.nextInt(256)]).replaceAll('=', '');
+  }
+
+  Future<void> load() async {
+    _file = File('${(await host.folder()).path}/config.json');
+    state = await host.state();
+    if (await _file.exists()) {
+      config = jsonDecode(await _file.readAsString()) as Map<String, dynamic>;
+    } else {
+      await _write({
+        'token': _newToken(), 'name': '${state['name'] ?? 'telefono'}', 'listen': ['0.0.0.0'], 'port': 8000,
+        'tls': 'required', 'shared_dirs': host.sharedByDefault, 'writable_dirs': <String>[], 'max_upload_mb': 500,
+      });
+    }
+    await refresh();
+  }
+
+  Future<void> _write(Map<String, dynamic> next) async {
+    await _file.parent.create(recursive: true);
+    final tmp = File('${_file.path}.app');
+    await tmp.writeAsString(const JsonEncoder.withIndent('  ').convert(next), flush: true);
+    await tmp.rename(_file.path);
+    config = next;
+  }
+
+  Future<void> _readFingerprint() async {
+    try {
+      final pem = await File('${_file.parent.path}/cert.pem').readAsString();
+      final der = base64Decode(pem.split('\n').where((l) => !l.startsWith('-')).join().replaceAll(RegExp(r'\s'), ''));
+      fingerprint = [for (final b in const DartSha256().hashSync(der).bytes) b.toRadixString(16).padLeft(2, '0')].join();
+    } catch (_) {
+      fingerprint = null; // l'agent lo crea al primo avvio
+    }
+  }
+
+  static Future<Map<String, dynamic>?> _info(Device d) async {
+    final client = agentClient((_, _) => [?d.fingerprint]);
+    try {
+      final r = await client.get(d.uri('/info'), headers: d.headers).timeout(const Duration(seconds: 3));
+      return r.statusCode == 200 ? jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic> : null;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Rilegge permessi e stato. In fila con avvii e modifiche: non deve cancellarne l'esito.
+  Future<void> refresh() => _queue(() async {
+        state = await host.state();
+        networks = await addresses();
+        await _readFingerprint();
+        info = fingerprint == null ? null : await _probe(device);
+        running = info != null
+            ? Running.on
+            : state['on'] == true
+                ? Running.failed
+                : Running.off;
+        problem = running == Running.failed ? problem ?? await _reason() : null;
+        _tell();
+      });
+
+  /// Le ultime righe scritte dall'agent.
+  Future<String> log() async {
+    try {
+      final text = await File('${_file.parent.path}/agent.log').readAsString();
+      return text.length > 6000 ? text.substring(text.length - 6000) : text;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Future<String> _reason() async {
+    final last = (await log()).split('\n').where((l) => l.trim().isNotEmpty).lastOrNull ?? '';
+    if (last.contains('in use')) {
+      return 'La porta $port è già occupata. Se hai ancora l\'agent in Termux, fermalo.';
+    }
+    return last.startsWith('Non posso') || last.startsWith('Connessione cifrata non') ? last : 'Non risponde. Guarda il registro.';
+  }
+
+  Future<void> _work = Future.value();
+
+  /// Una cosa alla volta; un errore non blocca le successive.
+  Future<void> _queue(Future<void> Function() job) => _work = _work.catchError((_) {}).then((_) => job());
+
+  Future<void> start() => _queue(_start);
+
+  Future<void> _start({bool again = false}) async {
+    running = Running.starting;
+    problem = null;
+    _tell();
+    try {
+      if (again) await _halt();
+      await host.start();
+      for (var i = 0; i < 40 && info == null; i++) {
+        await Future<void>.delayed(step);
+        await _readFingerprint();
+        if (fingerprint != null) info = await _probe(device);
+      }
+      if (info != null) await _feed();
+    } finally {
+      running = info != null ? Running.on : Running.failed;
+      if (info == null) problem = await _reason();
+      state = await host.state();
+      _tell();
+    }
+  }
+
+  /// Aspetta che la porta sia libera davvero: un riavvio troppo svelto la troverebbe occupata.
+  Future<void> _halt() async {
+    await host.stop();
+    for (var i = 0; i < 20 && await _probe(device) != null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    info = null;
+  }
+
+  Future<void> stop() => _queue(() async {
+        await _halt();
+        running = Running.off;
+        problem = null;
+        state = await host.state();
+        if (Phone.supported && (await Phone.status())['id'] == deviceId) await Phone.clear();
+        _tell();
+      });
+
+  /// Notifiche e lettore di questo telefono vanno all'agent che gira qui.
+  Future<void> _feed() async {
+    if (Phone.supported) await Phone.use(device);
+  }
+
+  Future<void> setAuto(bool v) async {
+    await host.setAuto(v);
+    state = await host.state();
+    _tell();
+  }
+
+  /// Salva e, se e' acceso, riavvia: l'agent legge la configurazione solo alla partenza.
+  Future<void> change(Map<String, dynamic> changes) => _queue(() async {
+        await _write({...config, ...changes});
+        _tell();
+        if (state['on'] == true) await _start(again: true);
+      });
+
+  Future<void> newToken() => change({'token': _newToken()});
+
+  Future<void> addFolder(String path) {
+    final base = path.split(RegExp(r'[/\\]')).where((x) => x.isNotEmpty).lastOrNull ?? 'Cartella';
+    var name = base;
+    for (var i = 2; folders.containsKey(name); i++) {
+      name = '$base $i';
+    }
+    return change({'shared_dirs': {...folders, name: path}});
+  }
+
+  Future<void> removeFolder(String name) => change({
+        'shared_dirs': {...folders}..remove(name),
+        'writable_dirs': [for (final x in writable) if (x != name) x],
+      });
+
+  Future<void> setWritable(String name, bool v) =>
+      change({'writable_dirs': [for (final x in writable) if (x != name) x, if (v) name]});
+
+  /// Id, nome, descrizione, acceso. Da spento si mostrano quelli ufficiali.
+  List<({String id, String name, String detail, bool on, String? error})> get modules {
+    final wanted = config['modules'] as List?;
+    final known = info?['modules'] as List? ?? const [
+      {'id': 'dashboard', 'name': 'Stato', 'description': 'CPU, memoria, dischi, temperatura e batteria'},
+      {'id': 'files', 'name': 'File', 'description': 'Le cartelle condivise'},
+      {'id': 'media', 'name': 'Media', 'description': 'Brano in riproduzione, comandi del lettore e volume'},
+      {'id': 'notifications', 'name': 'Notifiche', 'description': 'Le notifiche arrivate sul dispositivo'},
+    ];
+    return [
+      for (final m in known.whereType<Map>())
+        if (m['state'] != 'unsupported')
+          (id: '${m['id']}', name: '${m['name']}', detail: '${m['description'] ?? ''}',
+              on: wanted?.contains(m['id']) ?? true, error: m['error'] as String?)
+    ];
+  }
+
+  Future<void> setModule(String id, bool v) =>
+      change({'modules': [for (final m in modules) if (m.id == id ? v : m.on) m.id]});
+
+  /// Indirizzi IPv4 di questo dispositivo, con il nome della rete.
+  static Future<List<({String name, String address})>> addresses() async => [
+        for (final n in await NetworkInterface.list(type: InternetAddressType.IPv4))
+          for (final a in n.addresses) (name: n.name, address: a.address)
+      ];
+
+  /// Contenuto del codice QR, lo stesso di pairing.py.
+  String pairing(String address) => Uri(scheme: 'homelhub', host: 'add', queryParameters: {
+        'host': address, 'port': '$port', 'token': token, 'name': name, 'fp': ?fingerprint,
+      }).toString();
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}
