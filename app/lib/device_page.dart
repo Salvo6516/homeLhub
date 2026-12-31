@@ -5,7 +5,6 @@ import 'devices.dart';
 import 'files_page.dart';
 import 'palette.dart';
 import 'panels.dart';
-import 'phone.dart';
 import 'trust.dart';
 import 'ui/fields.dart';
 import 'ui/kit.dart';
@@ -142,7 +141,6 @@ class _DevicePageState extends State<DevicePage> {
       final next = await establish(context, d);
       if (next == null || !next.secure) return;
       await widget.store.put(next);
-      await Phone.sync(next);
       messenger.showSnackBar(const SnackBar(content: Text('Connessione cifrata attiva')));
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text('Operazione non riuscita: $e')));

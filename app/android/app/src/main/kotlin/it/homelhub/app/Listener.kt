@@ -72,11 +72,7 @@ class Listener : NotificationListenerService() {
             }
         val body = JSONObject().put("items", items)
         io.execute {
-            val result = try {
-                val reply = agent.request("/notifications", body) ?: return@execute
-                "HTTP ${reply.code}"
-            } catch (e: Exception) { "errore: ${e.message}" }
-            getSharedPreferences("cfg", MODE_PRIVATE).edit().putString("last", result).apply()
+            try { agent.request("/notifications", body) } catch (e: Exception) { /* riprova al prossimo invio */ }
         }
     }
 }

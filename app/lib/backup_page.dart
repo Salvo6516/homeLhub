@@ -88,9 +88,6 @@ class _BackupPageState extends State<BackupPage> {
       text = await picked.readAsString();
     }
     final (added, updated) = await widget.store.merge(await unseal(text, password));
-    for (final d in widget.store.devices) {
-      await Phone.sync(d);
-    }
     return 'Aggiunti: $added. Aggiornati: $updated.';
   }
 

@@ -1,4 +1,4 @@
-// Ponte verso il codice Kotlin: invio delle notifiche di questo telefono, scelta e salvataggio dei file.
+// Ponte verso il codice Kotlin: notifiche di questo telefono, scelta e salvataggio dei file.
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'devices.dart';
@@ -8,16 +8,19 @@ class Phone {
   static const _files = MethodChannel('it.homelhub/files');
   static bool get supported => Platform.isAndroid;
 
-  /// {id, enabled, last}
-  static Future<Map<String, dynamic>> status() async =>
-      await _channel.invokeMapMethod<String, dynamic>('status') ?? {};
+  /// Il dispositivo a cui vanno notifiche e lettore di questo telefono, '' se nessuno.
+  static Future<String> target() async => await _channel.invokeMethod<String>('target') ?? '';
 
   static Future<void> use(Device d) => _channel.invokeMethod(
       'configure', {'id': d.id, 'host': d.host, 'port': d.port, 'token': d.token,
     'secure': d.secure, 'fingerprint': d.fingerprint});
 
   static Future<void> clear() => _channel.invokeMethod('clear');
-  static Future<void> openSettings() => _channel.invokeMethod('openSettings');
+
+  /// Le versioni di prima potevano inviarle a un altro agent, scelto a mano: ora vanno solo a quello dell'app.
+  static Future<void> forgetOthers(String id) async {
+    if (supported && !{'', id}.contains(await target())) await clear();
+  }
 
   /// Copie temporanee dei file scelti, ognuna in una cartella propria da cancellare dopo l'uso.
   static Future<List<({File file, String name})>> pickFiles() async => [
@@ -33,10 +36,4 @@ class Phone {
 
   /// Con l'app che Android propone per quel tipo di file.
   static Future<void> openDownload(String uri) => _files.invokeMethod('open', uri);
-
-  /// Dopo una modifica: se e' il dispositivo di questo telefono, riallinea il servizio.
-  static Future<void> sync(Device d, {bool removed = false}) async {
-    if (!supported || (await status())['id'] != d.id) return;
-    removed ? await clear() : await use(d);
-  }
 }

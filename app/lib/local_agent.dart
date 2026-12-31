@@ -386,7 +386,7 @@ class LocalAgent extends ChangeNotifier {
         running = Running.off;
         problem = null;
         state = await host.state();
-        if (Phone.supported && (await Phone.status())['id'] == deviceId) await Phone.clear();
+        if (Phone.supported && await Phone.target() == deviceId) await Phone.clear();
         _tell();
       });
 

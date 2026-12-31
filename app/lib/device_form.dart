@@ -4,7 +4,6 @@ import 'appearance.dart';
 import 'connection.dart';
 import 'devices.dart';
 import 'file_tools.dart' show confirm;
-import 'local_agent.dart' show LocalAgent;
 import 'phone.dart';
 import 'qr.dart';
 import 'trust.dart';
@@ -28,8 +27,6 @@ Future<bool> confirmRemoval(BuildContext context, Device d) =>
     confirm(context, 'Togliere ${d.name}?', 'Per aggiungerlo di nuovo servirà il token.', 'Togli');
 
 Future<void> removeDevice(DeviceStore store, Device d) async {
-  // Quello di questo telefono lo gestisce "Questo dispositivo": tolto dalla casa, resta condiviso.
-  if (d.id != LocalAgent.deviceId) await Phone.sync(d, removed: true);
   await store.remove(d);
 }
 
@@ -120,7 +117,6 @@ class _DeviceFormState extends State<DeviceForm> {
     }
     await _run(() async {
       await widget.store.put(d);
-      await Phone.sync(d);
     });
   }
 

@@ -1,4 +1,4 @@
-// Abbinamento con il codice QR mostrato da agent/qr.py.
+// Abbinamento con il codice QR mostrato dall'agent.
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'connection.dart';

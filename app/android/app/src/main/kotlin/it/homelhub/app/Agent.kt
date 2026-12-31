@@ -23,11 +23,11 @@ private class Pinned(private val fingerprint: String) : X509TrustManager {
     override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
 }
 
-/** Richieste all'agent di questo telefono, scelto nell'app ("questo telefono"). */
+/** Richieste all'agent che gira in questo telefono. */
 class Agent(private val context: Context) {
     class Reply(val code: Int, val body: String)
 
-    /** null se nessun dispositivo e' stato scelto. Lancia un'eccezione se la rete non va. */
+    /** null se l'agent e' spento. Lancia un'eccezione se la rete non va. */
     fun request(path: String, body: JSONObject? = null, readTimeoutMs: Int = 4000): Reply? {
         val prefs = context.getSharedPreferences("cfg", Context.MODE_PRIVATE)
         val host = prefs.getString("host", "") ?: ""

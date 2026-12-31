@@ -7,6 +7,7 @@ import 'device_form.dart';
 import 'device_page.dart';
 import 'devices.dart';
 import 'local_agent.dart';
+import 'phone.dart';
 import 'settings.dart';
 import 'settings_page.dart';
 import 'this_device_page.dart';
@@ -57,6 +58,7 @@ class _HomeLhubAppState extends State<HomeLhubApp> {
         });
     Updates.check();
     widget.store.load().then((_) => _poll());
+    Phone.forgetOthers(LocalAgent.deviceId).catchError((Object e) => debugPrint('Telefono: $e'));
     widget.agent?.addListener(_follow);
     // Aperta l'app, un agent che doveva essere acceso e non lo e' piu' riparte.
     widget.agent?.load().then((_) {
