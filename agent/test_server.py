@@ -40,9 +40,6 @@ class FakeService(service.Linux):
             raise service.Fail("no")
         self.lingers = on
 
-    def old(self):
-        return None
-
 
 class Script(tui.Term):
     """Al posto della persona: a ogni domanda, la risposta prevista."""

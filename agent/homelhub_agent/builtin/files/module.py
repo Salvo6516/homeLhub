@@ -106,8 +106,7 @@ def setup(ctx):
     global CFG
     CFG = ctx.config
     for name, path in missing_dirs():
-        print(f"ATTENZIONE: la cartella condivisa '{name}' non esiste ({path})"
-              + (": esegui termux-setup-storage o correggi la configurazione" if ctx.system == "android" else ""))
+        print(f"ATTENZIONE: la cartella condivisa '{name}' non esiste ({path})")
     for (method, path), fn in ops.ROUTES.items():
         ctx.routes[method, path] = lambda req, fn=fn: fn(CFG, req.query)
     ctx.get("/files/roots", lambda req: ops.roots(CFG))

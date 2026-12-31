@@ -40,8 +40,7 @@ abstract interface class AgentHost {
   List<Need> get needs;
   Future<Map<String, String>> sharedByDefault();
 
-  /// Solo sui PC: prende il posto dell'agent installato a mano, e parte prima dell'accesso.
-  Future<void> takeover();
+  /// Solo sui PC: parte prima dell'accesso.
   Future<void> setEarly(bool v);
 
   /// Quando riparte, cosa fare se la porta e' occupata, cosa sapere mentre e' acceso.
@@ -73,13 +72,11 @@ class AndroidHost implements AgentHost {
   @override
   Future<Map<String, String>> sharedByDefault() async => const {'Download': '/storage/emulated/0/Download'};
   @override
-  Future<void> takeover() => throw UnsupportedError('Solo sui PC');
-  @override
   Future<void> setEarly(bool v) => throw UnsupportedError('Solo sui PC');
   @override
   get words => const (
         auto: 'Riparte da solo dopo un riavvio',
-        busy: 'Se hai ancora l\'agent in Termux, fermalo.',
+        busy: 'Scegline un\'altra in Collegamento.',
         on: '',
       );
 }
@@ -119,8 +116,6 @@ class DesktopHost implements AgentHost {
   Future<void> setAuto(bool v) => _call('auto', v);
   @override
   Future<void> setEarly(bool v) => _call('linger', v);
-  @override
-  Future<void> takeover() => _call('takeover');
   @override
   Future<void> ask(String need) => _call(need);
   @override
@@ -199,13 +194,6 @@ class LocalAgent extends ChangeNotifier {
       ? [for (final n in networks) n.address]
       : [for (final a in listen) if (a != '127.0.0.1') a];
   List<Need> get missing => [for (final n in host.needs) if (!has(n.id)) n];
-
-  /// L'agent installato a mano, prima che lo gestisse l'app.
-  ({String folder, bool active, int port})? get old => switch (state['old']) {
-        {'folder': final String folder, 'active': final bool active, 'port': final int port} =>
-          (folder: folder, active: active, port: port),
-        _ => null,
-      };
 
   /// Attivo prima che l'utente acceda? null dove non si sceglie.
   bool? get early => state['linger'] as bool?;
@@ -311,8 +299,7 @@ class LocalAgent extends ChangeNotifier {
       if (why.isNotEmpty || run.contains('In ascolto')) break;
     }
     if (!last.contains('occupata')) return last;
-    return 'La porta $port è già occupata. '
-        '${old != null && old!.active && old!.port == port ? 'La usa l\'agent installato a mano: passa a quello dell\'app.' : host.words.busy}';
+    return 'La porta $port è già occupata. ${host.words.busy}';
   }
 
   Future<void> _work = Future.value();
@@ -349,28 +336,6 @@ class LocalAgent extends ChangeNotifier {
     }
     if (info != null) await _feed();
   }
-
-  /// Con lo stesso codice e le stesse cartelle: chi era collegato non si accorge di nulla.
-  Future<void> takeover() => _queue(() async {
-        final before = running;
-        running = Running.starting;
-        problem = null;
-        _tell();
-        try {
-          await host.takeover();
-          info = null;
-          await _read();
-          await _answer();
-          running = info != null ? Running.on : Running.failed;
-        } catch (_) {
-          running = before; // non autorizzato: tutto come prima
-          rethrow;
-        } finally {
-          state = await host.state();
-          if (running == Running.failed) problem = await _reason();
-          _tell();
-        }
-      });
 
   /// Aspetta che la porta sia libera davvero: un riavvio troppo svelto la troverebbe occupata.
   Future<void> _halt() async {

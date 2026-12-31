@@ -118,8 +118,8 @@ def ensure(folder):
             except (NoTls, OSError, ImportError, subprocess.SubprocessError):
                 continue
         else:
-            raise NoTls("Non riesco a creare il certificato: installa openssl (in Termux: pkg install "
-                        "openssl-tool) oppure: pip install cryptography")
+            raise NoTls("Non riesco a creare il certificato: installa openssl, "
+                        "oppure: pip install cryptography")
         os.chmod(tmp / "key.pem", 0o600)
         os.replace(tmp / "key.pem", key)
         os.replace(tmp / "cert.pem", cert)

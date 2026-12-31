@@ -272,18 +272,12 @@ class Menu:
                 ("Rete, nome e porta", f"{where(c)}, porta {c.port}", self.network),
                 ("Avvia con il server", "sì" if w["auto"] else "no", self.auto),
                 ("Registro", "cosa ha scritto l'agent", self.log)]
-        old = self.service.status()["old"]
-        if old:
-            rows.insert(0, ("Passa dal vecchio agent", f"quello in {old['folder']}", lambda: self.takeover(old)))
         if mine:
             rows += [("Aggiorna", f"adesso {mine['version']}", self.update), ("Disinstalla", "", self.uninstall)]
         return [*rows, ("Esci", "l'agent resta come lo lasci", None)]
 
     def setup(self):
         """Prima volta: poche domande, poi acceso. Finche' non si arriva in fondo non si scrive nulla."""
-        old = self.service.status()["old"]
-        if old and self.takeover(old):
-            return True
         root = "\nSei root: l'agent avrà i permessi su tutto. Se puoi, esci e installalo da un utente normale." if self.service.root else ""
         name = self.term.ask("Come si chiama questo server?", "Il nome che vedrai nell'app." + root, socket.gethostname())
         listen = name and self.pick_network("Da dove si può raggiungere?")
@@ -342,17 +336,6 @@ class Menu:
 
     def auto(self):
         self.service.auto(not self.service.wanted["auto"])
-
-    def takeover(self, old):
-        if not self.term.confirm("Qui c'è già un agent", f"È in {old['folder']}. Posso prenderne il posto: codice, cartelle e "
-                                 "indirizzo restano gli stessi, quindi chi è già collegato non deve rifare nulla.", "Passa a questo"):
-            return False
-        if not self.service.root and not self.service.extra()["linger"]:
-            self.service.linger(True)
-        self.service.takeover()
-        self.config = Config.load(self.path)
-        self.settle()
-        return True
 
     def tail(self, lines=40):
         try:

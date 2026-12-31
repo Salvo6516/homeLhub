@@ -17,23 +17,11 @@ import 'app_test.dart' show MemoryStorage;
 /// Un PC con ancora l'agent installato a mano.
 class FakePc extends FakeHost {
   FakePc(super.dir);
-  bool taken = false, early = false, refuse = false;
+  bool early = false;
   @override
   Future<Map<String, dynamic>> state() async => {
         'on': on, 'auto': auto, 'name': 'pc', 'linger': early, 'build': 'nuovo',
-        'old': taken ? null : {'folder': '/home/io/homeLhub/agent', 'active': true, 'listen': '100.64.0.9', 'port': 8000},
       };
-  @override
-  Future<void> takeover() async {
-    if (refuse) throw const AgentError('Autorizzazione non concessa');
-    File('${dir.path}/config.json').writeAsStringSync(jsonEncode({
-      'token': 'codice-di-prima-di-prova', 'name': 'il mio pc', 'listen': ['100.64.0.9', '127.0.0.1'], 'port': 8000,
-      'shared_dirs': {'Foto': '/x/Foto'}, 'chiave_futura': 1,
-    }));
-    taken = true;
-    await start();
-  }
-
   @override
   Future<void> setEarly(bool v) async => early = v;
   @override
@@ -80,11 +68,9 @@ class FakeHost implements AgentHost {
   @override
   Future<Map<String, String>> sharedByDefault() async => const {'Download': '/x/Download'};
   @override
-  Future<void> takeover() async => calls.add('takeover');
-  @override
   Future<void> setEarly(bool v) async => calls.add('early $v');
   @override
-  get words => const (auto: 'Riparte', busy: 'Ferma Termux.', on: '');
+  get words => const (auto: 'Riparte', busy: 'Scegline un\'altra.', on: '');
 }
 
 void main() {
@@ -166,26 +152,20 @@ void main() {
     await a.load();
     await a.start();
     expect(a.running, Running.failed);
-    expect(a.problem, contains('Termux'));
+    expect(a.problem, contains('Scegline'));
   });
 
-  test('dal vecchio agent a quello dell\'app', () async {
+  test('chiavi sconosciute e app aggiornata', () async {
     final pc = FakePc(dir);
     var build = 'nuovo';
     final a = LocalAgent(pc, probe: (_) async => pc.on ? {'build': build} : null, step: const Duration(milliseconds: 5));
+    File('${dir.path}/config.json').writeAsStringSync(jsonEncode({
+      'token': 'codice-gia-in-uso', 'name': 'il mio pc', 'listen': ['100.64.0.9', '127.0.0.1'], 'port': 8000,
+      'shared_dirs': {'Foto': '/x/Foto'}, 'chiave_futura': 1,
+    }));
     await a.load();
-    expect(a.old, (folder: '/home/io/homeLhub/agent', active: true, port: 8000));
-    final mine = a.token;
-
-    pc.refuse = true;
-    await expectLater(a.takeover(), throwsA(isA<AgentError>()));
-    expect((a.running, a.token, a.old?.active), (Running.off, mine, true)); // tutto come prima
-
-    pc.refuse = false;
-    await a.takeover();
-    expect((a.running, a.token, a.old), (Running.on, 'codice-di-prima-di-prova', null));
-    expect(a.name, 'il mio pc');
-    expect(a.folders, {'Foto': '/x/Foto'});
+    await a.start();
+    expect((a.running, a.token, a.name), (Running.on, 'codice-gia-in-uso', 'il mio pc'));
     expect(a.reachable, ['100.64.0.9']);
     await a.setWritable('Foto', true);
     expect(saved()['chiave_futura'], 1); // cio' che l'app non conosce resta
@@ -205,14 +185,12 @@ void main() {
     expect(DesktopHost.downloads(null, null), isEmpty);
   });
 
-  test('porta occupata dal vecchio agent', () async {
+  test('perche\' non parte', () async {
     final pc = FakePc(dir)..works = false;
     final a = LocalAgent(pc, probe: (_) async => null, step: const Duration(milliseconds: 1));
     await a.load();
     await a.start();
-    expect(a.problem, contains('installato a mano'));
-    await a.change({'port': 9000});
-    expect(a.problem, contains('Scegline')); // quello usa la 8000: qui c'e' altro
+    expect(a.problem, contains('Scegline'));
     File('${dir.path}/agent.log').writeAsStringSync('--- 1\nNon posso ascoltare: la porta e\' gia\' occupata\n--- 2\nIn ascolto su x\n');
     a.problem = null;
     await a.refresh();
@@ -226,7 +204,7 @@ void main() {
 
   test('comandi al processo dell\'agent, risposte ed errori', () async {
     final python = File('${dir.path}/python')
-      ..writeAsStringSync('#!/bin/sh\ncase "\$*" in *takeover) echo "dettagli" >&2; echo "Non è permesso" >&2; exit 1;; esac\n'
+      ..writeAsStringSync('#!/bin/sh\ncase "\$*" in *firewall) echo "dettagli" >&2; echo "Non è permesso" >&2; exit 1;; esac\n'
           'pwd > args; echo "\$*" >> args; echo \'{"on": true, "folder": "/x/y"}\'\n');
     Process.runSync('chmod', ['+x', python.path]);
     final pc = DesktopHost(python.path, dir.path);
@@ -234,7 +212,7 @@ void main() {
     expect((await pc.folder()).path, '/x/y');
     await pc.setAuto(false);
     expect(File('${dir.path}/args').readAsLinesSync(), [dir.path, '-X utf8 -m homelhub_agent service auto off']);
-    await expectLater(pc.takeover(), throwsA(predicate((e) => '$e' == 'Non è permesso')));
+    await expectLater(pc.ask('firewall'), throwsA(predicate((e) => '$e' == 'Non è permesso')));
   }, testOn: 'linux');
 
   for (final width in [420.0, 1100.0]) {
@@ -253,11 +231,9 @@ void main() {
           theme: appTheme(settings.palette(settings.slotFor(dark: false))),
           home: ThisDevicePage(agent: a, settings: settings, store: DeviceStore(storage: MemoryStorage()))));
       await settle(t);
-      expect(find.text('Qui c\'è già un agent'), findsOneWidget);
       expect(find.text('Permessi'), findsNothing); // su Linux non ce ne sono
-      await t.tap(find.text('Passa a quello dell\'app'));
+      await t.tap(find.text('Condividi'));
       await settle(t);
-      expect(find.text('Qui c\'è già un agent'), findsNothing);
       expect(find.text('Condiviso con chi ha il codice. Continua anche a finestra chiusa.'), findsOneWidget);
       await t.tap(find.text('Anche prima di entrare'));
       await settle(t);

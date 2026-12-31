@@ -277,7 +277,6 @@ class _ThisDevicePageState extends State<ThisDevicePage> with _AgentActions, _Ag
                   ),
                 ]),
                 const SizedBox(height: 12),
-                if (agent.old case final old?) _OldAgent(old, busy ? null : () => run(agent.takeover)),
                 ToggleRow(
                     title: 'Condividi',
                     detail: 'Chi ha il codice può vederlo e usarlo',
@@ -317,38 +316,6 @@ class _ThisDevicePageState extends State<ThisDevicePage> with _AgentActions, _Ag
           );
         },
       );
-}
-
-/// C'e' ancora l'agent installato a mano: si puo' passare a questo senza ricollegare nessuno.
-class _OldAgent extends StatelessWidget {
-  const _OldAgent(this.old, this.onTake);
-  final ({String folder, bool active, int port}) old;
-  final VoidCallback? onTake;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.pal, back = p.device(1), ink = p.on(back);
-    return Container(
-      margin: const EdgeInsets.only(top: 8, bottom: 12),
-      padding: const EdgeInsets.all(18),
-      color: back,
-      child: DefaultTextStyle.merge(
-        style: TextStyle(color: ink),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Qui c\'è già un agent', style: typed(20, color: ink)),
-          const SizedBox(height: 6),
-          Text('L\'hai installato a mano in ${old.folder}${old.active ? ' ed è acceso' : ''}. L\'app può prenderne il posto: '
-              'tiene lo stesso codice e le stesse cartelle, quindi chi è già collegato non deve rifare nulla.'),
-          const SizedBox(height: 14),
-          FilledButton(onPressed: onTake, child: const Text('Passa a quello dell\'app')),
-          if (old.active) ...[
-            const SizedBox(height: 8),
-            const Text('Per fermare quello di prima il sistema ti chiede l\'autorizzazione.'),
-          ],
-        ]),
-      ),
-    );
-  }
 }
 
 class ModulesPage extends StatefulWidget {

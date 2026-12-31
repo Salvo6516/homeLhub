@@ -7,7 +7,6 @@ import platform
 import sys
 from pathlib import Path
 
-# In Termux platform.system() risponde "Linux" o "Android" secondo la versione di Python.
 SYSTEM = "android" if hasattr(sys, "getandroidapilevel") else platform.system().lower()
 
 # Senza una console propria (pythonw), ogni programma lanciato ne aprirebbe una sullo schermo.

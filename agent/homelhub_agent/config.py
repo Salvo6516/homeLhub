@@ -48,14 +48,12 @@ class Config(dict):
                 raise SystemExit(f"Token mancante o troppo corto in {path}")
             cfg.setdefault("shared_dirs", {})
             return cfg
-        # Su Android ~/storage/downloads esiste dopo "termux-setup-storage"
-        download = Path.home() / ("storage/downloads" if SYSTEM == "android" else "Downloads")
         cfg = cls(path, {
             "token": secrets.token_urlsafe(32),
             "listen": ["127.0.0.1"],
             "port": 8000,
             "tls": "required",
-            "shared_dirs": {"Download": str(download)},
+            "shared_dirs": {"Download": str(Path.home() / "Downloads")},
             "writable_dirs": [],
             "max_upload_mb": 500,
         })

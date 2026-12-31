@@ -1,5 +1,5 @@
 """
-L'agent come servizio di questo PC: avvio, avvio automatico e passaggio dall'agent installato a mano.
+L'agent come servizio di questo PC: avvio e avvio automatico.
 
 Lo chiama l'app (DesktopHost in local_agent.dart):  python -m homelhub_agent service COMANDO
 Ogni comando stampa lo stato in JSON; un errore esce con 1 e il motivo.
@@ -9,7 +9,6 @@ Ogni comando stampa lo stato in JSON; un errore esce con 1 e il motivo.
     auto on|off         riparte da solo dopo un riavvio?
     linger on|off       Linux: attivo anche prima che l'utente acceda
     firewall            Windows: apre il firewall all'agent (chiede l'amministratore)
-    takeover            prende il posto dell'agent installato a mano, con il suo token e le sue cartelle
     halt, resume        lo ferma senza spegnere "Condividi", e lo riaccende: li usa l'installer di Windows
     uninstall           toglie ogni traccia dagli avvii automatici; la configurazione resta
 
@@ -27,7 +26,7 @@ import sys
 import time
 from pathlib import Path
 
-from .config import Config, default_path
+from .config import default_path
 from .system import QUIET, SYSTEM, build, session_env
 
 HOME = Path(__file__).resolve().parent.parent       # la cartella che contiene homelhub_agent
@@ -54,17 +53,6 @@ def _must(r, what):
     return r
 
 
-def previous(folder):
-    """La configurazione dell'agent installato a mano. Se manca non si crea."""
-    path = Path(folder) / "agent_config.json"
-    if not path.is_file():
-        raise Fail(f"In {folder} manca agent_config.json")
-    try:
-        return Config.load(path)
-    except (OSError, ValueError, SystemExit) as e:
-        raise Fail(f"Non riesco a leggere la configurazione in {folder}: {e}")
-
-
 class Service:
     """Cio' che non dipende dal sistema. on = l'utente lo vuole acceso, auto = anche dopo un riavvio."""
     def __init__(self, config=None):
@@ -82,7 +70,7 @@ class Service:
             data = json.loads(self._file.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             data = {}
-        return {"on": False, "auto": True, "adopted": False, **data}
+        return {"on": False, "auto": True, **data}
 
     def want(self, **changes):
         self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -92,16 +80,7 @@ class Service:
 
     def status(self):
         w = self.wanted
-        old = self.old()
-        # Una volta passati, quello vecchio (spento) non interessa piu'.
-        if old and w["adopted"] and not old["active"]:
-            old = None
-        if old:
-            try:
-                old["port"] = previous(old["folder"]).port
-            except (Fail, ValueError):
-                old = None          # senza la sua configurazione non c'e' niente da riprendere
-        return {"on": w["on"], "auto": w["auto"], "old": old, "build": build(), "folder": str(self.folder),
+        return {"on": w["on"], "auto": w["auto"], "build": build(), "folder": str(self.folder),
                 "name": socket.gethostname(), **self.extra()}
 
     def start(self):
@@ -122,37 +101,6 @@ class Service:
         if self.wanted["on"]:
             self.launch()
 
-    def takeover(self):
-        old = self.old()
-        if not old:
-            raise Fail("Non trovo un agent installato a mano")
-        source = Path(old["folder"])
-        data = dict(previous(source))
-        if old["active"]:
-            self.retire(old)        # se l'utente non autorizza ci si ferma qui, e non e' cambiato nulla
-        if old["listen"]:
-            data["listen"] = [old["listen"]]
-        # Anche da questo PC, altrimenti l'app che lo gestisce non lo vedrebbe.
-        listen = data.get("listen") or ["127.0.0.1"]
-        listen = [listen] if isinstance(listen, str) else list(listen)
-        if not {"0.0.0.0", "127.0.0.1"} & set(listen):
-            listen.append("127.0.0.1")
-        data["listen"] = listen
-        if data.get("tls") == "off":
-            data["tls"] = "optional"    # l'app gli parla solo cifrato; chi entrava in chiaro entra ancora
-        self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if self.config.exists():
-            os.replace(self.config, self.config.with_suffix(".json.prima"))
-        # Con lo stesso certificato, chi e' gia' collegato non deve confermare di nuovo l'identita'.
-        pems = [source / "cert.pem", source / "key.pem"]
-        if all(p.exists() for p in pems):
-            for p in pems:
-                shutil.copy2(p, self.folder / p.name)
-            os.chmod(self.folder / "key.pem", 0o600)
-        Config(self.config, data).save()
-        self.want(adopted=True)
-        self.start()
-
     def uninstall(self):
         self.halt()
         self.want(on=False)
@@ -161,7 +109,6 @@ class Service:
 
 class Linux(Service):
     unit = os.environ.get("HOMELHUB_UNIT", "homelhub-agent.service")
-    OLD = Path("/etc/systemd/system/device-agent.service")
 
     def __init__(self, config=None):
         super().__init__(config)
@@ -265,28 +212,11 @@ class Linux(Service):
         while on and time.monotonic() < end and not os.path.exists(f"/run/user/{os.getuid()}/systemd/private"):
             time.sleep(.1)
 
-    def old(self):
-        try:
-            text = self.OLD.read_text(encoding="utf-8")
-        except OSError:
-            return None
-        folder = re.search(r"^WorkingDirectory=(.+)$", text, re.M)
-        if not folder:
-            return None
-        host = re.search(r"^ExecStart=.*--host[ =](\S+)", text, re.M)
-        states = [_run("systemctl", q, self.OLD.name).stdout.strip() for q in ("is-active", "is-enabled")]
-        return {"folder": folder[1].strip(), "listen": host and host[1],
-                "active": states[0] in ("active", "activating") or states[1] == "enabled"}
-
-    def retire(self, old):
-        _must(self._admin("systemctl", "disable", "--now", self.OLD.name), "Il vecchio agent non si e' fermato")
-
 
 class Windows(Service):
     RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
     NAME = "HomeLhubAgent"
     RULE = "HomeLhub (agent)"
-    OLD = "homeLhubAgent"
 
     @property
     def command(self):
@@ -350,55 +280,6 @@ class Windows(Service):
                 raise Fail(otherwise)
             time.sleep(.5)
 
-    def old(self):
-        try:
-            r = _run("schtasks", "/Query", "/TN", self.OLD, "/XML", "ONE", text=False, errors=None)
-        except Fail:
-            return None
-        if r.returncode:
-            return None
-        return old_task(r.stdout.decode("utf-16" if b"\0" in r.stdout[:200] else "oem", "replace"))
-
-    def retire(self, old):
-        elevate(sys.executable, subprocess.list2cmdline(
-            [*PYTHON[1:], "--config", str(self.config), "service", "retire-old"]))
-        self._until(lambda: not (self.old() or {}).get("active"), "Il vecchio agent non si e' fermato")
-
-    def retire_old(self):
-        """Da amministratore: l'attivita' di prima girava con privilegi massimi."""
-        import psutil
-        old = self.old()
-        if not old:
-            return
-        for p in psutil.process_iter(["cmdline"]):
-            line = " ".join(p.info["cmdline"] or []).lower()
-            if "run-agent." not in line:
-                continue
-            try:
-                # wscript -> cmd -> python: fermare solo il primo lascerebbe vivo il resto
-                tree = [p, *p.children(recursive=True)]
-            except psutil.NoSuchProcess:
-                continue
-            for x in tree:
-                try:
-                    x.kill()
-                except psutil.NoSuchProcess:
-                    pass
-        _must(_run("schtasks", "/Change", "/TN", self.OLD, "/DISABLE"), "Attivita' non disattivata")
-
-
-def old_task(xml):
-    """Cartella dell'agent e indirizzo dall'attivita' pianificata creata da install-task.ps1."""
-    args = re.search(r"<Arguments>(.*?)</Arguments>", xml, re.S)
-    m = args and re.match(r'\s*"?(.+?run-agent\.vbs)"?\s*(\S*)', args[1].replace("&quot;", '"').replace("&amp;", "&"))
-    if not m:
-        return None
-    from pathlib import PureWindowsPath
-    vbs = PureWindowsPath(m[1])
-    settings = re.search(r"<Settings>(.*?)</Settings>", xml, re.S)
-    return {"folder": str(vbs.parents[2] / "agent"), "listen": m[2] or None,
-            "active": not (settings and "<Enabled>false</Enabled>" in settings[1])}
-
 
 def spawn(command):
     """Un processo che resta quando chi lo lancia si chiude."""
@@ -434,12 +315,12 @@ def main(config, command, value=None):
         if not kind:
             raise Fail("Su questo sistema l'agent non si installa come servizio")
         s = kind(config)
-        do = {"start": s.start, "stop": s.stop, "takeover": s.takeover, "halt": s.halt, "resume": s.resume, "uninstall": s.uninstall,
+        do = {"start": s.start, "stop": s.stop, "halt": s.halt, "resume": s.resume, "uninstall": s.uninstall,
               "status": lambda: None, "auto": lambda: s.auto(value == "on"),
               "linger": lambda: s.linger(value == "on")}
         if kind is Windows:
             del do["linger"]
-            do |= {"firewall": s.firewall, "retire-old": s.retire_old}
+            do["firewall"] = s.firewall
         if command not in do:
             raise Fail(f"Comando non adatto a questo sistema: {command}")
         do[command]()

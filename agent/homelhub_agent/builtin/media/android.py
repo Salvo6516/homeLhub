@@ -1,6 +1,6 @@
-"""Media su Android: Termux non puo' controllare gli altri lettori, l'app HomeLhub si'.
+"""Media su Android: i lettori li vede il servizio dell'app con l'accesso alle notifiche (MediaBridge.kt).
 
-L'app manda lo stato del lettore (POST /media/session) e resta in attesa dei comandi con una
+Manda lo stato del lettore (POST /media/session) e resta in attesa dei comandi con una
 richiesta lunga (GET /media/commands). Tutto sta solo in memoria e usa lo stesso token.
 """
 import base64
@@ -112,7 +112,7 @@ def status():
 
 
 def command(action, value):
-    """True se eseguito dall'app, None se l'app non e' collegata (si usa Termux dove possibile)."""
+    """True se eseguito dall'app, None se non e' collegata: resta il volume."""
     if action not in APP_ACTIONS:
         raise HttpError(400, "Azione sconosciuta")
     if action == "volume":
@@ -145,7 +145,7 @@ def command(action, value):
     return True
 
 
-# ------------------------------------------------------------------ senza l'app: solo il volume
+# ------------------------------------------------- senza l'accesso alle notifiche: solo il volume
 def media_status():
     from_app = status()
     if from_app:
@@ -156,7 +156,7 @@ def media_status():
         "reason": "Per vedere e controllare il lettore dai a HomeLhub l'accesso alle notifiche, su questo telefono: ora si regola solo il volume.",
         "player": None, "state": "none",
         "title": None, "artist": None, "album": None, "position_s": None, "length_s": None,
-        "can": {"play_pause": False, "next": False, "previous": False, "volume": pct is not None, "mute": False},
+        "can": {"play_pause": False, "next": False, "previous": False, "volume": True, "mute": False},
         "volume_percent": pct, "muted": None,
     }
 
@@ -165,13 +165,12 @@ def media_command(action, value):
     if command(action, value):
         return {"ok": True}
     if action != "volume":
-        raise HttpError(501, "Serve l'app HomeLhub attiva su questo telefono: senza si regola solo il volume")
+        raise HttpError(501, "Senza l'accesso alle notifiche, su questo telefono, si regola solo il volume")
     try:
         pct = max(0, min(100, int(value)))
     except (TypeError, ValueError):
         raise HttpError(400, "Serve value tra 0 e 100")
-    if not androidos.set_volume(pct):
-        raise HttpError(503, "Volume non regolabile (in Termux serve Termux:API)")
+    androidos.set_volume(pct)
     return {"ok": True}
 
 
