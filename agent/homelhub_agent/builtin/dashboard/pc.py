@@ -128,15 +128,19 @@ def cpu_info() -> dict:
 
 def ram_info() -> dict:
     m = psutil.virtual_memory()
-    s = psutil.swap_memory()
+    try:
+        s = psutil.swap_memory()
+        swap = s.total, s.used, s.percent
+    except (OSError, RuntimeError):     # Windows con i contatori delle prestazioni disattivati
+        swap = 0, 0, 0.0
     return {
         "total_bytes": m.total,
         "used_bytes": m.used,
         "available_bytes": m.available,
         "usage_percent": m.percent,
-        "swap_total_bytes": s.total,
-        "swap_used_bytes": s.used,
-        "swap_percent": s.percent,
+        "swap_total_bytes": swap[0],
+        "swap_used_bytes": swap[1],
+        "swap_percent": swap[2],
     }
 
 def _linux_plugged():

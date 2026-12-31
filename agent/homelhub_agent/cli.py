@@ -2,9 +2,11 @@
 import argparse
 import ipaddress
 import secrets
+import sys
+from pathlib import Path
 
-from . import VERSION, core, loader, pairing
-from .config import TLS_MODES, Config
+from . import VERSION, core, loader, logfile, pairing
+from .config import TLS_MODES, Config, default_path
 
 RESTART = "Riavvia l'agent per applicarlo."
 
@@ -96,6 +98,11 @@ def main(argv=None):
     p.add_argument("--host", action="append", help="indirizzo su cui ascoltare, al posto di quello configurato")
     p.add_argument("--port", type=int)
     p.add_argument("--name")
+    p.add_argument("--log", action="store_true", help="scrive in agent.log, accanto alla configurazione")
+    p.add_argument("--supervise", action="store_true", help="lo rilancia se si ferma (dove non c'e' systemd)")
+    p = sub.add_parser("service", help="avvio automatico, usato dall'app: vedi service.py")
+    p.add_argument("action")
+    p.add_argument("value", nargs="?", choices=["on", "off"])
     p = sub.add_parser("qr", help="mostra indirizzo, token, impronta e codice QR per l'app")
     p.add_argument("--host", help="indirizzo da scrivere nel codice")
     p.add_argument("--port", type=int)
@@ -109,6 +116,15 @@ def main(argv=None):
     p.add_argument("values", nargs="*")
     args = ap.parse_args(argv)
 
+    if args.cmd == "service":
+        from . import service
+        return service.main(args.config, args.action, args.value)
+    if args.cmd == "run" and args.supervise:
+        from . import service
+        given = sys.argv[1:] if argv is None else argv
+        return service.supervise([*service.PYTHON, *(a for a in given if a != "--supervise")])
+    if args.cmd == "run" and args.log:
+        logfile.redirect((args.config and Path(args.config) or default_path()).parent)
     config = Config.load(args.config)
     if args.cmd in ("run", "qr"):       # valgono solo per questa volta
         if args.host:

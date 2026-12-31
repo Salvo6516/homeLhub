@@ -1,5 +1,6 @@
 // "Questo dispositivo": tutto l'agent si gestisce da qui.
 import 'dart:io';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr/qr.dart';
@@ -79,7 +80,7 @@ mixin _AgentActions<T extends StatefulWidget> on State<T> {
 
   Future<void> share(bool on) => run(() async {
         if (!on) return agent.stop();
-        if (!agent.has('notices')) await agent.host.ask('notices');
+        if (agent.missing.any((n) => n.id == 'notices')) await agent.host.ask('notices');
         await agent.start();
       });
 }
@@ -113,7 +114,7 @@ String _status(LocalAgent a) => switch (a.running) {
       Running.unknown => '',
       Running.off => 'Non è condiviso.',
       Running.starting => 'Si sta accendendo…',
-      Running.on => 'Condiviso con chi ha il codice.',
+      Running.on => 'Condiviso con chi ha il codice.${a.host.words.on}',
       Running.failed => 'Non è partito. ${a.problem ?? ''}',
     };
 
@@ -276,6 +277,7 @@ class _ThisDevicePageState extends State<ThisDevicePage> with _AgentActions, _Ag
                   ),
                 ]),
                 const SizedBox(height: 12),
+                if (agent.old case final old?) _OldAgent(old, busy ? null : () => run(agent.takeover)),
                 ToggleRow(
                     title: 'Condividi',
                     detail: 'Chi ha il codice può vederlo e usarlo',
@@ -283,9 +285,15 @@ class _ThisDevicePageState extends State<ThisDevicePage> with _AgentActions, _Ag
                     onChanged: busy ? (_) {} : share),
                 ToggleRow(
                     title: "Avvia all'accensione",
-                    detail: 'Riparte da solo dopo un riavvio',
+                    detail: agent.host.words.auto,
                     value: agent.auto,
                     onChanged: (v) => run(() => agent.setAuto(v))),
+                if (agent.early case final early? when agent.auto)
+                  ToggleRow(
+                      title: 'Anche prima di entrare',
+                      detail: 'Parte con il computer, senza aspettare che qualcuno acceda',
+                      value: early,
+                      onChanged: (v) => run(() => agent.setEarly(v))),
                 if (agent.running == Running.on && !listed && mode == Mode.full)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
@@ -298,7 +306,8 @@ class _ThisDevicePageState extends State<ThisDevicePage> with _AgentActions, _Ag
                 NavRow('Cartelle', agent.folders.isEmpty ? 'Nessuna condivisa' : agent.folders.keys.join(', '),
                     () => _open(context, FoldersPage(agent: agent))),
                 NavRow('Moduli', '$on accesi su ${agent.modules.length}', () => _open(context, ModulesPage(agent: agent))),
-                NavRow('Permessi', _missing(agent), () => _open(context, PermissionsPage(agent: agent))),
+                if (agent.host.needs.isNotEmpty)
+                  NavRow('Permessi', _missing(agent), () => _open(context, PermissionsPage(agent: agent))),
                 NavRow('Registro', 'Cosa ha scritto l\'agent, se qualcosa non va', () => _open(context, LogPage(agent: agent))),
               ],
               // Negli altri modi sta nella schermata iniziale.
@@ -308,6 +317,38 @@ class _ThisDevicePageState extends State<ThisDevicePage> with _AgentActions, _Ag
           );
         },
       );
+}
+
+/// C'e' ancora l'agent installato a mano: si puo' passare a questo senza ricollegare nessuno.
+class _OldAgent extends StatelessWidget {
+  const _OldAgent(this.old, this.onTake);
+  final ({String folder, bool active, int port}) old;
+  final VoidCallback? onTake;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal, back = p.device(1), ink = p.on(back);
+    return Container(
+      margin: const EdgeInsets.only(top: 8, bottom: 12),
+      padding: const EdgeInsets.all(18),
+      color: back,
+      child: DefaultTextStyle.merge(
+        style: TextStyle(color: ink),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Qui c\'è già un agent', style: typed(20, color: ink)),
+          const SizedBox(height: 6),
+          Text('L\'hai installato a mano in ${old.folder}${old.active ? ' ed è acceso' : ''}. L\'app può prenderne il posto: '
+              'tiene lo stesso codice e le stesse cartelle, quindi chi è già collegato non deve rifare nulla.'),
+          const SizedBox(height: 14),
+          FilledButton(onPressed: onTake, child: const Text('Passa a quello dell\'app')),
+          if (old.active) ...[
+            const SizedBox(height: 8),
+            const Text('Per fermare quello di prima il sistema ti chiede l\'autorizzazione.'),
+          ],
+        ]),
+      ),
+    );
+  }
 }
 
 class ModulesPage extends StatefulWidget {
@@ -345,7 +386,7 @@ class _PermissionsPageState extends State<PermissionsPage> with _AgentActions {
   LocalAgent get agent => widget.agent;
   @override
   Widget build(BuildContext context) => _Page('Permessi', agent, (_) => [
-        Text(agent.missing.isEmpty ? 'Tutto concesso.' : 'Tocca quelli da concedere: si aprono le impostazioni di Android.'),
+        Text(agent.missing.isEmpty ? 'Tutto concesso.' : 'Tocca quelli da concedere: poi te lo chiede il sistema.'),
         const SizedBox(height: 10),
         for (final n in agent.host.needs)
           ListTile(
@@ -353,7 +394,12 @@ class _PermissionsPageState extends State<PermissionsPage> with _AgentActions {
               title: Text(n.title),
               subtitle: Text(agent.has(n.id) ? 'Concesso' : n.why),
               trailing: Px(agent.has(n.id) ? 'check' : 'open'),
-              onTap: agent.has(n.id) ? null : () => run(() => agent.host.ask(n.id))),
+              onTap: agent.has(n.id)
+                  ? null
+                  : () => run(() async {
+                        await agent.host.ask(n.id);
+                        await agent.refresh();
+                      })),
       ]);
 }
 
@@ -369,7 +415,9 @@ class _FoldersPageState extends State<FoldersPage> with _AgentActions {
   LocalAgent get agent => widget.agent;
 
   Future<void> _add() async {
-    final path = await Navigator.of(context).push(MaterialPageRoute<String>(builder: (_) => const FolderPage()));
+    final path = Platform.isAndroid
+        ? await Navigator.of(context).push(MaterialPageRoute<String>(builder: (_) => const FolderPage()))
+        : await getDirectoryPath(confirmButtonText: 'Condividi');
     if (path != null) await run(() => agent.addFolder(path));
   }
 

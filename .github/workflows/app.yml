@@ -59,6 +59,10 @@ jobs:
         with: { channel: stable }
       - run: flutter build windows --release --build-name=1.0.${{ env.BUILD }} --build-number=${{ env.BUILD }} --dart-define=HOMELHUB_BUILD=${{ env.BUILD }}
         working-directory: app
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.14" }
+      - run: python windows/installer/runtime.py build/python-win # il Python dell'agent
+        working-directory: app
       - name: Installer
         shell: pwsh
         working-directory: app

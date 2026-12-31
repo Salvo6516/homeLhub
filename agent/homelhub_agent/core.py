@@ -82,6 +82,7 @@ class Request:
 class Agent:
     def __init__(self, config, modules):
         self.config, self.modules = config, modules
+        self.build = system.build()     # subito: un aggiornamento cambia i file sotto di noi
         self.routes = {("GET", "/info"): self.info}
         self.fingerprint = None
         self._context = None
@@ -103,7 +104,7 @@ class Agent:
 
     def info(self, req=None):
         return {
-            "name": self.config.name, "type": system.SYSTEM, "version": VERSION,
+            "name": self.config.name, "type": system.SYSTEM, "version": VERSION, "build": self.build,
             "features": [f for m in self.modules if m.state == "on" for f in m.provides],
             "modules": [m.describe() for m in self.modules],
             "tls": {"mode": self.config.tls, "fingerprint": self.fingerprint},
@@ -303,7 +304,9 @@ def _bind(agent, host, port):
             return Server(agent, host, port)
         except OSError as e:
             if e.errno not in (errno.EADDRNOTAVAIL, 10049):      # 10049: lo stesso su Windows
-                raise SystemExit(f"Non posso ascoltare su {host}:{port}: {e.strerror or e}")
+                # Il testo del sistema cambia con la lingua: questo l'app lo riconosce.
+                why = "la porta e' gia' occupata" if e.errno in (errno.EADDRINUSE, 10048) else e.strerror or e
+                raise SystemExit(f"Non posso ascoltare su {host}:{port}: {why}")
             if not told:
                 print(f"{host} non e' ancora disponibile su questo dispositivo: aspetto", flush=True)
                 told = True

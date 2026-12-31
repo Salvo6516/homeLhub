@@ -1,5 +1,7 @@
 # Avvio automatico degli agent
 
+**Solo per i server e per chi non usa l'app sul dispositivo.** Con l'app, l'avvio automatico si imposta da **Questo dispositivo**.
+
 Gli script non contengono utenti, percorsi o IP: si passano all'installazione.
 Ogni agent ascolta solo sull'IP Tailscale indicato (`--host`) e riprova da solo se Tailscale non è ancora pronto.
 

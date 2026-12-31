@@ -4,11 +4,13 @@ pkgname=homelhub
 # Numero di commit, come nelle build di GitHub. Senza pkgver(): riscriverebbe questo file.
 pkgver="1.0.$(git -C "${startdir:-.}" rev-list --count HEAD)"
 pkgrel=1
-pkgdesc="Monitor e controllo dei dispositivi della tailnet"
+pkgdesc="Monitor e controllo dei tuoi dispositivi, e condivisione di questo"
 arch=(x86_64)
 url="https://github.com/Salvo6516/homeLhub"
 license=(custom)
-depends=(gtk3 fuse3 libsecret)
+depends=(gtk3 fuse3 libsecret python python-psutil python-pillow) # da python in poi: l'agent
+optdepends=('playerctl: comandi del lettore multimediale'
+            'python-nvidia-ml-py: stato delle GPU NVIDIA')
 makedepends=(git clang cmake ninja pkgconf)
 options=(!strip !debug !buildflags) # la libreria Dart non va modificata
 
@@ -25,6 +27,7 @@ package() {
   install -d "$pkgdir/usr/lib/homelhub" "$pkgdir/usr/bin"
   cp -r build/linux/x64/release/bundle/. "$pkgdir/usr/lib/homelhub/"
   chmod -R u=rwX,go=rX "$pkgdir/usr/lib/homelhub"
+  python -m compileall -q -s "$pkgdir" "$pkgdir/usr/lib/homelhub/agent" # l'agent non puo' scriverli li'
   ln -s /usr/lib/homelhub/homelhub "$pkgdir/usr/bin/homelhub"
   install -Dm644 linux/arch/it.homelhub.app.desktop -t "$pkgdir/usr/share/applications"
   install -Dm644 icon/homelhub.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/it.homelhub.app.svg"

@@ -22,12 +22,13 @@ Su ogni dispositivo gira un **agent** Python (`agent/`), che risponde solo sugli
 
 ## Installare l'agent
 
-**Android:** è già nell'app, si accende da **Questo dispositivo**. Per Windows e Linux:
+È già nell'app, su Android, Windows e Linux:
 
 1. Fai in modo che il dispositivo sia raggiungibile: stessa rete, VPN o IP pubblico.
-2. Installa le dipendenze: `pip install -r agent/requirements.txt`.
-3. Imposta l'avvio automatico come spiegato in [`autostart/README.md`](autostart/README.md).
-4. Nell'app apri **Impostazioni** > **Modifica lista** > **Aggiungi un dispositivo** e inserisci indirizzo e token, che si trova in `agent/agent_config.json`. Lì si scelgono anche le cartelle condivise e quali si possono modificare.
+2. Alla prima apertura scegli **Completa** o **Solo agent**, poi accendi **Condividi** in **Questo dispositivo**. Lì si scelgono anche le cartelle.
+3. Sugli altri dispositivi apri **Impostazioni** > **Modifica lista** > **Aggiungi un dispositivo** e inquadra il codice QR, o inserisci i dati a mano.
+
+Sui server senza schermo per ora si installa a mano: vedi la guida.
 
 **Il token dà accesso a file e notifiche del dispositivo:** non condividerlo e non metterlo su Git.
 

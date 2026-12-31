@@ -106,6 +106,15 @@ foreach(bundled_library ${PLUGIN_BUNDLED_LIBRARIES})
     COMPONENT Runtime)
 endforeach(bundled_library)
 
+# L'agent, che l'app avvia e gestisce da "Questo dispositivo".
+install(CODE "
+  file(REMOVE_RECURSE \"${CMAKE_INSTALL_PREFIX}/agent\")
+  " COMPONENT Runtime)
+install(DIRECTORY "${CMAKE_SOURCE_DIR}/../../agent/homelhub_agent"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}/agent"
+  COMPONENT Runtime
+  PATTERN "__pycache__" EXCLUDE)
+
 # Copy the native assets provided by the hook/build.dart from all packages.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/linux/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"

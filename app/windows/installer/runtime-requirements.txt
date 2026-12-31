@@ -1,0 +1,18 @@
+# Librerie dell'agent su Windows, per Python 3.14: vedi runtime.py
+cffi==2.1.1 --hash=sha256:3222ba5d678f80a030e6afbcc33dc1ae5cb45facabb61cee2c7016b8432fde48
+comtypes==1.5.1 --hash=sha256:364728c248bab2e5306739b008cebd203fc4d8293c5e3fc70d418e72a6c51be7
+cryptography==51.0.1 --hash=sha256:4cff43c6fde29acf0466adca952a9be5832e08fc4486d2e2bc500578b15c4854
+nvidia-ml-py==13.620.70 --hash=sha256:fc0f62c93a180e6b19ab3f95942aca08d6139ed4208968c95863af499605d201
+pillow==13.0.0 --hash=sha256:f7cbb7a64e7ec664775195e4f81923bc8a93d9451b963f844e59118f63147a7a
+psutil==7.2.2 --hash=sha256:eb7e81434c8d223ec4a219b5fc1c47d0417b12be7ea866e24fb5ad6e84b3d988
+pycaw==20260927 --hash=sha256:d5b162a87536956af8dfa0fc53b1c77870a30706445ffd7f92a2ed184f65ddf4
+pycparser==3.12 --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e
+typing_extensions==4.16.0 --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
+winrt-runtime==4.2.1 --hash=sha256:a098bbf9aa226427213cb65c2271a7973ea6e630acba191cbda5ade48be74caa
+winrt-Windows.ApplicationModel==4!10.0.28000.3231 --hash=sha256:e09683a4130eab7f3f53fe91cc398c9f946623206fa15451dff86a4d3a0ed0a0
+winrt-Windows.Foundation==4!10.0.28000.3231 --hash=sha256:6ea26d3eba0a2ca7652f7aabb86d4d6887506a5ea2daad9c5784ee0359d4097d
+winrt-Windows.Foundation.Collections==4!10.0.28000.3231 --hash=sha256:a4bf6ec4f714c7feb00edb2bb3bd04231828eb81ae7a21ae50c19e3ad703f5a7
+winrt-Windows.Media.Control==4!10.0.28000.3231 --hash=sha256:b4765b0afa0ff8efbdbdb9ee96a149260c13b97624f6a53432cbf9cf9c676528
+winrt-Windows.Storage.Streams==4!10.0.28000.3231 --hash=sha256:b6ac387a83520ee3c4f27ee728612c108751fcbeaa1af7cddc75e786ec8fe7c3
+winrt-Windows.UI.Notifications==4!10.0.28000.3231 --hash=sha256:80b9e4f8c352488a20818f6182ff2b262b0f1a5bd22593116cadd763981f27bf
+winrt-Windows.UI.Notifications.Management==4!10.0.28000.3231 --hash=sha256:4316aa6dd4f8737ba598a436cd3746c1bc9964211f7e3b52e39542fb4b9a69fb

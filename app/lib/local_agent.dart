@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'connection.dart';
 import 'devices.dart';
 import 'phone.dart';
+import 'storage.dart';
 
 /// Come si usa l'app su questo dispositivo.
 enum Mode {
@@ -37,7 +38,14 @@ abstract interface class AgentHost {
   Future<void> ask(String need);
   Future<Directory> folder();
   List<Need> get needs;
-  Map<String, String> get sharedByDefault;
+  Future<Map<String, String>> sharedByDefault();
+
+  /// Solo sui PC: prende il posto dell'agent installato a mano, e parte prima dell'accesso.
+  Future<void> takeover();
+  Future<void> setEarly(bool v);
+
+  /// Quando riparte, cosa fare se la porta e' occupata, cosa sapere mentre e' acceso.
+  ({String auto, String busy, String on}) get words;
 }
 
 class AndroidHost implements AgentHost {
@@ -63,7 +71,88 @@ class AndroidHost implements AgentHost {
         Need('notices', 'Avviso di condivisione attiva', 'La notifica fissa che ricorda che il telefono è condiviso'),
       ];
   @override
-  Map<String, String> get sharedByDefault => const {'Download': '/storage/emulated/0/Download'};
+  Future<Map<String, String>> sharedByDefault() async => const {'Download': '/storage/emulated/0/Download'};
+  @override
+  Future<void> takeover() => throw UnsupportedError('Solo sui PC');
+  @override
+  Future<void> setEarly(bool v) => throw UnsupportedError('Solo sui PC');
+  @override
+  get words => const (
+        auto: 'Riparte da solo dopo un riavvio',
+        busy: 'Se hai ancora l\'agent in Termux, fermalo.',
+        on: '',
+      );
+}
+
+/// Windows e Linux: l'agent sta accanto all'app ed e' un processo a parte. Lo comanda il suo service.py.
+class DesktopHost implements AgentHost {
+  DesktopHost(this.python, this.source);
+  final String python, source;
+
+  /// null se accanto all'app non c'e' (build di sviluppo su Windows).
+  static DesktopHost? find() {
+    final here = File(Platform.resolvedExecutable).parent.path;
+    final source = '$here${Platform.pathSeparator}agent';
+    final python = Platform.isWindows
+        ? '$here\\python\\pythonw.exe'
+        : Platform.environment['HOMELHUB_PYTHON'] ?? '/usr/bin/python3';
+    final there = Directory('$source${Platform.pathSeparator}homelhub_agent').existsSync() && File(python).existsSync();
+    return there ? DesktopHost(python, source) : null;
+  }
+
+  Future<Map<String, dynamic>> _call(String command, [bool? value]) async {
+    final r = await Process.run(
+        python, ['-X', 'utf8', '-m', 'homelhub_agent', 'service', command, if (value != null) value ? 'on' : 'off'],
+        workingDirectory: source, stdoutEncoding: utf8, stderrEncoding: utf8);
+    if (r.exitCode == 0) return jsonDecode('${r.stdout}') as Map<String, dynamic>;
+    final why = '${r.stderr}'.trim().split('\n').last;
+    throw AgentError(why.isEmpty ? 'codice ${r.exitCode}' : why);
+  }
+
+  @override
+  Future<Map<String, dynamic>> state() => _call('status');
+  @override
+  Future<void> start() => _call('start');
+  @override
+  Future<void> stop() => _call('stop');
+  @override
+  Future<void> setAuto(bool v) => _call('auto', v);
+  @override
+  Future<void> setEarly(bool v) => _call('linger', v);
+  @override
+  Future<void> takeover() => _call('takeover');
+  @override
+  Future<void> ask(String need) => _call(need);
+  @override
+  Future<Directory> folder() async => Directory('${(await state())['folder']}');
+  @override
+  List<Need> get needs => [
+        if (Platform.isWindows)
+          const Need('firewall', 'Firewall di Windows', 'Altrimenti può bloccare gli altri dispositivi. Serve l\'amministratore'),
+      ];
+  @override
+  Future<Map<String, String>> sharedByDefault() async =>
+      downloads(await getDownloadsDirectory(), Platform.environment['HOME']);
+
+  /// Dove la cartella Download non e' impostata, Linux risponde con l'intera home: quella non si condivide da sola.
+  static Map<String, String> downloads(Directory? dir, String? home) => {
+        if (dir != null && dir.existsSync() && (home == null || dir.absolute.uri != Directory(home).absolute.uri))
+          'Download': dir.path,
+      };
+  @override
+  get words => (
+        auto: 'Riparte da solo quando entri nel tuo ${Platform.isWindows ? 'account' : 'utente'}',
+        busy: 'Scegline un\'altra in Collegamento.',
+        on: ' Continua anche a finestra chiusa.',
+      );
+}
+
+/// Il motivo scritto dall'agent, da mostrare cosi' com'e'.
+class AgentError implements Exception {
+  const AgentError(this.message);
+  final String message;
+  @override
+  String toString() => message;
 }
 
 enum Running { unknown, off, starting, on, failed }
@@ -74,8 +163,11 @@ class LocalAgent extends ChangeNotifier {
     _probe = probe ?? _info;
   }
 
-  /// null dove l'agent non si gestisce ancora dall'app.
-  static LocalAgent? forPlatform() => Platform.isAndroid ? LocalAgent(const AndroidHost()) : null;
+  /// null dove l'agent non si gestisce dall'app.
+  static LocalAgent? forPlatform() {
+    final host = Platform.isAndroid ? const AndroidHost() : DesktopHost.find();
+    return host == null ? null : LocalAgent(host);
+  }
 
   final Duration step; // tra un controllo e l'altro mentre si accende: 40 in tutto
   static const deviceId = 'questo';
@@ -108,6 +200,19 @@ class LocalAgent extends ChangeNotifier {
       : [for (final a in listen) if (a != '127.0.0.1') a];
   List<Need> get missing => [for (final n in host.needs) if (!has(n.id)) n];
 
+  /// L'agent installato a mano, prima che lo gestisse l'app.
+  ({String folder, bool active, int port})? get old => switch (state['old']) {
+        {'folder': final String folder, 'active': final bool active, 'port': final int port} =>
+          (folder: folder, active: active, port: port),
+        _ => null,
+      };
+
+  /// Attivo prima che l'utente acceda? null dove non si sceglie.
+  bool? get early => state['linger'] as bool?;
+
+  /// L'app e' stata aggiornata ma gira ancora il codice di prima.
+  bool get outdated => info != null && state['build'] != null && info!['build'] != state['build'];
+
   /// Questo dispositivo visto da se stesso.
   Device get device => Device(
       id: deviceId, name: name, host: '127.0.0.1', port: port, token: token, secure: true, fingerprint: fingerprint);
@@ -125,21 +230,28 @@ class LocalAgent extends ChangeNotifier {
     _file = File('${(await host.folder()).path}/config.json');
     state = await host.state();
     if (await _file.exists()) {
-      config = jsonDecode(await _file.readAsString()) as Map<String, dynamic>;
+      await _read();
     } else {
       await _write({
-        'token': _newToken(), 'name': '${state['name'] ?? 'telefono'}', 'listen': ['0.0.0.0'], 'port': 8000,
-        'tls': 'required', 'shared_dirs': host.sharedByDefault, 'writable_dirs': <String>[], 'max_upload_mb': 500,
+        'token': _newToken(), 'name': '${state['name'] ?? 'dispositivo'}', 'listen': ['0.0.0.0'], 'port': 8000,
+        'tls': 'required', 'shared_dirs': await host.sharedByDefault(), 'writable_dirs': <String>[], 'max_upload_mb': 500,
       });
     }
     await refresh();
   }
 
+  Future<void> _read() async => config = jsonDecode(await _file.readAsString()) as Map<String, dynamic>;
+
   Future<void> _write(Map<String, dynamic> next) async {
-    await _file.parent.create(recursive: true);
-    final tmp = File('${_file.path}.app');
-    await tmp.writeAsString(const JsonEncoder.withIndent('  ').convert(next), flush: true);
-    await tmp.rename(_file.path);
+    final text = const JsonEncoder.withIndent('  ').convert(next);
+    if (Platform.isLinux) {
+      await FileStorage(_file.path).write(text); // contiene il token: solo per l'utente
+    } else {
+      await _file.parent.create(recursive: true);
+      final tmp = File('${_file.path}.app');
+      await tmp.writeAsString(text, flush: true);
+      await tmp.rename(_file.path);
+    }
     config = next;
   }
 
@@ -191,11 +303,16 @@ class LocalAgent extends ChangeNotifier {
   }
 
   Future<String> _reason() async {
-    final last = (await log()).split('\n').where((l) => l.trim().isNotEmpty).lastOrNull ?? '';
-    if (last.contains('in use')) {
-      return 'La porta $port è già occupata. Se hai ancora l\'agent in Termux, fermalo.';
+    // Ogni avvio comincia con "---". Se l'ultimo non dice ancora com'e' andato, vale quello prima.
+    var last = 'Non risponde. Guarda il registro.';
+    for (final run in (await log()).split('\n--- ').reversed.take(2)) {
+      final why = run.split('\n').where((l) => l.startsWith('Non posso') || l.startsWith('Connessione cifrata non'));
+      if (why.isNotEmpty) last = why.last;
+      if (why.isNotEmpty || run.contains('In ascolto')) break;
     }
-    return last.startsWith('Non posso') || last.startsWith('Connessione cifrata non') ? last : 'Non risponde. Guarda il registro.';
+    if (!last.contains('occupata')) return last;
+    return 'La porta $port è già occupata. '
+        '${old != null && old!.active && old!.port == port ? 'La usa l\'agent installato a mano: passa a quello dell\'app.' : host.words.busy}';
   }
 
   Future<void> _work = Future.value();
@@ -204,6 +321,7 @@ class LocalAgent extends ChangeNotifier {
   Future<void> _queue(Future<void> Function() job) => _work = _work.catchError((_) {}).then((_) => job());
 
   Future<void> start() => _queue(_start);
+  Future<void> restart() => _queue(() => _start(again: true));
 
   Future<void> _start({bool again = false}) async {
     running = Running.starting;
@@ -212,24 +330,52 @@ class LocalAgent extends ChangeNotifier {
     try {
       if (again) await _halt();
       await host.start();
-      for (var i = 0; i < 40 && info == null; i++) {
-        await Future<void>.delayed(step);
-        await _readFingerprint();
-        if (fingerprint != null) info = await _probe(device);
-      }
-      if (info != null) await _feed();
+      await _answer();
     } finally {
+      state = await host.state();
       running = info != null ? Running.on : Running.failed;
       if (info == null) problem = await _reason();
-      state = await host.state();
       _tell();
     }
   }
 
+  Future<void> _answer() async {
+    // Se la porta e' di un programma che non risponde, ogni controllo dura fino alla scadenza.
+    final since = Stopwatch()..start();
+    for (var i = 0; i < 40 && info == null && since.elapsed < const Duration(seconds: 16); i++) {
+      await Future<void>.delayed(step);
+      await _readFingerprint();
+      if (fingerprint != null) info = await _probe(device);
+    }
+    if (info != null) await _feed();
+  }
+
+  /// Con lo stesso codice e le stesse cartelle: chi era collegato non si accorge di nulla.
+  Future<void> takeover() => _queue(() async {
+        final before = running;
+        running = Running.starting;
+        problem = null;
+        _tell();
+        try {
+          await host.takeover();
+          info = null;
+          await _read();
+          await _answer();
+          running = info != null ? Running.on : Running.failed;
+        } catch (_) {
+          running = before; // non autorizzato: tutto come prima
+          rethrow;
+        } finally {
+          state = await host.state();
+          if (running == Running.failed) problem = await _reason();
+          _tell();
+        }
+      });
+
   /// Aspetta che la porta sia libera davvero: un riavvio troppo svelto la troverebbe occupata.
   Future<void> _halt() async {
     await host.stop();
-    for (var i = 0; i < 20 && await _probe(device) != null; i++) {
+    for (var i = 0; info != null && i < 20 && await _probe(device) != null; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 200));
     }
     info = null;
@@ -251,6 +397,12 @@ class LocalAgent extends ChangeNotifier {
 
   Future<void> setAuto(bool v) async {
     await host.setAuto(v);
+    state = await host.state();
+    _tell();
+  }
+
+  Future<void> setEarly(bool v) async {
+    await host.setEarly(v);
     state = await host.state();
     _tell();
   }
@@ -301,10 +453,13 @@ class LocalAgent extends ChangeNotifier {
   Future<void> setModule(String id, bool v) =>
       change({'modules': [for (final m in modules) if (m.id == id ? v : m.on) m.id]});
 
+  // Reti interne al PC (container e macchine virtuali): da fuori non portano qui.
+  static final _virtual = RegExp(r'^(docker|br-|veth|virbr|vmnet|vboxnet)|vEthernet|VirtualBox|VMware');
+
   /// Indirizzi IPv4 di questo dispositivo, con il nome della rete.
   static Future<List<({String name, String address})>> addresses() async => [
         for (final n in await NetworkInterface.list(type: InternetAddressType.IPv4))
-          for (final a in n.addresses) (name: n.name, address: a.address)
+          if (!_virtual.hasMatch(n.name)) for (final a in n.addresses) (name: n.name, address: a.address)
       ];
 
   /// Contenuto del codice QR, lo stesso di pairing.py.

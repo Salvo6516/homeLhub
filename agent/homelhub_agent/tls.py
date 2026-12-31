@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from .system import QUIET
+
 DAYS = 7300
 
 
@@ -75,7 +77,7 @@ def _openssl(cert, key):
     r = subprocess.run(
         ["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
          "-keyout", str(key), "-out", str(cert), "-days", str(DAYS), "-subj", "/CN=HomeLhub"],
-        capture_output=True, text=True, timeout=30)
+        capture_output=True, text=True, timeout=30, **QUIET)
     if r.returncode:
         raise NoTls(f"openssl non ha creato il certificato: {r.stderr.strip()[-200:]}")
 
@@ -127,7 +129,7 @@ def ensure(folder):
 
 
 def fingerprint(cert):
-    return hashlib.sha256(ssl.PEM_cert_to_DER_cert(Path(cert).read_text())).hexdigest()
+    return hashlib.sha256(ssl.PEM_cert_to_DER_cert(Path(cert).read_text(encoding="ascii"))).hexdigest()
 
 
 def pretty(fp):

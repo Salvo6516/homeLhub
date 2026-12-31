@@ -23,14 +23,22 @@ cd "$ROOT/app"
 flutter analyze
 flutter test
 flutter build apk $ARGS
+python3 windows/installer/runtime.py build/python-win
 mkdir -p "$OUT"
 cp build/app/outputs/flutter-apk/app-release.apk "$OUT/HomeLhub.apk"
 
 echo "== Copia del codice sul PC Windows =="
-ssh "$WIN" "if not exist homelhub-build mkdir homelhub-build & if exist homelhub-build\app\lib rmdir /s /q homelhub-build\app\lib"
+ssh "$WIN" "if not exist homelhub-build mkdir homelhub-build & if exist homelhub-build\app\lib rmdir /s /q homelhub-build\app\lib & if exist homelhub-build\agent rmdir /s /q homelhub-build\agent"
 tar -C "$ROOT" --exclude=app/build --exclude=app/.dart_tool --exclude=ephemeral \
     --exclude=app/.flutter-plugins-dependencies --exclude=app/android \
-    --exclude=app/linux -czf - app | ssh "$WIN" "tar -xzf - -C homelhub-build"
+    --exclude=app/linux --exclude=__pycache__ -czf - app agent/homelhub_agent | ssh "$WIN" "tar -xzf - -C homelhub-build"
+# Il Python dell'agent cambia di rado: si manda solo se il PC Windows ha un'altra versione
+PYW='homelhub-build\app\build\python-win'
+HAVE=$(ssh "$WIN" "if exist $PYW\homelhub-runtime.txt type $PYW\homelhub-runtime.txt" | tr -d '\r\n ')
+if [ "$HAVE" != "$(cat build/python-win/homelhub-runtime.txt)" ]; then
+  ssh "$WIN" "if exist $PYW rmdir /s /q $PYW"
+  tar -C "$ROOT" --exclude=__pycache__ -czf - app/build/python-win | ssh "$WIN" "tar -xzf - -C homelhub-build"
+fi
 
 echo "== Build Windows =="
 REL='build\windows\x64\runner\Release'

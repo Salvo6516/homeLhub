@@ -300,6 +300,9 @@ async def _win_status(player=None):
     except ImportError:
         s["reason"] = "winsdk non installato"
         return s
+    except OSError as e:        # edizioni di Windows senza i componenti multimediali
+        s["reason"] = f"Lettori non leggibili: {e}"
+        return s
     if sess is None:
         s["reason"] = "Nessun lettore multimediale attivo"
         return s
@@ -328,6 +331,8 @@ async def _win_command(action, value, player=None):
         sess, players = await _win_session(player)
     except ImportError:
         raise HttpError(501, "winsdk non installato")
+    except OSError as e:
+        raise HttpError(503, f"Lettori non leggibili: {e}")
     if player and player not in players:
         raise HttpError(404, "Lettore non più attivo")
     if sess is None:

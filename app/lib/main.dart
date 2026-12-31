@@ -61,7 +61,9 @@ class _HomeLhubAppState extends State<HomeLhubApp> {
     // Aperta l'app, un agent che doveva essere acceso e non lo e' piu' riparte.
     widget.agent?.load().then((_) {
       final a = widget.agent!;
-      if (mounted && a.running == Running.failed && _settings.mode != Mode.hub) return a.start();
+      if (!mounted || _settings.mode == Mode.hub) return null;
+      if (a.outdated) return a.restart();
+      if (a.running == Running.failed) return a.start();
     }).catchError((Object e) => debugPrint('Agent: $e'));
   }
 

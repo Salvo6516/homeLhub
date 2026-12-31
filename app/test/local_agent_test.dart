@@ -14,6 +14,34 @@ import 'package:homelhub/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'app_test.dart' show MemoryStorage;
 
+/// Un PC con ancora l'agent installato a mano.
+class FakePc extends FakeHost {
+  FakePc(super.dir);
+  bool taken = false, early = false, refuse = false;
+  @override
+  Future<Map<String, dynamic>> state() async => {
+        'on': on, 'auto': auto, 'name': 'pc', 'linger': early, 'build': 'nuovo',
+        'old': taken ? null : {'folder': '/home/io/homeLhub/agent', 'active': true, 'listen': '100.64.0.9', 'port': 8000},
+      };
+  @override
+  Future<void> takeover() async {
+    if (refuse) throw const AgentError('Autorizzazione non concessa');
+    File('${dir.path}/config.json').writeAsStringSync(jsonEncode({
+      'token': 'codice-di-prima-di-prova', 'name': 'il mio pc', 'listen': ['100.64.0.9', '127.0.0.1'], 'port': 8000,
+      'shared_dirs': {'Foto': '/x/Foto'}, 'chiave_futura': 1,
+    }));
+    taken = true;
+    await start();
+  }
+
+  @override
+  Future<void> setEarly(bool v) async => early = v;
+  @override
+  List<Need> get needs => const [];
+  @override
+  get words => const (auto: 'Riparte', busy: 'Scegline un\'altra.', on: ' Continua anche a finestra chiusa.');
+}
+
 class FakeHost implements AgentHost {
   FakeHost(this.dir);
   final Directory dir;
@@ -29,7 +57,7 @@ class FakeHost implements AgentHost {
     if (works) {
       File('${dir.path}/cert.pem').writeAsStringSync('-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n');
     } else {
-      File('${dir.path}/agent.log').writeAsStringSync('Non posso ascoltare su 0.0.0.0:8000: Address already in use\n');
+      File('${dir.path}/agent.log').writeAsStringSync('Non posso ascoltare su 0.0.0.0:8000: la porta e\' gia\' occupata\n--- riprovo\n');
     }
   }
 
@@ -46,9 +74,17 @@ class FakeHost implements AgentHost {
   @override
   Future<Directory> folder() async => dir;
   @override
-  List<Need> get needs => const [Need('files', 'File', ''), Need('listener', 'Notifiche e lettore', 'perche')];
+  List<Need> get needs => const [
+        Need('files', 'File', ''), Need('listener', 'Notifiche e lettore', 'perche'), Need('notices', 'Avviso', '')
+      ];
   @override
-  Map<String, String> get sharedByDefault => const {'Download': '/x/Download'};
+  Future<Map<String, String>> sharedByDefault() async => const {'Download': '/x/Download'};
+  @override
+  Future<void> takeover() async => calls.add('takeover');
+  @override
+  Future<void> setEarly(bool v) async => calls.add('early $v');
+  @override
+  get words => const (auto: 'Riparte', busy: 'Ferma Termux.', on: '');
 }
 
 void main() {
@@ -133,6 +169,104 @@ void main() {
     expect(a.problem, contains('Termux'));
   });
 
+  test('dal vecchio agent a quello dell\'app', () async {
+    final pc = FakePc(dir);
+    var build = 'nuovo';
+    final a = LocalAgent(pc, probe: (_) async => pc.on ? {'build': build} : null, step: const Duration(milliseconds: 5));
+    await a.load();
+    expect(a.old, (folder: '/home/io/homeLhub/agent', active: true, port: 8000));
+    final mine = a.token;
+
+    pc.refuse = true;
+    await expectLater(a.takeover(), throwsA(isA<AgentError>()));
+    expect((a.running, a.token, a.old?.active), (Running.off, mine, true)); // tutto come prima
+
+    pc.refuse = false;
+    await a.takeover();
+    expect((a.running, a.token, a.old), (Running.on, 'codice-di-prima-di-prova', null));
+    expect(a.name, 'il mio pc');
+    expect(a.folders, {'Foto': '/x/Foto'});
+    expect(a.reachable, ['100.64.0.9']);
+    await a.setWritable('Foto', true);
+    expect(saved()['chiave_futura'], 1); // cio' che l'app non conosce resta
+
+    expect(a.outdated, isFalse);
+    build = 'di prima'; // app aggiornata, agent ancora acceso
+    await a.refresh();
+    expect(a.outdated, isTrue);
+  });
+
+  test('di suo non condivide mai l\'intera home', () {
+    final down = Directory('${dir.path}/Scaricati')..createSync();
+    expect(DesktopHost.downloads(down, dir.path), {'Download': down.path});
+    expect(DesktopHost.downloads(dir, dir.path), isEmpty);
+    expect(DesktopHost.downloads(dir, '${dir.path}/'), isEmpty);
+    expect(DesktopHost.downloads(Directory('${dir.path}/manca'), dir.path), isEmpty);
+    expect(DesktopHost.downloads(null, null), isEmpty);
+  });
+
+  test('porta occupata dal vecchio agent', () async {
+    final pc = FakePc(dir)..works = false;
+    final a = LocalAgent(pc, probe: (_) async => null, step: const Duration(milliseconds: 1));
+    await a.load();
+    await a.start();
+    expect(a.problem, contains('installato a mano'));
+    await a.change({'port': 9000});
+    expect(a.problem, contains('Scegline')); // quello usa la 8000: qui c'e' altro
+    File('${dir.path}/agent.log').writeAsStringSync('--- 1\nNon posso ascoltare: la porta e\' gia\' occupata\n--- 2\nIn ascolto su x\n');
+    a.problem = null;
+    await a.refresh();
+    expect(a.problem, startsWith('Non risponde')); // l'errore era di un avvio precedente
+  });
+
+  test('la configurazione, che contiene il codice, la legge solo l\'utente', () async {
+    await agent().load();
+    expect(File('${dir.path}/config.json').statSync().mode & 0x1ff, 0x180); // 0600
+  }, testOn: 'linux');
+
+  test('comandi al processo dell\'agent, risposte ed errori', () async {
+    final python = File('${dir.path}/python')
+      ..writeAsStringSync('#!/bin/sh\ncase "\$*" in *takeover) echo "dettagli" >&2; echo "Non è permesso" >&2; exit 1;; esac\n'
+          'pwd > args; echo "\$*" >> args; echo \'{"on": true, "folder": "/x/y"}\'\n');
+    Process.runSync('chmod', ['+x', python.path]);
+    final pc = DesktopHost(python.path, dir.path);
+    expect((await pc.state())['on'], isTrue);
+    expect((await pc.folder()).path, '/x/y');
+    await pc.setAuto(false);
+    expect(File('${dir.path}/args').readAsLinesSync(), [dir.path, '-X utf8 -m homelhub_agent service auto off']);
+    await expectLater(pc.takeover(), throwsA(predicate((e) => '$e' == 'Non è permesso')));
+  }, testOn: 'linux');
+
+  for (final width in [420.0, 1100.0]) {
+    testWidgets('pagina di un PC a $width', (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = Size(width, 1400);
+      addTearDown(t.view.reset);
+      final pc = FakePc(dir);
+      final a = (await t.runAsync(() async {
+        final a = LocalAgent(pc, probe: (_) async => pc.on ? {'build': 'nuovo'} : null, step: const Duration(milliseconds: 5));
+        await a.load();
+        return a;
+      }))!;
+      final settings = Settings()..use(Mode.full);
+      await t.pumpWidget(MaterialApp(
+          theme: appTheme(settings.palette(settings.slotFor(dark: false))),
+          home: ThisDevicePage(agent: a, settings: settings, store: DeviceStore(storage: MemoryStorage()))));
+      await settle(t);
+      expect(find.text('Qui c\'è già un agent'), findsOneWidget);
+      expect(find.text('Permessi'), findsNothing); // su Linux non ce ne sono
+      await t.tap(find.text('Passa a quello dell\'app'));
+      await settle(t);
+      expect(find.text('Qui c\'è già un agent'), findsNothing);
+      expect(find.text('Condiviso con chi ha il codice. Continua anche a finestra chiusa.'), findsOneWidget);
+      await t.tap(find.text('Anche prima di entrare'));
+      await settle(t);
+      expect(pc.early, isTrue);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+
   test("l'esportazione non contiene il dispositivo locale", () async {
     final file = await seal([
       Device(id: 'questo', name: 'io', host: '127.0.0.1', token: 't'),
@@ -157,7 +291,7 @@ void main() {
       expect(settings.mode, Mode.agent);
       expect(find.byType(AgentHome), findsOneWidget);
       expect(find.text('Non è condiviso.'), findsOneWidget);
-      expect(find.textContaining('Notifiche e lettore'), findsOneWidget); // manca il permesso
+      expect(find.text('Ne mancano 2'), findsOneWidget);
       await t.tap(find.byType(ToggleRow));
       await settle(t);
       expect(host.calls, containsAllInOrder(['ask notices', 'start']));

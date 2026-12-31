@@ -11,8 +11,11 @@ import tempfile
 import threading
 import time
 import unittest
+
 from pathlib import Path
 from unittest import mock
+
+import psutil      # noqa: F401  prima del test che simula un modulo mancante, o resterebbe importato a meta'
 
 from homelhub_agent import cli, core, loader, tls
 from homelhub_agent.builtin.dashboard import cpuidle
