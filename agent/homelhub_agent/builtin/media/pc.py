@@ -1,17 +1,10 @@
 """
-Fase 6 - controlli multimediali dei PC (Linux e Windows).
-
-Endpoint (stesso token di /stats e /files):
-    GET  /media/status[?player=]
-    GET  /media/art[?key=]          copertina; key e' il campo "art" dello stato
-    POST /media/command?action=play|pause|toggle|next|previous|volume|mute|seek[&value=][&player=]
-                                    value: 0-100 per volume, secondi per seek
+Controlli multimediali dei PC.
 
 Linux:   playerctl (MPRIS) per il lettore, wpctl o pactl per il volume di sistema.
 Windows: winsdk (Global System Media Transport Controls) per il lettore, pycaw per il volume.
 
-Il formato della risposta e' lo stesso dell'agent Android (che sa solo regolare il volume):
-il campo "can" dice all'app quali controlli mostrare.
+Il campo "can" dello stato dice all'app quali controlli mostrare.
 """
 import asyncio
 import hashlib
@@ -19,18 +12,14 @@ import io
 import urllib.request
 from urllib.parse import unquote, urlsplit
 import os
-import platform
 import re
 import shutil
 import subprocess
 import threading
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from ...core import Data, HttpError
+from ...system import SYSTEM, session_env, wait
 
-from fileshare import require_token
-
-router = APIRouter(prefix="/media", dependencies=[Depends(require_token)])
-SYSTEM = platform.system()
 ACTIONS = {"play", "pause", "toggle", "next", "previous", "volume", "mute", "seek"}
 
 
@@ -164,17 +153,9 @@ def _num(x):
 
 
 # ------------------------------------------------------------------ Linux
-def _env():
-    """Il servizio systemd non ha la sessione utente: servono bus D-Bus e socket audio dell'utente."""
-    env = dict(os.environ)
-    env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
-    env.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path={env['XDG_RUNTIME_DIR']}/bus")
-    return env
-
-
 def _run(cmd, timeout=3):
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=_env())
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=session_env())
         return r.returncode, r.stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         return 1, ""
@@ -247,19 +228,19 @@ def _lin_command(action, value, player=None):
         ok = _lin_toggle_mute()
     else:
         if not shutil.which("playerctl"):
-            raise HTTPException(501, "playerctl non installato")
+            raise HttpError(501, "playerctl non installato")
         players = _lin_players()
         if player and player not in players:    # mai passare a playerctl un nome scelto dal client
-            raise HTTPException(404, "Lettore non più attivo")
+            raise HttpError(404, "Lettore non più attivo")
         chosen = _lin_pick(players, player)
         if not chosen:
-            raise HTTPException(404, "Nessun lettore multimediale attivo")
+            raise HttpError(404, "Nessun lettore multimediale attivo")
         args = ["position", str(value)] if action == "seek" else [
             {"play": "play", "pause": "pause", "toggle": "play-pause",
              "next": "next", "previous": "previous"}[action]]
         ok = _run(["playerctl", "-p", chosen, *args])[0] == 0
     if not ok:
-        raise HTTPException(409, "Comando non riuscito (nessun lettore attivo o volume non regolabile)")
+        raise HttpError(409, "Comando non riuscito (nessun lettore attivo o volume non regolabile)")
 
 
 # ------------------------------------------------------------------ Windows
@@ -296,7 +277,7 @@ def _win_volume_command(action, value):
         else:
             ep.SetMute(0 if ep.GetMute() else 1, None)
     except Exception as e:
-        raise HTTPException(503, f"Volume non regolabile: {e}")
+        raise HttpError(503, f"Volume non regolabile: {e}")
 
 
 async def _win_session(player=None):
@@ -346,51 +327,53 @@ async def _win_command(action, value, player=None):
     try:
         sess, players = await _win_session(player)
     except ImportError:
-        raise HTTPException(501, "winsdk non installato")
+        raise HttpError(501, "winsdk non installato")
     if player and player not in players:
-        raise HTTPException(404, "Lettore non più attivo")
+        raise HttpError(404, "Lettore non più attivo")
     if sess is None:
-        raise HTTPException(404, "Nessun lettore multimediale attivo")
+        raise HttpError(404, "Nessun lettore multimediale attivo")
     fn = {"play": sess.try_play_async, "pause": sess.try_pause_async,
           "toggle": sess.try_toggle_play_pause_async,
           "next": sess.try_skip_next_async, "previous": sess.try_skip_previous_async,
           "seek": lambda: sess.try_change_playback_position_async(value * 10_000_000)}[action]
     if not await fn():
-        raise HTTPException(409, "Il lettore ha rifiutato il comando")
+        raise HttpError(409, "Il lettore ha rifiutato il comando")
 
 
-# ------------------------------------------------------------------ endpoint
-@router.get("/status")
-async def status(player: str | None = None):
-    if SYSTEM == "Linux":
-        return await asyncio.to_thread(_lin_status, player)
-    if SYSTEM == "Windows":
-        return await _win_status(player)
-    return empty("Sistema non supportato")
+# ------------------------------------------------------------------ richieste
+def status(req):
+    player = req.get("player", None)
+    return wait(_win_status(player)) if SYSTEM == "windows" else _lin_status(player)
 
 
-@router.get("/art")
-def art(key: str | None = None):
+def art(req):
     with _art_lock:
-        found = _arts.get(key or next(reversed(_arts), None))     # app vecchia: l'ultima
+        found = _arts.get(req.get("key") or next(reversed(_arts), None))     # app vecchia: l'ultima
     if not found:
-        raise HTTPException(404, "Nessuna copertina")
-    return Response(found[0], media_type=found[1])
+        raise HttpError(404, "Nessuna copertina")
+    return Data(*found)
 
 
-@router.post("/command")
-async def command(action: str, value: int | None = None, player: str | None = None):
+def command(req):
+    action, player = req.get("action"), req.get("player", None)
     if action not in ACTIONS:
-        raise HTTPException(400, "Azione sconosciuta")
-    if action == "volume":
-        if value is None or not 0 <= value <= 100:
-            raise HTTPException(400, "Serve value tra 0 e 100")
-    if action == "seek" and (value is None or value < 0):
-        raise HTTPException(400, "Serve value in secondi")
-    if SYSTEM == "Linux":
-        await asyncio.to_thread(_lin_command, action, value, player)
-    elif SYSTEM == "Windows":
-        await _win_command(action, value, player)
+        raise HttpError(400, "Azione sconosciuta")
+    try:
+        value = int(req.get("value", "-1"))
+    except ValueError:
+        value = -1
+    if action == "volume" and not 0 <= value <= 100:
+        raise HttpError(400, "Serve value tra 0 e 100")
+    if action == "seek" and value < 0:
+        raise HttpError(400, "Serve value in secondi")
+    if SYSTEM == "windows":
+        wait(_win_command(action, value, player))
     else:
-        raise HTTPException(501, "Sistema non supportato")
+        _lin_command(action, value, player)
     return {"ok": True}
+
+
+def setup(ctx):
+    ctx.get("/media/status", status)
+    ctx.get("/media/art", art)
+    ctx.post("/media/command", command)

@@ -1,6 +1,9 @@
 # --- Segreti: agent_config.json contiene il token dell'agent (uno per dispositivo) ---
 agent_config.json
 agent/agent_config.json
+# Certificato e chiave dell'agent
+agent/*.pem
+agent/.tls-*/
 
 # --- File temporanei degli upload (restano solo se un caricamento si interrompe) ---
 *.part

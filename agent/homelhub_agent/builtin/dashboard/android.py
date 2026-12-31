@@ -1,0 +1,230 @@
+"""Statistiche di un telefono Android, da Termux. Alcune letture le nega Android: restano nulle."""
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+
+
+# ---------------------------------------------------------------- utilita'
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read()
+    except Exception:
+        return None
+
+
+def run(cmd, timeout=6):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
+    except Exception:
+        return None
+
+
+# ---------------------------------------------------------------- CPU
+# Da Android 8 /proc/stat e' di solito negato alle app. Provo prima quello,
+# poi il riepilogo di `top`. Se nessuno funziona, usage_percent resta null.
+_cpu = {"total": None, "cores": [], "method": None}
+_cpu_lock = threading.Lock()
+
+
+def _proc_stat():
+    txt = read("/proc/stat")
+    if not txt:
+        return None
+    res = {}
+    for line in txt.splitlines():
+        if line.startswith("cpu"):
+            p = line.split()
+            v = [int(x) for x in p[1:9]]
+            res[p[0]] = (sum(v), v[3] + v[4])   # (totale, idle+iowait)
+    return res or None
+
+
+def _top_usage():
+    # Il primo campione di top e' senza riferimento (0%): serve il secondo.
+    out = run(["top", "-b", "-n", "2", "-d", "1"], timeout=8)
+    if not out:
+        return None
+    found = re.findall(r"(\d+)%cpu.*?(\d+)%idle", out)
+    if not found or int(found[-1][0]) == 0:
+        return None
+    total, idle = int(found[-1][0]), int(found[-1][1])
+    if idle == total:
+        # Android nasconde /proc/stat: top mostra solo "idle" anche sotto carico.
+        # Meglio "non disponibile" che uno 0% falso.
+        return None
+    return round((total - idle) / total * 100, 1)
+
+
+def _cpu_sampler():
+    while True:
+        a = _proc_stat()
+        if a:
+            time.sleep(1.0)
+            b = _proc_stat()
+            if b:
+                def pct(k):
+                    dt = b[k][0] - a[k][0]
+                    return round((1 - (b[k][1] - a[k][1]) / dt) * 100, 1) if dt > 0 else 0.0
+                cores = sorted((k for k in b if k != "cpu"), key=lambda k: int(k[3:]))
+                with _cpu_lock:
+                    _cpu.update(total=pct("cpu"), cores=[pct(k) for k in cores], method="/proc/stat")
+            continue
+        val = _top_usage()
+        with _cpu_lock:
+            _cpu.update(total=val, cores=[], method="top" if val is not None else None)
+        time.sleep(2.0)
+
+
+# ---------------------------------------------------------------- batteria / temperatura
+_bat = (0.0, None)
+
+
+def battery():
+    global _bat
+    if time.time() - _bat[0] < 10:
+        return _bat[1]
+    data = None
+    if shutil.which("termux-battery-status"):
+        out = run(["termux-battery-status"], timeout=5)
+        try:
+            data = json.loads(out)
+        except Exception:
+            data = None
+    _bat = (time.time(), data)
+    return data
+
+def battery_info():
+    b = battery()
+    if not b:
+        return None
+    plugged = str(b.get("plugged", "")).upper()
+    status = str(b.get("status", "")).upper()
+    return {
+        "present": True,
+        "percent": b.get("percentage"),
+        "plugged": plugged not in ("", "UNPLUGGED"),
+        "charging": status == "CHARGING",
+        "status": status,
+        "temperature_c": b.get("temperature"),
+        "health": b.get("health"),
+    }
+
+
+def cpu_temp():
+    best = None
+    for tz in glob.glob("/sys/class/thermal/thermal_zone*"):
+        t = read(tz + "/type")
+        v = read(tz + "/temp")
+        if not t or not v:
+            continue
+        try:
+            x = float(v.strip())
+        except ValueError:
+            continue
+        x = x / 1000 if x > 200 else x
+        if any(k in t.lower() for k in ("cpu", "soc", "tsens", "mtktscpu")):
+            return round(x, 1)
+        best = best or round(x, 1)
+    if best is not None:
+        return best
+    b = battery()
+    return b.get("temperature") if b else None   # ripiego: temperatura batteria
+
+
+def cpu_freq_mhz():
+    vals = []
+    for f in glob.glob("/sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq"):
+        try:
+            vals.append(int(read(f).strip()) / 1000)
+        except Exception:
+            pass
+    return round(max(vals)) if vals else None
+
+
+# ---------------------------------------------------------------- sezioni del JSON
+def cpu_info():
+    with _cpu_lock:
+        total, cores = _cpu["total"], list(_cpu["cores"])
+    return {
+        "usage_percent": total,
+        "per_core_percent": cores,
+        "cores_physical": None,
+        "cores_logical": os.cpu_count(),
+        "freq_mhz": cpu_freq_mhz(),
+        "temperature_c": cpu_temp(),
+    }
+
+
+def ram_info():
+    txt = read("/proc/meminfo") or ""
+    m = {k: int(v) * 1024 for k, v in re.findall(r"^(\w+):\s+(\d+) kB", txt, re.M)}
+    total = m.get("MemTotal", 0)
+    avail = m.get("MemAvailable", m.get("MemFree", 0))
+    st, sf = m.get("SwapTotal", 0), m.get("SwapFree", 0)
+    return {
+        "total_bytes": total,
+        "used_bytes": total - avail,
+        "available_bytes": avail,
+        "usage_percent": round((total - avail) / total * 100, 1) if total else 0,
+        "swap_total_bytes": st,
+        "swap_used_bytes": st - sf,
+        "swap_percent": round((st - sf) / st * 100, 1) if st else 0,
+    }
+
+
+def disks_info():
+    out, seen = [], set()
+    for path, label in ((os.path.expanduser("~"), "/data"),
+                        ("/storage/emulated/0", "/storage/emulated/0")):
+        try:
+            s = os.statvfs(path)
+        except Exception:
+            continue
+        total, free = s.f_blocks * s.f_frsize, s.f_bavail * s.f_frsize
+        if not total or (total, free) in seen:
+            continue
+        seen.add((total, free))
+        used = total - s.f_bfree * s.f_frsize
+        out.append({
+            "device": label, "mountpoint": label, "fstype": "android",
+            "total_bytes": total, "used_bytes": used, "free_bytes": free,
+            "usage_percent": round(used / total * 100, 1),
+        })
+    return out
+
+
+def android_release():
+    v = (run(["getprop", "ro.build.version.release"]) or "").strip()
+    return f"Android {v}" if v else "Android"
+
+
+def uptime():
+    t = read("/proc/uptime")
+    try:
+        return round(float(t.split()[0]))
+    except Exception:
+        return 0
+
+
+def build_stats(name):
+    return {
+        "timestamp": time.time(),
+        "device": {"hostname": name, "os": android_release(), "uptime_seconds": uptime()},
+        "cpu": cpu_info(),
+        "ram": ram_info(),
+        "disks": disks_info(),
+        "gpus": [],
+        "gpu_available": False,
+        "battery": battery_info(),
+    }
+
+
+def setup(ctx):
+    ctx.background(_cpu_sampler)
+    ctx.get("/stats", lambda req: build_stats(ctx.config.name))

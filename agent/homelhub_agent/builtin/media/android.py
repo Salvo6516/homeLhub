@@ -6,12 +6,13 @@ richiesta lunga (GET /media/commands). Tutto sta solo in memoria e usa lo stesso
 import base64
 import hashlib
 import json
+import shutil
+import subprocess
 import threading
 import time
 
-import fileshare_lite as fs
+from ...core import Data, HttpError
 
-MAX_BODY = 512 * 1024
 FRESH = 90          # s: l'app rimanda lo stato almeno ogni 30
 MAX_WAIT = 25       # s: durata massima di una richiesta in attesa di comandi
 ACK_TIMEOUT = 4     # s: tempo dato all'app per eseguire un comando
@@ -33,16 +34,10 @@ def _num(v):
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
-def receive(h):
+def receive(req):
     """Stato del lettore dall'app, con l'eventuale esito dell'ultimo comando."""
+    d = req.json()
     try:
-        n = int(h.headers.get("Content-Length", ""))
-    except ValueError:
-        raise fs.HttpError(411, "Serve Content-Length")
-    if not 0 < n <= MAX_BODY:
-        raise fs.HttpError(413, "Corpo vuoto o troppo grande")
-    try:
-        d = json.loads(h.rfile.read(n))
         can = d.get("can") or {}
         data = {
             "available": d.get("available") is True,
@@ -58,7 +53,7 @@ def receive(h):
         art = base64.b64decode(d.get("art") or "")
         data["art"] = hashlib.sha256(art).hexdigest()[:16] if art.startswith(b"\xff\xd8") else None
     except Exception:
-        raise fs.HttpError(400, "JSON non valido")
+        raise HttpError(400, "JSON non valido")
     with _cond:
         _session.update(data=data, art=art, at=time.monotonic())
         if isinstance(ack, int) and ack in _acks:
@@ -93,9 +88,9 @@ def art(key=None):
     with _cond:
         data = _session["data"]
         if not data or not data.get("art") or time.monotonic() - _session["at"] > FRESH:
-            raise fs.HttpError(404, "Nessuna copertina")
+            raise HttpError(404, "Nessuna copertina")
         if key and key != data["art"]:      # brano cambiato: l'app riprova con la chiave nuova
-            raise fs.HttpError(404, "Copertina non piu' disponibile")
+            raise HttpError(404, "Copertina non piu' disponibile")
         return _session["art"]
 
 
@@ -121,17 +116,17 @@ def status():
 def command(action, value):
     """True se eseguito dall'app, None se l'app non e' collegata (si usa Termux dove possibile)."""
     if action not in APP_ACTIONS:
-        raise fs.HttpError(400, "Azione sconosciuta")
+        raise HttpError(400, "Azione sconosciuta")
     if action == "volume":
         try:
             value = max(0, min(100, int(value)))
         except (TypeError, ValueError):
-            raise fs.HttpError(400, "Serve value tra 0 e 100")
+            raise HttpError(400, "Serve value tra 0 e 100")
     if action == "seek":
         try:
             value = max(0, int(value))
         except (TypeError, ValueError):
-            raise fs.HttpError(400, "Serve value in secondi")
+            raise HttpError(400, "Serve value in secondi")
     with _cond:
         if not _connected():
             return None
@@ -146,7 +141,62 @@ def command(action, value):
         if cmd in _queue:       # mai consegnato: non deve partire piu' tardi, a sorpresa
             _queue.remove(cmd)
     if ok is None:
-        raise fs.HttpError(504, "L'app HomeLhub del telefono non ha risposto")
+        raise HttpError(504, "L'app HomeLhub del telefono non ha risposto")
     if not ok:
-        raise fs.HttpError(409, "Il lettore ha rifiutato il comando")
+        raise HttpError(409, "Il lettore ha rifiutato il comando")
     return True
+
+
+# ------------------------------------------------------------------ senza l'app: solo il volume
+def _run(cmd):
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout
+
+
+def _music_stream():
+    if not shutil.which("termux-volume"):
+        return None
+    try:
+        streams = json.loads(_run(["termux-volume"]))
+    except Exception:
+        return None
+    return next((s for s in streams if s.get("stream") == "music" and s.get("max_volume")), None)
+
+
+def media_status():
+    from_app = status()
+    if from_app:
+        return from_app
+    m = _music_stream()
+    pct = round(m["volume"] / m["max_volume"] * 100) if m else None
+    return {
+        "available": False,
+        "reason": "Per i controlli completi serve l'app HomeLhub su questo telefono, con l'accesso alle notifiche: qui si regola solo il volume.",
+        "player": None, "state": "none",
+        "title": None, "artist": None, "album": None, "position_s": None, "length_s": None,
+        "can": {"play_pause": False, "next": False, "previous": False, "volume": pct is not None, "mute": False},
+        "volume_percent": pct, "muted": None,
+    }
+
+
+def media_command(action, value):
+    if command(action, value):
+        return {"ok": True}
+    if action != "volume":
+        raise HttpError(501, "Serve l'app HomeLhub attiva su questo telefono: senza si regola solo il volume")
+    try:
+        pct = max(0, min(100, int(value)))
+    except (TypeError, ValueError):
+        raise HttpError(400, "Serve value tra 0 e 100")
+    m = _music_stream()
+    if not m:
+        raise HttpError(503, "termux-volume non disponibile (serve Termux:API)")
+    _run(["termux-volume", "music", str(round(pct / 100 * m["max_volume"]))])
+    return {"ok": True}
+
+
+def setup(ctx):
+    ctx.get("/media/status", lambda req: media_status())
+    ctx.get("/media/art", lambda req: Data(art(req.get("key")), "image/jpeg"))
+    ctx.post("/media/command", lambda req: media_command(req.get("action"), req.get("value", None)))
+    ctx.post("/media/session", receive)
+    ctx.get("/media/commands", lambda req: commands(req.get("wait", None)))

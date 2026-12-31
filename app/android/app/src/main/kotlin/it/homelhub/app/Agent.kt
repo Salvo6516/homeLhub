@@ -4,6 +4,24 @@ import android.content.Context
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.X509TrustManager
+
+/** Accetta solo il certificato con l'impronta salvata nell'app: come connection.dart. */
+private class Pinned(private val fingerprint: String) : X509TrustManager {
+    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+        val found = MessageDigest.getInstance("SHA-256").digest(chain[0].encoded)
+            .joinToString("") { "%02x".format(it) }
+        if (found != fingerprint) throw CertificateException("Impronta diversa da quella salvata")
+    }
+    override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) =
+        throw CertificateException()
+    override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
+}
 
 /** Richieste all'agent di questo telefono, scelto nell'app ("questo telefono"). */
 class Agent(private val context: Context) {
@@ -16,7 +34,15 @@ class Agent(private val context: Context) {
         val token = prefs.getString("token", "") ?: ""
         val port = prefs.getInt("port", 8000)
         if (host.isEmpty() || token.isEmpty()) return null
-        val c = URL("http://$host:$port$path").openConnection() as HttpURLConnection
+        val scheme = if (prefs.getBoolean("secure", false)) "https" else "http"
+        val address = if (':' in host) "[$host]" else host
+        val c = URL("$scheme://$address:$port$path").openConnection() as HttpURLConnection
+        val fingerprint = prefs.getString("fingerprint", null)
+        if (c is HttpsURLConnection && fingerprint != null) {
+            c.sslSocketFactory = SSLContext.getInstance("TLS")
+                .apply { init(null, arrayOf(Pinned(fingerprint)), null) }.socketFactory
+            c.setHostnameVerifier { _, _ -> true }     // lo identifica l'impronta, non il nome
+        }
         try {
             c.connectTimeout = 4000
             c.readTimeout = readTimeoutMs

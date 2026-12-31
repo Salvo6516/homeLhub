@@ -180,7 +180,7 @@ void main() {
               ? http.Response(jsonEncode(_stats(34, battery: r.url.host == 'b' ? 9 : 80)), 200)
               : http.Response('{"detail": "Not Found"}', 404)));
 
-  Device device(String id) => Device(id: id, name: 'nome-$id', host: id, token: 't', features: const [], color: id.codeUnitAt(0) - 97);
+  Device device(String id) => Device(id: id, name: 'nome-$id', host: id, token: 't', features: const ['stats'], color: id.codeUnitAt(0) - 97);
 
   for (final width in [360.0, 1280.0]) {
     testWidgets('iniziale a $width: umori, primo piano, puntina', (t) async {
@@ -259,7 +259,7 @@ void main() {
       DeviceStore fresh() => DeviceStore(
           storage: _Memory(jsonEncode([
             for (final id in ['a', 'b', 'c'])
-              Device(id: id, name: 'portatile-del-soggiorno-$id', host: id, token: 't', features: const ['media']).toJson()
+              Device(id: id, name: 'portatile-del-soggiorno-$id', host: id, token: 't', features: const ['stats', 'media']).toJson()
           ])),
           client: MockClient((r) async => r.url.host == 'c'
               ? throw const SocketException('spento')

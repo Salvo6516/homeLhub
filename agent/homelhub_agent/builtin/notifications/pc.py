@@ -1,8 +1,5 @@
 """
-Fase 7 (PC) - notifiche in arrivo sul desktop.
-
-Endpoint (stesso token degli altri):  GET /notifications
-Stesso formato dell'agent Android: {available, reason, updated_s_ago, items:[{app,title,text,time}]}
+Notifiche in arrivo sul desktop. GET /notifications, stesso formato su tutti i sistemi: {available, reason, updated_s_ago, items:[{app,title,text,time}]}
 
 Linux:   si ascoltano le chiamate Notify sul bus D-Bus della sessione utente (busctl monitor):
          funziona con qualsiasi ambiente grafico, ma vede solo le notifiche arrivate DOPO l'avvio dell'agent.
@@ -12,20 +9,14 @@ Le notifiche restano solo in memoria (ultime 50).
 """
 import asyncio
 import json
-import platform
 import shutil
 import subprocess
 import threading
 import time
 from collections import deque
 
-from fastapi import APIRouter, Depends
+from ...system import SYSTEM, session_env, wait
 
-from fileshare import require_token
-from media import _env
-
-router = APIRouter(prefix="/notifications", dependencies=[Depends(require_token)])
-SYSTEM = platform.system()
 MATCH = "type='method_call',interface='org.freedesktop.Notifications',member='Notify'"
 
 _items = deque(maxlen=50)
@@ -53,7 +44,7 @@ def _monitor():
         try:
             p = subprocess.Popen(
                 ["busctl", "--user", "monitor", "--json=short", "--match", MATCH],
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=_env())
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=session_env())
         except OSError as e:
             _state.update(running=False, reason=f"busctl non avviabile: {e}")
             time.sleep(30)
@@ -70,13 +61,6 @@ def _monitor():
                 _state["last"] = time.time()
         _state.update(running=False, reason="Monitor D-Bus terminato, riprovo")
         time.sleep(5)
-
-
-if SYSTEM == "Linux":
-    if shutil.which("busctl"):
-        threading.Thread(target=_monitor, daemon=True, name="notif-monitor").start()
-    else:
-        _state["reason"] = "busctl non trovato (serve systemd)"
 
 
 # ------------------------------------------------------------------ Windows
@@ -129,17 +113,22 @@ async def _win_status():
     return _win["answer"]
 
 
-# ------------------------------------------------------------------ endpoint
-@router.get("")
-async def status():
-    if SYSTEM == "Windows":
-        return await _win_status()
-    if SYSTEM != "Linux":
-        return {"available": False, "reason": "Notifiche non ancora supportate su questo sistema.",
-                "updated_s_ago": None, "items": []}
+# ------------------------------------------------------------------ richieste
+def status(req):
+    if SYSTEM == "windows":
+        return wait(_win_status(), 30)
     ok = _state["running"]
     with _lock:
         items = list(_items)
     last = _state["last"]
     return {"available": ok, "reason": None if ok else (_state["reason"] or "Monitor non attivo"),
             "updated_s_ago": None if last is None else round(time.time() - last), "items": items}
+
+
+def setup(ctx):
+    ctx.get("/notifications", status)
+    if SYSTEM == "linux":
+        if shutil.which("busctl"):
+            ctx.background(_monitor)
+        else:
+            _state["reason"] = "busctl non trovato (serve systemd)"

@@ -1,0 +1,14 @@
+{
+  "id": "dashboard",
+  "name": "Stato",
+  "version": "1.0.0",
+  "description": "CPU, memoria, dischi, GPU, temperatura e batteria",
+  "systems": [
+    "linux",
+    "windows",
+    "android"
+  ],
+  "provides": [
+    "stats"
+  ]
+}

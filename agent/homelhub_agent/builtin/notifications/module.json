@@ -1,0 +1,14 @@
+{
+  "id": "notifications",
+  "name": "Notifiche",
+  "version": "1.0.0",
+  "description": "Le notifiche arrivate sul dispositivo",
+  "systems": [
+    "linux",
+    "windows",
+    "android"
+  ],
+  "provides": [
+    "notifications"
+  ]
+}

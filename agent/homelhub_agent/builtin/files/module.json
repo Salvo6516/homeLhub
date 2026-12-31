@@ -1,0 +1,14 @@
+{
+  "id": "files",
+  "name": "File",
+  "version": "1.0.0",
+  "description": "Le cartelle condivise: sfogliare, cercare, scaricare, modificare",
+  "systems": [
+    "linux",
+    "windows",
+    "android"
+  ],
+  "provides": [
+    "files"
+  ]
+}

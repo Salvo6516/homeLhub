@@ -115,12 +115,18 @@ class Watch {
   final Set<String> _told = {};
   int? _notes;
 
-  List<String> online(Vitals v) {
+  /// [v] manca se il dispositivo risponde ma non da' misure.
+  List<String> online(Vitals? v) {
     final out = <String>[];
     if (down) out.add('è di nuovo raggiungibile');
     down = false;
     downSince = null;
     _misses = 0;
+    if (v == null) {
+      history.clear();
+      strained = false;
+      return out;
+    }
 
     final h = v.headline.value;
     if (h != null) {

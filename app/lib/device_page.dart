@@ -5,6 +5,8 @@ import 'devices.dart';
 import 'files_page.dart';
 import 'palette.dart';
 import 'panels.dart';
+import 'phone.dart';
+import 'trust.dart';
 import 'ui/fields.dart';
 import 'ui/kit.dart';
 import 'ui/theme.dart';
@@ -133,6 +135,19 @@ class _DevicePageState extends State<DevicePage> {
   void _edit(Device d) => Navigator.of(context)
       .push(MaterialPageRoute<void>(builder: (_) => DeviceForm(store: widget.store, device: d)));
 
+  Future<void> _secure(Device d) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final next = await establish(context, d);
+      if (next == null || !next.secure) return;
+      await widget.store.put(next);
+      await Phone.sync(next);
+      messenger.showSnackBar(const SnackBar(content: Text('Connessione cifrata attiva')));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('Operazione non riuscita: $e')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: widget.store,
@@ -159,7 +174,7 @@ class _DevicePageState extends State<DevicePage> {
                   'files' => FilesPage(key: ValueKey(d.id), store: store, device: d),
                   'media' => _Panel(device: d, state: s, child: MediaPanel(store: store, device: d)),
                   'notifications' => _Panel(device: d, state: s, child: NotificationsPanel(store: store, device: d)),
-                  _ => _Status(store: store, device: d, state: s, onEdit: () => _edit(d)),
+                  _ => _Status(store: store, device: d, state: s, onEdit: () => _edit(d), onSecure: () => _secure(d)),
                 },
                 bottomNavigationBar: pages.length < 2
                     ? null
@@ -197,7 +212,8 @@ class _Back extends StatelessWidget {
 }
 
 class _Status extends StatelessWidget {
-  const _Status({required this.store, required this.device, required this.state, required this.onEdit});
+  const _Status({required this.store, required this.device, required this.state, required this.onEdit, required this.onSecure});
+  final VoidCallback onSecure;
   final DeviceStore store;
   final Device device;
   final DeviceState state;
@@ -210,6 +226,7 @@ class _Status extends StatelessWidget {
     final facts = [
       if (v != null) cpuDetails(v.cpu),
       if (state.watch.strained) 'sotto sforzo',
+      if (v != null && !device.secure) 'non cifrata',
       // Spazi fissi dentro ogni voce: si va a capo solo tra una e l'altra.
     ].where((x) => x.isNotEmpty).join(' · ').replaceAll(RegExp('(?<!·) (?!·)'), '\u00a0');
     final all = v?.all ?? const <Vital>[];
@@ -246,7 +263,17 @@ class _Status extends StatelessWidget {
               ]),
             )
           : null;
-      final log = EventLog('Oggi qui', store: store, device: device);
+      final log = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (state.live && state.canSecure)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+            child: Wrap(spacing: 14, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              Text('Ora questo agent sa cifrare la connessione.', style: typed(16, color: p.ink, bold: false)),
+              OutlinedButton(onPressed: onSecure, child: const Text('Attiva')),
+            ]),
+          ),
+        EventLog('Oggi qui', store: store, device: device),
+      ]);
       return ColoredBox(
         color: fieldColors(p, device, state).back, // dietro la barra di stato del telefono
         child: SafeArea(

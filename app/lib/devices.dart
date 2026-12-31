@@ -1,23 +1,28 @@
 // Elenco dei dispositivi e lettura periodica di /stats.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show TlsException;
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'connection.dart';
 import 'storage.dart';
 import 'transfers.dart';
 import 'vitals.dart';
 
 class Device {
   Device({required this.id, required this.name, required this.host, this.port = 8000, required this.token,
-      this.type, this.color, this.features, this.enabled = true});
+      this.secure = false, this.fingerprint, this.type, this.color, this.features, this.enabled = true});
 
   factory Device.fromJson(Map<String, dynamic> j) => Device(
       id: j['id'], name: j['name'], host: j['host'], port: j['port'] ?? 8000, token: j['token'] ?? '',
+      secure: j['secure'] == true, fingerprint: j['fingerprint'],
       type: j['type'], color: j['color'], features: (j['features'] as List?)?.cast<String>(), enabled: j['enabled'] ?? true);
 
   final String id, name, host, token;
   final int port;
+  final bool secure; // false = agent di prima della cifratura
+  final String? fingerprint; // del certificato; null se lo riconosce il sistema
   final String? type; // linux, windows, android: lo dice l'agent
   final int? color; // posizione nella palette, o colore libero da 0xFF000000 in su
   final List<String>? features;
@@ -27,14 +32,18 @@ class Device {
   bool has(String feature) => features?.contains(feature) ?? true;
 
   Device copyWith({String? type, int? color, List<String>? features}) => Device(
-      id: id, name: name, host: host, port: port, token: token,
+      id: id, name: name, host: host, port: port, token: token, secure: secure, fingerprint: fingerprint,
       type: type ?? this.type, color: color ?? this.color, features: features ?? this.features, enabled: enabled);
 
+  Device withConnection({required bool secure, String? fingerprint}) =>
+      Device.fromJson({...toJson(), 'secure': secure, 'fingerprint': fingerprint});
+
   Map<String, dynamic> toJson() => {'id': id, 'name': name, 'host': host, 'port': port, 'token': token,
+        'secure': secure, 'fingerprint': fingerprint,
         'type': type, 'color': color, 'features': features, 'enabled': enabled};
 
   Uri uri(String path, [Map<String, String>? query]) =>
-      Uri(scheme: 'http', host: host, port: port, path: path, queryParameters: query);
+      Uri(scheme: secure ? 'https' : 'http', host: host, port: port, path: path, queryParameters: query);
   Map<String, String> get headers => {'Authorization': 'Bearer $token'};
 }
 
@@ -49,7 +58,7 @@ class AgentException implements Exception {
 /// Per copie e spostamenti: l'agent risponde solo a lavoro finito.
 const longTimeout = Duration(minutes: 30);
 
-enum Status { pending, online, auth, error, offline }
+enum Status { pending, online, auth, identity, error, offline }
 
 class DeviceState {
   Status status = Status.pending;
@@ -57,6 +66,7 @@ class DeviceState {
   Map<String, dynamic>? stats;
   bool busy = false;
   bool described = false;
+  bool canSecure = false; // non cifrata, ma l'agent saprebbe farlo
   int? notifications; // null = non note
   int polls = 0;
   Map<String, dynamic>? media;
@@ -64,6 +74,8 @@ class DeviceState {
   bool seen = false; // ha risposto almeno una volta da quando l'app e' aperta
   final watch = Watch();
 
+  /// Risponde. Senza il modulo dello stato non ha misure, ma e' acceso lo stesso.
+  bool get live => status == Status.online;
   Vitals? get vitals => status == Status.online && stats != null ? Vitals(stats!) : null;
   bool get playing =>
       status == Status.online &&
@@ -73,13 +85,14 @@ class DeviceState {
 
 class DeviceStore extends ChangeNotifier {
   DeviceStore({http.Client? client, DeviceStorage? storage})
-      : _client = client ?? http.Client(),
-        storage = storage ?? DeviceStorage.forPlatform();
+      : storage = storage ?? DeviceStorage.forPlatform() {
+    _client = client ?? agentClient(_pinsOf);
+  }
 
   static const interval = Duration(seconds: 3);
   static const timeout = Duration(seconds: 3);
 
-  final http.Client _client;
+  late final http.Client _client;
   final DeviceStorage storage;
   late final transfers = Transfers(_client);
   final Map<String, DeviceState> _states = {};
@@ -89,6 +102,11 @@ class DeviceStore extends ChangeNotifier {
   String? storageError;
   Timer? _timer;
   bool _disposed = false;
+
+  Iterable<String> _pinsOf(String host, int port) => [
+        for (final d in devices)
+          if (d.port == port && d.host.toLowerCase() == host.toLowerCase()) ?d.fingerprint
+      ];
 
   DeviceState stateOf(Device d) => _states.putIfAbsent(d.id, DeviceState.new);
 
@@ -184,7 +202,11 @@ class DeviceStore extends ChangeNotifier {
           : next.any((x) => x.id == d.id)
               ? '${d.id}-${next.length}'
               : d.id;
-      final device = Device.fromJson({...d.toJson(), 'id': id});
+      var device = Device.fromJson({...d.toJson(), 'id': id});
+      // Un'esportazione vecchia non deve togliere la cifratura gia' attiva.
+      if (i >= 0 && next[i].secure && !d.secure && next[i].host == d.host && next[i].port == d.port) {
+        device = device.withConnection(secure: true, fingerprint: next[i].fingerprint);
+      }
       if (i >= 0) {
         next[i] = device;
         updated++;
@@ -212,20 +234,32 @@ class DeviceStore extends ChangeNotifier {
     if (!d.enabled || s.busy) return;
     s.busy = true;
     try {
-      final r = await _client.get(d.uri('/stats'), headers: d.headers).timeout(timeout);
+      // Dopo un errore si richiede anche cosa sa fare: i moduli possono essere cambiati.
+      final measures = (devices.where((x) => x.id == d.id).firstOrNull ?? d).has('stats');
+      final r = await _client.get(d.uri(measures ? '/stats' : '/info'), headers: d.headers).timeout(timeout);
       s.detail = null;
       if (r.statusCode == 200) {
-        s.stats = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+        final body = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+        s.stats = measures ? body : null;
         s.status = Status.online;
+      } else if (measures && r.statusCode == 404) {
+        s.stats = null; // modulo spento da poco: lo dira' /info
+        s.status = Status.online;
+        s.described = false;
       } else if (r.statusCode == 401) {
         s.status = Status.auth;
       } else {
         s.status = Status.error;
-        s.detail = 'HTTP ${r.statusCode}';
+        s.canSecure = r.statusCode == 426;
+        s.detail = s.canSecure ? 'accetta solo connessioni cifrate' : 'HTTP ${r.statusCode}';
       }
     } on TimeoutException {
       s.status = Status.offline;
-      s.detail = 'Nessuna risposta: Tailscale è attivo su entrambi?';
+      s.detail = 'Nessuna risposta: i due dispositivi sono sulla stessa rete?';
+    } on IdentityException {
+      s.status = Status.identity;
+    } on TlsException {
+      s.status = Status.identity;
     } catch (e) {
       s.status = Status.offline;
       s.detail = '$e';
@@ -233,10 +267,13 @@ class DeviceStore extends ChangeNotifier {
       s.busy = false;
     }
     final v = s.vitals;
-    if (v != null) {
+    if (s.live) {
       _tell(d, s.watch.online(v));
       s.seen = true;
-    } else if (s.status == Status.offline) {
+    } else {
+      s.described = false;
+    }
+    if (s.status == Status.offline) {
       _tell(d, s.watch.offline(known: s.seen));
     }
     _changed();
@@ -289,6 +326,7 @@ class DeviceStore extends ChangeNotifier {
     s.described = true;
     try {
       final r = await request(d, '/info');
+      s.canSecure = !d.secure && r['tls'] is Map && (r['tls'] as Map)['fingerprint'] != null;
       final features = r['features'];
       if (features is! List) return;
       final next = [

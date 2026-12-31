@@ -1,0 +1,14 @@
+{
+  "id": "media",
+  "name": "Media",
+  "version": "1.0.0",
+  "description": "Brano in riproduzione, comandi del lettore e volume",
+  "systems": [
+    "linux",
+    "windows",
+    "android"
+  ],
+  "provides": [
+    "media"
+  ]
+}

@@ -11,7 +11,8 @@ Mood moodOf(Device d, DeviceState s) {
   final v = s.vitals;
   if (v == null) {
     return switch (s.status) {
-      Status.pending || Status.online => Mood.waiting,
+      Status.online => s.media?['state'] == 'playing' ? Mood.music : Mood.awake,
+      Status.pending => Mood.waiting,
       Status.offline => Mood.asleep,
       _ => Mood.unsure,
     };
@@ -35,6 +36,7 @@ String trouble(Device d, DeviceState s) => !d.enabled
         Status.online => '',
         Status.pending => 'mi collego…',
         Status.auth => 'token errato',
+        Status.identity => 'identità da confermare',
         Status.error => 'errore: ${s.detail ?? 'sconosciuto'}',
         Status.offline => s.seen && s.watch.downSince != null
             ? 'non risponde da ${ago(s.watch.downSince!)}'
@@ -48,7 +50,7 @@ String uptime(num s) {
 
 /// Colori di un campo: quello del dispositivo, o la superficie se non risponde.
 ({Color back, Color ink, Color tape}) fieldColors(AppPalette p, Device d, DeviceState s) {
-  if (s.vitals == null || !d.enabled) {
+  if (!s.live || !d.enabled) {
     return (back: p.surf, ink: p.legible(p.dim, from: p.surf), tape: p.legible(p.dim, from: p.surf));
   }
   final back = p.device(d.color);
@@ -136,7 +138,7 @@ class DeviceField extends StatelessWidget {
                       const SizedBox(height: 10),
                       Text(
                           v == null
-                              ? sick
+                              ? (sick.isEmpty ? 'acceso' : sick)
                               : [
                                   if (v.os.isNotEmpty) v.os,
                                   if (v.uptime > 0) 'acceso da ${uptime(v.uptime).replaceAll(' ', '\u00a0')}',
@@ -177,6 +179,10 @@ class DeviceField extends StatelessWidget {
                         ? 'Per riattivarlo aprilo e premi Modifica.'
                         : state.status == Status.auth
                             ? 'Aprilo e correggi il token da Modifica.'
+                            : state.status == Status.identity
+                                ? 'Il certificato non è quello salvato: non gli ho mandato nulla. Aprilo, premi Modifica e poi Salva per controllarlo.'
+                            : state.status == Status.error && state.canSecure
+                            ? 'Aprilo, premi Modifica e poi Salva per attivare la cifratura.'
                             : state.status == Status.offline
                                 ? (state.detail ?? '')
                                 : '',
@@ -191,7 +197,7 @@ class DeviceField extends StatelessWidget {
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: name), const SizedBox(width: 10), face]),
               const SizedBox(height: 12),
               if (v == null)
-                Text(sick, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: ink))
+                Text(sick.isEmpty ? 'acceso' : sick, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: ink))
               else
                 Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                   SizedBox(width: 82, child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.bottomLeft, child: number(52))),

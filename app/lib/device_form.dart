@@ -1,13 +1,17 @@
+import 'dart:io' show InternetAddress, InternetAddressType;
 import 'package:material_ui/material_ui.dart';
 import 'appearance.dart';
+import 'connection.dart';
 import 'devices.dart';
 import 'phone.dart';
 import 'qr.dart';
+import 'trust.dart';
 import 'ui/icons.dart';
 import 'ui/kit.dart';
 
 String? validateHost(String? v) =>
-    RegExp(r'^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$').hasMatch(v?.trim() ?? '')
+    RegExp(r'^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$').hasMatch(v?.trim() ?? '') ||
+            InternetAddress.tryParse(v?.trim() ?? '')?.type == InternetAddressType.IPv6
         ? null
         : 'Solo IP o nome, senza http:// né porta';
 
@@ -33,6 +37,7 @@ class _DeviceFormState extends State<DeviceForm> {
   late final _port = TextEditingController(text: '${widget.device?.port ?? 8000}');
   late final _token = TextEditingController(text: widget.device?.token);
   bool _busy = false;
+  ({String host, int port, String? fingerprint})? _scanned;
   late int? _color = widget.device?.color;
   late bool _enabled = widget.device?.enabled ?? true;
 
@@ -66,11 +71,13 @@ class _DeviceFormState extends State<DeviceForm> {
     _host.text = p.host;
     _port.text = '${p.port}';
     _token.text = p.token;
+    _scanned = (host: p.host, port: p.port, fingerprint: p.fingerprint);
   }
 
-  void _save() {
+  Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
-    final d = Device(
+    final old = widget.device;
+    var d = Device(
       id: widget.device?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
       name: _name.text.trim(),
       host: _host.text.trim(),
@@ -80,8 +87,27 @@ class _DeviceFormState extends State<DeviceForm> {
       enabled: _enabled,
       type: widget.device?.type,
       features: widget.device?.features,
+      secure: old?.secure ?? true,
+      fingerprint: old?.fingerprint,
     );
-    _run(() async {
+    // Indirizzo nuovo, o connessione da migliorare o da riconfermare: prima si guarda chi c'e'.
+    final same = old != null && old.host == d.host && old.port == d.port;
+    if (d.enabled && (!same || !old.secure || widget.store.stateOf(old).status == Status.identity || _scanned != null)) {
+      final s = _scanned;
+      setState(() => _busy = true);
+      Device? checked;
+      try {
+        checked = await establish(context, d,
+            expected: s != null && s.host == d.host && s.port == d.port ? s.fingerprint : null);
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Controllo non riuscito: $e')));
+      }
+      if (!mounted) return;
+      setState(() => _busy = false);
+      if (checked == null) return;
+      d = checked;
+    }
+    await _run(() async {
       await widget.store.put(d);
       await Phone.sync(d);
     });
@@ -146,9 +172,19 @@ class _DeviceFormState extends State<DeviceForm> {
                     label: const Text('Inquadra il codice QR')),
               ),
             _field('Nome', _name, validateRequired),
-            _field('IP Tailscale o nome MagicDNS', _host, validateHost),
+            _field('Indirizzo IP o nome', _host, validateHost),
             _field('Porta', _port, validatePort, keyboard: TextInputType.number),
             _field('Token', _token, validateRequired, secret: true),
+            if (widget.device case final d?)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                    !d.secure
+                        ? 'Connessione non cifrata. Premi Salva per controllare se si può attivare.'
+                        : d.fingerprint == null
+                            ? 'Connessione cifrata, con un certificato riconosciuto.'
+                            : 'Connessione cifrata. Impronta:\n${prettyFingerprint(d.fingerprint!)}'),
+              ),
             ToggleRow(
               title: 'Attivo',
               detail: "Se spento, l'app non lo interroga",

@@ -148,7 +148,7 @@ class Welcome extends StatelessWidget {
 /// Chi sta nel campo grande: quello fissato, poi chi e' sotto sforzo, poi l'ultimo aperto.
 Device featured(DeviceStore store, Settings settings) {
   final all = store.devices;
-  bool online(Device d) => d.enabled && store.stateOf(d).vitals != null;
+  bool online(Device d) => d.enabled && store.stateOf(d).live;
   return all.where((d) => d.id == settings.pinned).firstOrNull ??
       all.where((d) => online(d) && store.stateOf(d).watch.strained).firstOrNull ??
       all.where((d) => online(d) && d.id == settings.last).firstOrNull ??
@@ -223,7 +223,7 @@ class HomePage extends StatelessWidget {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Face(Mood.waiting, size: 72),
             SizedBox(height: 24),
-            Text('Qui non abita ancora nessuno. Aggiungi il primo dispositivo con IP e token.', textAlign: TextAlign.center),
+            Text('Qui non abita ancora nessuno. Aggiungi il primo dispositivo con indirizzo e token.', textAlign: TextAlign.center),
           ]),
         ),
       );
@@ -267,7 +267,7 @@ class HomePage extends StatelessWidget {
                         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                           // Chi dorme occupa meno spazio di chi ha qualcosa da dire.
                           for (final d in others)
-                            Expanded(flex: store.stateOf(d).vitals != null && d.enabled ? 2 : 1, child: small(d)),
+                            Expanded(flex: store.stateOf(d).live && d.enabled ? 2 : 1, child: small(d)),
                         ]),
                       ),
                   ]),

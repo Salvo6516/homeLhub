@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import fileops as ops
+from homelhub_agent.builtin.files import fileops as ops
 
 
 class FileOps(unittest.TestCase):

@@ -13,7 +13,8 @@ class Phone {
       await _channel.invokeMapMethod<String, dynamic>('status') ?? {};
 
   static Future<void> use(Device d) => _channel.invokeMethod(
-      'configure', {'id': d.id, 'host': d.host, 'port': d.port, 'token': d.token});
+      'configure', {'id': d.id, 'host': d.host, 'port': d.port, 'token': d.token,
+    'secure': d.secure, 'fingerprint': d.fingerprint});
 
   static Future<void> clear() => _channel.invokeMethod('clear');
   static Future<void> openSettings() => _channel.invokeMethod('openSettings');

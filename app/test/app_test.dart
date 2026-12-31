@@ -104,6 +104,8 @@ void main() {
     expect(validateHost('pclinux.tail.ts.net'), isNull);
     expect(validateHost('http://100.64.0.11'), isNotNull);
     expect(validateHost('100.64.0.11:8000'), isNotNull);
+    expect(validateHost('fd7a:115c::1'), isNull);
+    expect(Device(id: '1', name: '', host: 'fd7a::1', token: '', secure: true).uri('/x').toString(), 'https://[fd7a::1]:8000/x');
     expect(validatePort('70000'), isNotNull);
   });
 

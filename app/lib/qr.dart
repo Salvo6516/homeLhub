@@ -1,9 +1,10 @@
 // Abbinamento con il codice QR mostrato da agent/qr.py.
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'connection.dart';
 import 'ui/kit.dart';
 
-typedef Pairing = ({String name, String host, int port, String token});
+typedef Pairing = ({String name, String host, int port, String token, String? fingerprint});
 
 /// null se il codice non e' di HomeLhub o e' incompleto.
 Pairing? parsePairing(String? text) {
@@ -12,9 +13,12 @@ Pairing? parsePairing(String? text) {
   final q = u.queryParameters;
   final host = q['host'] ?? '', token = q['token'] ?? '';
   final port = int.tryParse(q['port'] ?? '');
-  if (!RegExp(r'^[A-Za-z0-9.-]+$').hasMatch(host) || token.isEmpty) return null;
+  if (!RegExp(r'^[A-Za-z0-9.:-]+$').hasMatch(host) || token.isEmpty) return null;
   if (port == null || port < 1 || port > 65535) return null;
-  return (name: q['name'] ?? '', host: host, port: port, token: token);
+  // Presente ma illeggibile: meglio rifiutare che ignorarla.
+  final fp = cleanFingerprint(q['fp']);
+  if (q['fp'] != null && fp == null) return null;
+  return (name: q['name'] ?? '', host: host, port: port, token: token, fingerprint: fp);
 }
 
 class ScanPage extends StatefulWidget {

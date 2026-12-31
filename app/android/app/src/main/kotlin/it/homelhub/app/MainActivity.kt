@@ -38,6 +38,8 @@ class MainActivity : FlutterActivity() {
                             .putString("host", call.argument<String>("host"))
                             .putInt("port", call.argument<Int>("port") ?: 8000)
                             .putString("token", call.argument<String>("token"))
+                            .putBoolean("secure", call.argument<Boolean>("secure") ?: false)
+                            .putString("fingerprint", call.argument<String>("fingerprint"))
                             .remove("last").apply()
                         result.success(null)
                     }

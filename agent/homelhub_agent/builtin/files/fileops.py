@@ -1,5 +1,5 @@
 """
-Fase 13 - operazioni sui file, uguali per l'agent dei PC e per quello Android (solo libreria standard).
+Operazioni sui file: percorsi, permessi, cestino, ricerca e miniature.
 
     GET  /files/search?root&path&q           nomi che contengono q, anche nelle sottocartelle
     GET  /files/thumb?root&path              miniatura JPEG (serve Pillow, altrimenti 501)
@@ -11,7 +11,7 @@ Fase 13 - operazioni sui file, uguali per l'agent dei PC e per quello Android (s
     POST /files/trash/empty?root             elimina davvero
 
 Tutto cio' che modifica, caricamenti compresi, funziona solo nelle cartelle elencate in
-"writable_dirs" di agent_config.json (nomi presi da shared_dirs). Nessuna operazione sovrascrive.
+"writable_dirs" della configurazione (nomi presi da shared_dirs). Nessuna operazione sovrascrive.
 """
 import contextlib
 import errno
@@ -28,17 +28,13 @@ import unicodedata
 from collections import deque
 from pathlib import Path
 
+from ...core import HttpError as FileError
+
 TRASH = ".homelhub-trash"       # dentro la cartella condivisa: spostarci un file e' immediato
 MAX_RESULTS = 300
 SEARCH_SECONDS = 8              # l'app aspetta 15 s
 MAX_IMAGE = 50 * 1024 * 1024
 _thumbs = threading.Semaphore(2)
-
-
-class FileError(Exception):
-    def __init__(self, code, detail):
-        super().__init__(detail)
-        self.code, self.detail = code, detail
 
 
 @contextlib.contextmanager
@@ -87,8 +83,8 @@ def require_write(cfg, root):
     if root not in cfg["shared_dirs"]:
         raise FileError(404, "Cartella condivisa sconosciuta")
     if not writable(cfg, root):
-        raise FileError(403, f'"{root}" e\' in sola lettura: aggiungila a writable_dirs in '
-                             "agent_config.json e riavvia l'agent")
+        raise FileError(403, f'"{root}" e\' in sola lettura: aggiungila a writable_dirs nella '
+                             "configurazione dell'agent e riavvialo")
 
 
 def roots(cfg):
@@ -420,7 +416,7 @@ def thumb(cfg, root, rel):
             raise FileError(415, "Anteprima non disponibile")
 
 
-# Le stesse voci per i due agent: q contiene i parametri dell'indirizzo.
+# q contiene i parametri dell'indirizzo.
 ROUTES = {
     ("GET", "/files/search"): lambda c, q: search(c, q.get("root", ""), q.get("path", ""), q.get("q", "")),
     ("GET", "/files/trash"): lambda c, q: trash_list(c, q.get("root", "")),

@@ -1,23 +1,15 @@
 """Dalla radice del repository: agent/.venv/bin/python -m unittest discover -s agent"""
-import sys
 import tempfile
-import types
 import unittest
 from pathlib import Path
 from unittest import mock
 
-try:
-    # Quello vero creerebbe agent_config.json: qui basta il nome.
-    with mock.patch.dict(sys.modules, {"fileshare": types.SimpleNamespace(require_token=lambda: None)}):
-        import media
-except ImportError:
-    media = None        # Termux: niente FastAPI
-import media_lite
+from homelhub_agent.builtin.media import android as media_lite, pc as media
+from homelhub_agent.core import HttpError
 
 A, B = b"\xff\xd8\xff" + b"A" * 50, b"\x89PNG" + b"B" * 50
 
 
-@unittest.skipIf(media is None, "serve FastAPI")
 class Covers(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -45,15 +37,18 @@ class Covers(unittest.TestCase):
             return 0, self.urls[player]
         return 0, f"{player}\tT\tA\tL\t1000000" if what == "metadata" else "1"
 
+    def art(self, key=None):
+        return media.art({"key": key} if key else {}).body
+
     def test_due_lettori(self):
         key = media._lin_status("spotify")["art"]
         other = media._lin_status()["art"]          # il mini-player non indica il lettore: prende VLC
         self.assertNotEqual(key, other)
-        self.assertEqual(media.art(key).body, A)
-        self.assertEqual(media.art(other).body, B)
-        self.assertEqual(media.art().body, B)       # app vecchia: l'ultima
-        with self.assertRaises(media.HTTPException):
-            media.art("sconosciuta")
+        self.assertEqual(self.art(key), A)
+        self.assertEqual(self.art(other), B)
+        self.assertEqual(self.art(), B)       # app vecchia: l'ultima
+        with self.assertRaises(HttpError):
+            self.art("sconosciuta")
 
     def test_cache(self):
         with mock.patch.object(media, "_set_art", wraps=media._set_art) as reads:
@@ -68,7 +63,7 @@ class Covers(unittest.TestCase):
         self.assertEqual(len(media._arts), media.KEEP_ART)
         self.assertNotIn(first, media._arts)
         self.assertEqual(media._lin_status("spotify")["art"], first)    # scaduta: si rilegge
-        self.assertEqual(media.art(first).body, A)
+        self.assertEqual(self.art(first), A)
 
 
 class CoversAndroid(unittest.TestCase):
@@ -76,7 +71,7 @@ class CoversAndroid(unittest.TestCase):
         with mock.patch.dict(media_lite._session, data={"art": "k"}, art=A, at=media_lite.time.monotonic()):
             self.assertEqual(media_lite.art("k"), A)
             self.assertEqual(media_lite.art(), A)
-            with self.assertRaises(media_lite.fs.HttpError):
+            with self.assertRaises(HttpError):
                 media_lite.art("vecchia")       # il brano e' cambiato nel frattempo
 
 
