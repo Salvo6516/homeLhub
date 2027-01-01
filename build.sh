@@ -31,7 +31,7 @@ find "$WORK" -mindepth 1 -maxdepth 1 ! -name app -exec rm -rf {} +
 find "$WORK/app" -mindepth 1 -maxdepth 1 ! -name build ! -name .dart_tool -exec rm -rf {} +
 tar -C "$ROOT" --exclude=app/build --exclude=app/.dart_tool --exclude=ephemeral --exclude=.gradle \
     --exclude=local.properties --exclude=.flutter-plugins-dependencies --exclude=.venv --exclude=__pycache__ \
-    -cf - app agent | tar -xf - -C "$WORK"
+    -cf - app agent LICENSE | tar -xf - -C "$WORK"
 
 echo "== Controlli e APK =="
 cd "$WORK/app"
