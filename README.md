@@ -348,3 +348,13 @@ WIN=utente@indirizzo bash build.sh                           # APK, installer e 
 ```
 
 L'installer di Windows si compila su un PC Windows raggiunto via SSH: vedi i commenti in `build.sh`.
+
+## Licenza
+
+Copyright (C) 2026-2027 Salvo6516
+
+HomeLhub è software libero, con licenza [GNU GPL](LICENSE) versione 3 o, a tua scelta, successiva. Puoi usarlo, modificarlo e ridistribuirlo; se ne distribuisci una versione modificata, devi darne anche il codice con la stessa licenza. È fornito senza alcuna garanzia.
+
+Permesso aggiuntivo (articolo 7 della GPL): puoi combinare HomeLhub con ML Kit di Google, usata su Android per leggere i codici QR, e distribuire il risultato.
+
+I caratteri in `app/fonts/` hanno la loro licenza, la SIL Open Font License.
