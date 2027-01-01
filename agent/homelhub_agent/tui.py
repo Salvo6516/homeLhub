@@ -450,6 +450,10 @@ class Menu:
 
     def module(self, m):
         on = m["state"] in ("on", "error")
+        if m["settings"] and m["state"] == "on":
+            i = self.term.choose(m["name"], [("Imposta", "si decide solo da qui"), ("Spegni o disinstalla", "")], self.about(m))
+            if i != 1:
+                return self.settings(m) if i == 0 else None
         rows = [] if m["state"] == "unsupported" else [("Spegni" if on else "Accendi", "")]
         i = self.term.choose(m["name"], [*rows, ("Disinstalla", "")], self.about(m))
         if i is None:
@@ -464,6 +468,47 @@ class Menu:
         sure = self.term.choose(f"Disinstallare {m['name']}?", choices, "Sparisce per tutti quelli che usano questo server.")
         if sure:
             self.change(market.remove, m["id"], sure == 2)
+
+    def settings(self, m):
+        """La pagina di impostazioni di un modulo: gli elenchi si scelgono, i campi si chiedono uno alla volta."""
+        d, at = None, 0
+        while True:
+            try:
+                r = loader.configure(Config.load(self.path), m["id"], d)
+            except (loader.Bad, OSError) as e:
+                self.term.page(m["name"], f"Non riuscito. {e}")
+                if d is None:
+                    return
+                d = None
+                continue
+            d, blocks = None, r["page"]["blocks"]
+            items = [i for b in blocks if b["type"] == "list" for i in b["items"]]
+            fields = [b for b in blocks if b["type"] == "field"]
+            buttons = [b for b in blocks if b["type"] == "button"]
+            rows = [*((i["title"], i.get("detail") or "") for i in items), *((b["label"], "") for b in buttons)]
+            text = "\n".join(filter(None, [r["message"], *(b["text"] for b in blocks if b["type"] == "text")]))
+            if not rows:
+                return self.term.page(m["name"], text)
+            at = self.term.choose(m["name"], rows, text, min(at, len(rows) - 1))
+            if at is None:
+                return
+            given = {}
+            if at < len(items):
+                inside = items[at].get("buttons", [])
+                i = self.term.choose(items[at]["title"], [(b["label"], "") for b in inside], items[at].get("detail") or "") if inside else None
+                if i is None:
+                    continue
+                button = inside[i]
+            else:
+                button = buttons[at - len(items)]
+                for f in fields:
+                    given[f["id"]] = self.term.ask(f["label"], f.get("hint") or "", f.get("value") or "")
+                    if given[f["id"]] is None:
+                        break
+                if None in given.values():
+                    continue
+            if not button.get("confirm") or self.term.confirm(button["label"], button["confirm"]):
+                d = {"action": button["action"], "value": button.get("value"), "fields": given}
 
     def marketplace(self):
         at = 0

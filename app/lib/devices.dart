@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'connection.dart';
+import 'ssh.dart';
 import 'storage.dart';
 import 'transfers.dart';
 import 'vitals.dart';
@@ -132,7 +133,9 @@ class DeviceState {
 
 class DeviceStore extends ChangeNotifier {
   DeviceStore({http.Client? client, DeviceStorage? storage})
-      : storage = storage ?? DeviceStorage.forPlatform() {
+      : storage = storage ?? DeviceStorage.forPlatform(),
+        // Con un elenco scelto da chi chiama (i test) gli accessi restano in memoria.
+        terminals = Terminals(storage == null ? DeviceStorage.forPlatform('ssh') : null) {
     _client = client ?? agentClient(_pinsOf);
   }
 
@@ -141,6 +144,7 @@ class DeviceStore extends ChangeNotifier {
 
   late final http.Client _client;
   final DeviceStorage storage;
+  final Terminals terminals;
   late final transfers = Transfers(_client);
   final Map<String, DeviceState> _states = {};
   List<Device> devices = [];
@@ -228,6 +232,7 @@ class DeviceStore extends ChangeNotifier {
     await _save([for (final x in devices) if (x.id != d.id) x]);
     _states.remove(d.id);
     _events.removeWhere((e) => e.device == d.id);
+    await terminals.forget(d.id).catchError((_) {});
   }
 
   void start() {
@@ -482,6 +487,7 @@ class DeviceStore extends ChangeNotifier {
     _disposed = true;
     _timer?.cancel();
     transfers.dispose();
+    terminals.dispose();
     _client.close();
     super.dispose();
   }

@@ -99,6 +99,33 @@ def configure(config, key, values):
     print(f"Salvato. {RESTART}")
 
 
+def settings(config, module, action, values, raw):
+    """raw: la richiesta dell'app. A mano invece:  settings commands add name=Backup run=/percorso/script"""
+    if raw is not None:
+        return print(json.dumps(loader.configure(config, module, json.loads(raw)), ensure_ascii=False))
+    d = None
+    if action:
+        fields = dict(v.split("=", 1) for v in values if "=" in v)
+        d = {"action": action, "value": next((v for v in values if "=" not in v), None), "fields": fields}
+    r = loader.configure(config, module, d)
+    if r["message"]:
+        print(r["message"])
+    for b in r["page"]["blocks"]:
+        if b["type"] == "list":
+            for i in b["items"]:
+                print(f"  {i['title']}: {i.get('detail') or ''}")
+                for x in i.get("buttons", []):
+                    print(f"      {x['label']}:  settings {module} {x['action']} {x.get('value', '')}")
+            if not b["items"]:
+                print(f"  {b.get('empty') or ''}")
+        elif b["type"] in ("title", "text"):
+            print(b["text"])
+        elif b["type"] == "field":
+            print(f"  {b['id']}=  {b['label']}")
+        elif b["type"] == "button":
+            print(f"  {b['label']}:  settings {module} {b['action']} campo=valore")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="homelhub-agent", description="Agent di HomeLhub")
     ap.add_argument("--config", help="file di configurazione")
@@ -138,6 +165,11 @@ def main(argv=None):
     p.add_argument("--data", action="store_true", help="cancella anche i suoi dati")
     p = sub.add_parser("new", help="crea un modulo di esempio da cui partire")
     p.add_argument("module", help="l'id: lettere minuscole, numeri e _")
+    p = sub.add_parser("settings", help="cio' che un modulo lascia decidere solo da qui, per esempio i comandi propri")
+    p.add_argument("module")
+    p.add_argument("action", nargs="?")
+    p.add_argument("values", nargs="*", metavar="campo=valore")
+    p.add_argument("--json", help=argparse.SUPPRESS)
     p = sub.add_parser("config", help="mostra o cambia la configurazione")
     p.add_argument("key", nargs="?", choices=["listen", "port", "name", "tls", "remote-install", "new-token"])
     p.add_argument("values", nargs="*")
@@ -175,12 +207,14 @@ def main(argv=None):
     do = {"add": lambda: custom.add(config, args.source), "new": lambda: custom.new(config, args.module),
           "install": lambda: f"{market.install(config, args.module)}. {RESTART}",
           "remove": lambda: market.remove(config, args.module, args.data),
+          "settings": lambda: settings(config, args.module, args.action, args.values, args.json),
           "setup": lambda: market.setup(config, args.profile, [] if args.none else args.modules or None)}
     if args.cmd in do or args.cmd in ("modules", "enable", "disable"):
         market.migrate(config)
     if args.cmd in do:
         try:
-            return print(do[args.cmd]())
+            said = do[args.cmd]()
+            return None if said is None else print(said)
         except (loader.Bad, OSError) as e:
             raise SystemExit(f"Non riuscito. {e}")
     if args.cmd == "run":

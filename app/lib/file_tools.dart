@@ -27,7 +27,7 @@ bool isImage(Entry e) => !e.isDir && _images.contains(e.ext);
 bool canPreview(Entry e) => isImage(e) || (!e.isDir && _texts.contains(e.ext));
 
 /// Chiede un testo; null se si annulla o si lascia vuoto.
-Future<String?> askText(BuildContext context, String title, String action, {String initial = ''}) {
+Future<String?> askText(BuildContext context, String title, String action, {String initial = '', bool secret = false}) {
   var value = initial;
   return showDialog<String>(
     context: context,
@@ -38,6 +38,7 @@ Future<String?> askText(BuildContext context, String title, String action, {Stri
         content: TextFormField(
             autofocus: true,
             initialValue: initial,
+            obscureText: secret,
             onChanged: (v) => value = v,
             onFieldSubmitted: (_) => done()),
         actions: [

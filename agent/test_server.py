@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 import package
-from homelhub_agent import core, install, service, tui
+from homelhub_agent import VERSION, core, install, service, tui
 from homelhub_agent.config import Config
 
 TOKEN = "t" * 32
@@ -112,7 +112,7 @@ class InstallTest(Temp):
         # Da una cartella con nomi che farebbero confusione.
         (self.tmp / "json.py").write_text("raise SystemExit('preso quello sbagliato')")
         out = subprocess.run([str(command), "--version"], cwd=self.tmp, capture_output=True, text=True)
-        self.assertEqual((out.stdout.strip(), out.stderr), ("2.1.0", ""))
+        self.assertEqual((out.stdout.strip(), out.stderr), (VERSION, ""))
         self.assertFalse((self.tmp / "cfg").exists())       # installare non accende e non configura nulla
 
         r = subprocess.run([str(command), "update", str(self.build("1.0.11"))], capture_output=True, text=True)
@@ -227,7 +227,7 @@ class MenuTest(Temp):
         m = self.menu("nas", "192.168.1.9", str(self.share), "Continua", None, "Esci", linger=False)
         c = self.saved()
         self.assertEqual((c["name"], c["listen"], c["port"], c["tls"]), ("nas", ["192.168.1.9", "127.0.0.1"], 8003, "required"))
-        self.assertEqual((c["shared_dirs"], c["writable_dirs"], c["modules"]), ({"Foto": str(self.share)}, [], ["dashboard", "services", "processes", "files"]))
+        self.assertEqual((c["shared_dirs"], c["writable_dirs"], c["modules"]), ({"Foto": str(self.share)}, [], ["dashboard", "services", "processes", "files", "commands", "terminal"]))
         self.assertGreater(len(c["token"]), 40)
         self.assertTrue(m.service.lingers and m.service.wanted["on"])       # o si spegnerebbe uscendo da SSH
         self.assertIn("restart", m.service.calls)
@@ -256,12 +256,15 @@ class MenuTest(Temp):
         token = self.saved()["token"]
         self.menu("Cartelle", "Aggiungi", str(self.share), "Aggiungi", str(self.share), "Foto 2", "Permetti", "Foto", "Non condiv", None,
                   "Moduli", "Marketplace", "Media", "Installa", None, "File", "Spegni", "Servizi", "Disinstalla", "Disinstalla",
+                  "Comandi", "Imposta", "Aggiungi", "Backup", "echo ciao", "Backup", "Non chiedere", None,
                   "Installare a", "Permetti", None,
                   "Rete", "Porta", "9000", "Nome", "casa", "Cambia", "Cambia", None, "Avvia con", "Spegni", "Esci")
         c = self.saved()
         self.assertEqual((c["shared_dirs"], c["writable_dirs"]), ({"Foto 2": str(self.share)}, ["Foto 2"]))
-        self.assertEqual((c["modules"], c["port"], c["name"]), (["dashboard", "processes", "media"], 9000, "casa"))
+        self.assertEqual((c["modules"], c["port"], c["name"]), (["dashboard", "processes", "commands", "terminal", "media"], 9000, "casa"))
         self.assertIs(c["remote_install"], True)
+        command, = json.loads((self.path.parent / "modules-data/commands/commands.json").read_text())
+        self.assertEqual((command["name"], command["run"], command["ask"]), ("Backup", "echo ciao", False))
         self.assertFalse((self.path.parent / "modules/services").exists())
         self.assertNotEqual(c["token"], token)
         w = service.Service(self.path).wanted

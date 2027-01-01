@@ -1,0 +1,19 @@
+{
+  "id": "commands",
+  "name": "Comandi",
+  "version": "1.0.0",
+  "author": "HomeLhub",
+  "category": "Sistema",
+  "description": "Spegni, riavvia, sospendi, e i comandi che prepari tu",
+  "details": "I comandi tuoi si scrivono solo dal dispositivo, in Moduli > Comandi > Imposta. Da lontano si possono avviare, non cambiare.",
+  "can": [
+    "Spegne, riavvia e sospende il dispositivo",
+    "Blocca lo schermo",
+    "Avvia i comandi che hai scritto tu, e ne mostra il risultato"
+  ],
+  "settings": true,
+  "systems": [
+    "linux",
+    "windows"
+  ]
+}

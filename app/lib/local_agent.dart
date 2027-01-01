@@ -442,6 +442,12 @@ class LocalAgent extends ChangeNotifier {
     );
   }
 
+  /// Le impostazioni di un modulo, che si cambiano solo da qui. L'agent acceso se ne accorge da solo.
+  Future<Map<String, dynamic>> configure(String module, Map<String, Object?>? action) async {
+    final r = jsonDecode(await host.manage(['settings', '--json=${jsonEncode(action)}', '--', module])) as Map<String, dynamic>;
+    return action == null ? r['page'] as Map<String, dynamic> : r; // come /page e /do
+  }
+
   /// Un comando che cambia i moduli. Se e' acceso si riavvia: i moduli si leggono alla partenza.
   Future<void> manage(List<String> args) => _queue(() async {
         await host.manage(args);

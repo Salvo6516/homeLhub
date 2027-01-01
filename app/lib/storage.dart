@@ -5,17 +5,18 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 abstract interface class DeviceStorage {
   /// Android e Windows cifrano senza chiedere nulla all'utente. Su Linux servirebbe un
   /// portachiavi con la sua password: si usa un file leggibile solo dall'utente (come ~/.ssh).
-  factory DeviceStorage.forPlatform() =>
-      Platform.isLinux ? FileStorage(FileStorage.defaultPath()) : const SecureStorage();
+  /// [name]: una voce per cosa diversa, i dispositivi e gli accessi SSH.
+  factory DeviceStorage.forPlatform([String name = 'devices']) =>
+      Platform.isLinux ? FileStorage(FileStorage.defaultPath(name)) : SecureStorage(name);
 
   Future<String?> read();
   Future<void> write(String value);
 }
 
 class SecureStorage implements DeviceStorage {
-  const SecureStorage();
+  const SecureStorage([this._key = 'devices']);
   static const _storage = FlutterSecureStorage();
-  static const _key = 'devices';
+  final String _key;
 
   @override
   Future<String?> read() => _storage.read(key: _key);
@@ -27,10 +28,10 @@ class FileStorage implements DeviceStorage {
   FileStorage(this.path);
   final String path;
 
-  static String defaultPath() {
+  static String defaultPath([String name = 'devices']) {
     final xdg = Platform.environment['XDG_CONFIG_HOME'] ?? '';
     final base = xdg.startsWith('/') ? xdg : '${Platform.environment['HOME']}/.config';
-    return '$base/homelhub/devices.json';
+    return '$base/homelhub/$name.json';
   }
 
   @override

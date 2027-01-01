@@ -7,6 +7,7 @@ import 'file_tools.dart' show confirm;
 import 'files_page.dart';
 import 'palette.dart';
 import 'panels.dart';
+import 'terminal_page.dart';
 import 'ui/kit.dart';
 import 'ui/theme.dart';
 import 'vitals.dart' show Level, Vitals;
@@ -15,11 +16,21 @@ String? _text(Object? v) => v == null || '$v'.isEmpty ? null : '$v';
 Level _level(Object? v) => switch (v) { 'warn' => Level.warn, 'bad' => Level.bad, _ => Level.normal };
 List<Map> _maps(Object? v) => [...(v is List ? v : const []).whereType<Map>()];
 
+/// Con chi parla una pagina: null per leggerla, {action, value, fields} per un'azione.
+typedef Talk = Future<Map<String, dynamic>> Function(Map<String, Object?>? action);
+
 class ModulePanel extends StatefulWidget {
-  const ModulePanel({super.key, required this.store, required this.device, required this.id});
-  final DeviceStore store;
-  final Device device;
+  ModulePanel({super.key, required DeviceStore this.store, required Device this.device, required this.id})
+      : talk = ((a) => a == null
+            ? store.request(device, '/m/$id/page', timeout: const Duration(seconds: 10))
+            : store.request(device, '/m/$id/do', post: true, timeout: const Duration(seconds: 30), body: a));
+
+  /// Le impostazioni di un modulo di questo dispositivo, che dalla rete non passano.
+  const ModulePanel.local({super.key, required this.id, required this.talk}) : store = null, device = null;
+  final DeviceStore? store;
+  final Device? device;
   final String id;
+  final Talk talk;
   @override
   State<ModulePanel> createState() => _ModulePanelState();
 }
@@ -73,7 +84,7 @@ class _ModulePanelState extends State<ModulePanel> {
     if (_working || life == AppLifecycleState.hidden || life == AppLifecycleState.paused) return _again();
     final turn = ++_turn;
     try {
-      final r = await widget.store.request(widget.device, '/m/${widget.id}/page', timeout: const Duration(seconds: 10));
+      final r = await widget.talk(null);
       if (mounted && turn == _turn) setState(() => _show(r));
     } catch (e) {
       if (!mounted || turn != _turn) return;
@@ -92,8 +103,8 @@ class _ModulePanelState extends State<ModulePanel> {
     final messenger = ScaffoldMessenger.of(context);
     String? said;
     try {
-      final r = await widget.store.request(widget.device, '/m/${widget.id}/do', post: true, timeout: const Duration(seconds: 30),
-          body: {'action': b['action'], 'value': value, 'fields': {for (final f in _fields.entries) f.key: f.value.text.text}});
+      final r = await widget.talk(
+          {'action': b['action'], 'value': value, 'fields': {for (final f in _fields.entries) f.key: f.value.text.text}});
       said = _text(r['message']);
       if (mounted) {
         if (form) FocusScope.of(context).unfocus();
@@ -169,22 +180,27 @@ class _ModulePanelState extends State<ModulePanel> {
 
   Widget? _block(Map b) {
     final p = context.pal, label = '${b['label'] ?? ''}';
-    final here = widget.device.of(widget.id);
+    if ((widget.store, widget.device?.of(widget.id)) case (final store?, final here?)) {
+      switch (b['type']) {
+        case 'stats':
+          return _Stats(store: store, device: here);
+        case 'media':
+          return MediaPanel(store: store, device: here);
+        case 'notifications':
+          return NotificationsPanel(store: store, device: here);
+        case 'files':
+          return SizedBox(height: 560, child: FilesPage(store: store, device: here));
+        case 'terminal':
+          return SizedBox(height: 480, child: TerminalPanel(store: store, device: here));
+      }
+    }
     switch (b['type']) {
-      case 'stats':
-        return _Stats(store: widget.store, device: here);
-      case 'media':
-        return MediaPanel(store: widget.store, device: here);
-      case 'notifications':
-        return NotificationsPanel(store: widget.store, device: here);
-      case 'files':
-        return SizedBox(height: 560, child: FilesPage(store: widget.store, device: here));
       case 'title':
         return Padding(
             padding: const EdgeInsets.only(top: 22, bottom: 6),
             child: Semantics(header: true, child: Text('${b['text']}', style: typed(21, color: p.ink))));
       case 'text':
-        return Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: SelectableText('${b['text']}'));
+        return Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: SelectableText('${b['text']}', style: b['mono'] == true ? typed(15, color: p.ink, bold: false) : null));
       case 'bar':
         final n = b['value'] is num ? b['value'] as num : null;
         return MergeSemantics(

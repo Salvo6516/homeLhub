@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'devices.dart';
 import 'file_tools.dart' show confirm;
 import 'local_agent.dart';
+import 'module_page.dart';
 import 'palette.dart';
 import 'ui/icons.dart';
 import 'ui/kit.dart';
@@ -29,6 +30,7 @@ class ModuleInfo {
   List<String> get systems => _l('systems');
   bool get installed => j['installed'] == true;
   bool get custom => j['custom'] == true; // non viene dal catalogo, o e' stato modificato
+  bool get settings => j['settings'] == true; // ha qualcosa che si decide solo dal dispositivo
   bool get hasData => j['data'] == true;
   bool get hasPage => j['page'] is List || j['page'] == true;
   String get state => _s('state');
@@ -109,9 +111,10 @@ const _warning = 'È un programma: può leggere e modificare tutto ciò che puoi
     'Accendilo solo se sai da dove viene.';
 
 class ModulesView extends StatefulWidget {
-  const ModulesView({super.key, required this.source, this.onOpen, this.top, this.bottom});
+  const ModulesView({super.key, required this.source, this.onOpen, this.onSettings, this.top, this.bottom});
   final ModuleSource source;
   final void Function(String id)? onOpen;
+  final void Function(ModuleInfo m)? onSettings;
   final Widget? top; // sopra le due schede
   final Widget? bottom; // in fondo agli installati
   @override
@@ -306,6 +309,7 @@ class ModulesViewState extends State<ModulesView> {
       canInstall: widget.source.local || _all!.remoteInstall,
       busy: _busy,
       onOpen: widget.onOpen == null ? null : () => widget.onOpen!(m.id),
+      onSettings: widget.onSettings == null ? null : () => widget.onSettings!(m),
       onAct: (a) => _act(m, a));
 
   @override
@@ -365,11 +369,12 @@ class ModulesViewState extends State<ModulesView> {
 /// La scheda di un modulo.
 class _Detail extends StatelessWidget {
   const _Detail(
-      {required this.module, required this.source, required this.canInstall, required this.busy, this.onOpen, required this.onAct});
+      {required this.module, required this.source, required this.canInstall, required this.busy, this.onOpen, this.onSettings,
+      required this.onAct});
   final ModuleInfo module;
   final ModuleSource source;
   final bool canInstall, busy;
-  final VoidCallback? onOpen;
+  final VoidCallback? onOpen, onSettings;
   final void Function(String action) onAct;
 
   @override
@@ -410,6 +415,8 @@ class _Detail extends StatelessWidget {
         const SizedBox(height: 12),
         Wrap(spacing: 12, runSpacing: 10, children: [
           if (onOpen != null && m.state == 'on' && m.hasPage) FilledButton(onPressed: onOpen, child: const Text('Apri')),
+          if (onSettings != null && m.state == 'on' && m.settings)
+            FilledButton(onPressed: onSettings, child: const Text('Imposta')),
           if (m.error != null && mine && m.state == 'error')
             FilledButton(onPressed: busy ? null : () => onAct('on'), child: const Text('Riprova')),
           if (mine && canInstall)
@@ -476,6 +483,10 @@ class _ModulesPageState extends State<ModulesPage> {
         body: ModulesView(
           key: _view,
           source: _source,
+          onSettings: (m) => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => Scaffold(
+                  appBar: AppBar(title: Tape(m.name)),
+                  body: SingleChildScrollView(child: ModulePanel.local(id: m.id, talk: (a) => widget.agent.configure(m.id, a)))))),
           bottom: ListenableBuilder(
             listenable: widget.agent,
             builder: (context, _) {

@@ -7,6 +7,7 @@ import 'marketplace.dart';
 import 'module_page.dart';
 import 'palette.dart';
 import 'panels.dart';
+import 'terminal_page.dart';
 import 'trust.dart';
 import 'ui/fields.dart';
 import 'ui/kit.dart';
@@ -187,7 +188,7 @@ class _DevicePageState extends State<DevicePage> {
               final here = one == null ? d : d.of(one.id);
               final counter = d.provider('notifications');
               return Scaffold(
-                extendBody: only != 'files',
+                extendBody: only != 'files' && only != 'terminal',
                 body: switch (only) {
                   _ when page == _status => _Status(store: store, device: d, state: s, onEdit: () => _edit(d), onSecure: () => _secure(d)),
                   _ when page == _modules => _Panel(
@@ -208,6 +209,8 @@ class _DevicePageState extends State<DevicePage> {
                   'stats' when page == d.provider('stats') =>
                     _Status(store: store, device: d, state: s, onEdit: () => _edit(d), onSecure: () => _secure(d)),
                   'files' => FilesPage(key: ValueKey('${d.id}/$page'), store: store, device: here),
+                  'terminal' => _Panel(
+                      device: d, state: s, scroll: false, child: TerminalPanel(key: ValueKey('${d.id}/$page'), store: store, device: here)),
                   'media' => _Panel(device: d, state: s, child: MediaPanel(key: ValueKey(page), store: store, device: here)),
                   'notifications' =>
                     _Panel(device: d, state: s, child: NotificationsPanel(key: ValueKey(page), store: store, device: here)),

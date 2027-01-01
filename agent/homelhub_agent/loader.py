@@ -107,7 +107,7 @@ class Module:
         d = {k: self.info.get(k) for k in ("id", "name", "version", "description", "details", "category", "author")}
         return {**d, "can": self.info.get("can", []), "needs": [need_name(n) for n in self.info.get("needs", [])],
                 "systems": [SYSTEMS.get(s, str(s)) for s in self.info.get("systems", [SYSTEM])],
-                "provides": self.info.get("provides", []), "installed": self.installed, "custom": self.custom,
+                "provides": self.info.get("provides", []), "settings": self.info.get("settings") is True, "installed": self.installed, "custom": self.custom,
                 "state": self.state, "error": self.error, "why": self.why, "page": self.page if self.state == "on" else False}
 
     def _import(self):
@@ -124,7 +124,7 @@ class Module:
             raise
         return module
 
-    def start(self, config):
+    def start(self, config, background=True):
         if self.broken or self.state in ("unsupported", "on"):
             return
         if self._ctx:               # gia' avviato e poi spento: il codice e' ancora qui
@@ -142,7 +142,7 @@ class Module:
         else:
             self._ctx = ctx
             self.state, self.routes = "on", ctx.routes
-            for t in ctx.threads:
+            for t in ctx.threads if background else ():
                 t.start()
 
     def stop(self):
@@ -151,13 +151,26 @@ class Module:
             self.state, self.routes, self.error = "off", {}, None
 
 
+def _act(actions, d):
+    """Esegue {action, value, fields} e restituisce cosa dire."""
+    if not isinstance(d, dict):
+        raise HttpError(400, "JSON non valido")
+    name, fields = d.get("action"), d.get("fields")
+    action = actions.get(name) if isinstance(name, str) else None
+    if not action:
+        raise HttpError(404, "Azione sconosciuta")
+    fields = fields if isinstance(fields, dict) else {}
+    said = action(d.get("value"), {str(k): str(v) for k, v in fields.items()})
+    return said if isinstance(said, str) else None
+
+
 class Context:
     """Cio' che un modulo riceve in setup()."""
     def __init__(self, module, config):
         self.config, self.system = config, SYSTEM
         self.routes, self.threads = {}, []
         self._module = module
-        self._actions = {}
+        self._actions, self._settings = {}, None
 
     @property
     def data(self):
@@ -191,15 +204,7 @@ class Context:
             return {"blocks": ui.clean(page()) if fixed is None else fixed, "refresh": max(1, refresh)}
 
         def do(req):
-            d = req.json()
-            if not isinstance(d, dict):
-                raise HttpError(400, "JSON non valido")
-            action, fields = self._actions.get(d.get("action")), d.get("fields")
-            if not action:
-                raise HttpError(404, "Azione sconosciuta")
-            fields = fields if isinstance(fields, dict) else {}
-            said = action(d.get("value"), {str(k): str(v) for k, v in fields.items()})
-            return {"message": said if isinstance(said, str) else None, "page": show()}
+            return {"message": _act(self._actions, req.json()), "page": show()}
         self._module.page = True if fixed is None else fixed
         self.get("/page", show)
         self.post("/do", do)
@@ -208,6 +213,19 @@ class Context:
         """Cosa fa un pulsante: fn(value, fields). Se restituisce un testo, l'app lo mostra."""
         self._actions[name] = fn
 
+    def settings(self, page, **actions):
+        """Cio' che si decide solo dal dispositivo: una pagina come l'altra, ma che dalla rete non si raggiunge. La aprono
+        l'app di questo dispositivo, il menu dei server e  homelhub-agent settings.  In module.json serve "settings": true.
+        Gira in un processo a parte: cio' che cambia va scritto in ctx.data, e riletto dalla pagina normale."""
+        self._settings = page, actions
+
+    def configure(self, d=None):
+        """Chiamata da quei tre. d: come per /do, o None per la sola pagina."""
+        if not self._settings:
+            raise Bad(f"{self._module.info['name']} non ha niente da impostare")
+        page, actions = self._settings
+        return {"message": None if d is None else _act(actions, d), "page": {"blocks": ui.clean(page()), "refresh": 3600}}
+
 
 def discover(folder):
     """I moduli installati, data la cartella della configurazione."""
@@ -215,6 +233,24 @@ def discover(folder):
         return [Module(p) for p in sorted((Path(folder) / "modules").iterdir()) if p.is_dir() and p.name[0] not in "._"]
     except OSError:
         return []
+
+
+def configure(config, module, d=None):
+    """Le impostazioni di un modulo acceso, senza passare dall'agent: lo si carica qui."""
+    m = next((m for m in discover(config.path.parent) if m.id == module), None)
+    if not m:
+        raise Bad(f"{module} non è installato")
+    if m.broken or m.why:
+        raise Bad(m.error or m.why)
+    if module not in (config.get("modules") or []):
+        raise Bad(f"{m.info['name']} è spento: prima accendilo")
+    m.start(config, background=False)
+    if m.error:
+        raise Bad(m.error)
+    try:
+        return m._ctx.configure(d)
+    except HttpError as e:
+        raise Bad(e.detail)
 
 
 def active(config):

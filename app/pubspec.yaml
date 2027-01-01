@@ -44,6 +44,8 @@ dependencies:
   mobile_scanner: ^7.4.4
   cryptography: ^2.9.0
   qr: ^4.0.1
+  dartssh2: ^4.6.0
+  xterm: ^4.0.0
 
 dev_dependencies:
   flutter_test:

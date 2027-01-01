@@ -25,8 +25,9 @@ def title(text):
     return _block("title", text=str(text))
 
 
-def text(text):
-    return _block("text", text=str(text))
+def text(text, mono=False):
+    """mono: caratteri tutti larghi uguali, per cio' che e' incolonnato."""
+    return _block("text", text=str(text), mono=mono or None)
 
 
 def value(label, value, unit=None, detail=None, level=None):
@@ -69,7 +70,7 @@ def choice(label, action, value, options):
     return _block("choice", label=label, action=action, value=value, options=[{"value": v, "label": str(n)} for v, n in pairs])
 
 
-# Quattro parti piu' ricche, che l'app disegna da se' chiedendo i dati ai percorsi del modulo (docs/Creare_un_modulo.md).
+# Parti piu' ricche, che l'app disegna da se' chiedendo i dati ai percorsi del modulo (docs/Creare_un_modulo.md).
 def stats():
     """Le misure del dispositivo. Serve GET /stats."""
     return _block("stats")
@@ -88,6 +89,11 @@ def media():
 def notifications():
     """Un elenco di notifiche. Serve GET /list."""
     return _block("notifications")
+
+
+def terminal():
+    """Una riga di comando via SSH. Serve GET /ssh: dove sta il server e le sue impronte."""
+    return _block("terminal")
 
 
 def clean(blocks):

@@ -83,6 +83,13 @@ class FakeHost implements AgentHost {
   Future<void> setEarly(bool v) async => calls.add('early $v');
   @override
   Future<String> manage(List<String> args) async {
+    if (args.first == 'settings') {
+      calls.add(args.join(' '));
+      return jsonEncode({
+        'message': args[1] == '--json=null' ? null : 'Backup aggiunto',
+        'page': {'blocks': [{'type': 'field', 'id': 'name', 'label': 'Nome'}, {'type': 'button', 'label': 'Aggiungi', 'action': 'add'}]}
+      });
+    }
     if (args.first == 'modules') return jsonEncode({'modules': catalog, 'profiles': profiles, 'profile': 'pc'});
     calls.add(args.join(' '));
     if (args.first == 'setup') {
@@ -222,6 +229,30 @@ void main() {
     pc.calls.clear();
     await here.act('mio', 'on');
     expect(pc.calls, ['enable -- mio', 'stop', 'start']);
+  });
+
+  testWidgets('impostazioni di un modulo: solo da qui, senza riavviare', (t) async {
+    final pc = FakePc(dir);
+    pc.catalog = [mod('commands', 'Comandi', more: {'settings': true}), mod('files', 'File', what: 'files')];
+    final a = (await t.runAsync(() async {
+      final a = LocalAgent(pc, probe: (_) async => null);
+      await a.load();
+      return a;
+    }))!;
+    final look = Settings();
+    await t.pumpWidget(MaterialApp(theme: appTheme(look.palette(look.slotFor(dark: false))), home: ModulesPage(agent: a)));
+    await settle(t);
+    await t.tap(find.text('Comandi').first);
+    await settle(t);
+    await t.ensureVisible(find.text('Imposta'));
+    await t.tap(find.text('Imposta'));
+    await settle(t);
+    await t.enterText(find.byType(TextField), 'Backup');
+    await t.tap(find.text('Aggiungi'));
+    await settle(t);
+    expect(find.text('Backup aggiunto'), findsOneWidget);
+    expect(pc.calls, ['settings --json=null -- commands', 'settings --json={"action":"add","value":null,"fields":{"name":"Backup"}} -- commands']);
+    await t.pumpWidget(const SizedBox());
   });
 
   test('di suo non condivide mai l\'intera home', () {

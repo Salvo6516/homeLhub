@@ -1,0 +1,16 @@
+{
+  "id": "terminal",
+  "name": "Terminale",
+  "version": "1.0.0",
+  "author": "HomeLhub",
+  "category": "Sistema",
+  "description": "Una riga di comando sul dispositivo, via SSH",
+  "details": "L'app si collega al server SSH del dispositivo, con il tuo nome utente e la password o una chiave. Il server SSH va acceso a parte: questo modulo dice all'app dove trovarlo e come riconoscerlo. Password e chiavi non passano dall'agent.",
+  "can": [
+    "Dice all'app porta, nome utente e impronta del server SSH"
+  ],
+  "systems": [
+    "linux",
+    "windows"
+  ]
+}
