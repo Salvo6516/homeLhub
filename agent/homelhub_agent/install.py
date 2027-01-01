@@ -23,7 +23,7 @@ from pathlib import Path
 from .i18n import t, use
 from .loader import discover
 from .service import HOME, Fail, Linux
-from .system import SYSTEM
+from .system import SYSTEM, digest
 
 NAME = "homelhub-agent"
 MARK = "package.json"               # tells an installation of ours from the agent of the app
@@ -32,10 +32,10 @@ SIGN = "# Created by HomeLhub"
 SIGNS = (SIGN, "# Creato da HomeLhub")      # the earlier versions wrote it in Italian
 
 
-def target():
+def target(name=NAME):
     if os.geteuid() == 0:
-        return Path("/usr/local/lib") / NAME
-    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / NAME
+        return Path("/usr/local/lib") / name
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / name
 
 
 def launcher():
@@ -57,23 +57,13 @@ def _wheels(names):
     return [n for n in names if n.endswith(".whl") and (n.endswith("-any.whl") or libc in n and n.endswith(f"_{cpu}.whl"))]
 
 
-def unpack(archive):
-    """Prepares the new version next to the old one and swaps them: never half an installation."""
-    dest, command = target(), launcher()
-    if dest.exists() and not package(dest):
-        raise Fail(t("{dest} already exists and is not from HomeLhub: move it and try again", dest=dest))
-    if command.exists() and not any(s in command.read_text(encoding="utf-8", errors="replace") for s in SIGNS):
-        raise Fail(t("{command} already exists and is not from HomeLhub: move it and try again", command=command))
+def swap(dest, fill):
+    """fill(folder) prepares the new version next to the old one, then they are swapped: never half an installation."""
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = Path(tempfile.mkdtemp(dir=dest.parent, prefix=f".{NAME}-"))
+    tmp = Path(tempfile.mkdtemp(dir=dest.parent, prefix=f".{dest.name}-"))
     new, old = tmp / "new", tmp / "old"
     try:
-        with zipfile.ZipFile(archive) as z:
-            z.extractall(new, [n for n in z.namelist() if n.startswith("homelhub_agent/") or n == MARK])
-            for w in _wheels(z.namelist()):
-                zipfile.ZipFile(io.BytesIO(z.read(w))).extractall(new / "lib")
-        if not package(new):
-            raise Fail(t("The package is incomplete: copy it again"))
+        fill(new)
         if dest.exists():
             dest.rename(old)
         try:
@@ -84,6 +74,46 @@ def unpack(archive):
             raise
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def from_appimage():
+    """An AppImage is a disk that exists only while the app is open."""
+    mounted = os.environ.get("APPDIR")
+    return bool(mounted and os.environ.get("APPIMAGE")) and Path(mounted).resolve() in HOME.parents
+
+
+def settled():
+    """Where the agent of an AppImage runs from."""
+    return target("homelhub") / "agent"
+
+
+def settle():
+    """Copies the agent out of the AppImage, if that version is not already there."""
+    dest = settled()
+
+    def content(folder):
+        return digest(folder / "homelhub_agent"), sorted(p.name for p in folder.glob("lib/*"))
+    if dest.exists() and content(dest) == content(HOME):
+        return dest
+    swap(dest, lambda new: shutil.copytree(HOME, new, ignore=shutil.ignore_patterns("__pycache__")))
+    return dest
+
+
+def unpack(archive):
+    dest, command = target(), launcher()
+    if dest.exists() and not package(dest):
+        raise Fail(t("{dest} already exists and is not from HomeLhub: move it and try again", dest=dest))
+    if command.exists() and not any(s in command.read_text(encoding="utf-8", errors="replace") for s in SIGNS):
+        raise Fail(t("{command} already exists and is not from HomeLhub: move it and try again", command=command))
+
+    def fill(new):
+        with zipfile.ZipFile(archive) as z:
+            z.extractall(new, [n for n in z.namelist() if n.startswith("homelhub_agent/") or n == MARK])
+            for w in _wheels(z.namelist()):
+                zipfile.ZipFile(io.BytesIO(z.read(w))).extractall(new / "lib")
+        if not package(new):
+            raise Fail(t("The package is incomplete: copy it again"))
+    swap(dest, fill)
     command.parent.mkdir(parents=True, exist_ok=True)
     command.write_text(f"#!{sys.executable}\n{SIGN}\nimport runpy\nimport sys\n\nsys.path[0] = {str(dest)!r}\n"
                        'runpy.run_module("homelhub_agent", run_name="__main__", alter_sys=True)\n', encoding="utf-8")

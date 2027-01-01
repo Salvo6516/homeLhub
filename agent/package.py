@@ -2,11 +2,13 @@
 Makes the package for Linux servers, a single file that only asks the server for Python 3.10 or later.
 
     python3 agent/package.py [FILE.pyz] [VERSION]
+    python3 agent/package.py --lib FOLDER           only the libraries for this processor, for the AppImage
 
 It contains the agent and the libraries below, with fixed version and digest: psutil for 64-bit Intel/AMD and ARM
 processors, with glibc or musl; elsewhere the one of the system is used. How it is installed: homelhub_agent/install.py.
 """
 import hashlib
+import io
 import json
 import subprocess
 import sys
@@ -55,7 +57,18 @@ def wheel(path, digest, cache):
     return file.name, data
 
 
+def libraries(folder):
+    sys.path.insert(0, str(HERE))
+    from homelhub_agent.install import _wheels
+    files = {path.rpartition("/")[2]: (path, digest) for path, digest in WHEELS.items()}
+    for name in _wheels(files):
+        _, data = wheel(*files[name], HERE.parent / "app/build/server-wheels")
+        zipfile.ZipFile(io.BytesIO(data)).extractall(folder)
+
+
 def main(out=None, version=None):
+    if out == "--lib":
+        return libraries(version)
     if not version:
         n = subprocess.run(["git", "-C", str(HERE), "rev-list", "--count", "HEAD"], capture_output=True, text=True, check=True)
         version = f"1.0.{n.stdout.strip()}"

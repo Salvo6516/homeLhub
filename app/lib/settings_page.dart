@@ -1,5 +1,6 @@
 // "Settings": everything that is not looking at the home.
 import 'package:material_ui/material_ui.dart';
+import 'appimage.dart';
 import 'devices.dart';
 import 'l10n.dart';
 import 'list_page.dart';
@@ -27,7 +28,14 @@ class SettingsPage extends StatelessWidget {
           body: ListView(padding: const EdgeInsets.fromLTRB(18, 12, 18, 40), children: [
             if (agent case final a?)
               NavRow(tr('This device'), tr('How you use it and what you share'),
-                  () => _open(context, ThisDevicePage(agent: a, settings: settings, store: store))),
+                  () => _open(context, ThisDevicePage(agent: a, settings: settings, store: store)))
+            else if (AppImage.here != null) ...[
+              ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(tr('This device')),
+                  subtitle: Text(tr('To share it Python 3.10 or later is needed: install it and open the app again'))),
+              ?MenuRow.here(),
+            ],
             NavRow(tr('Look'), tr('Colors and theme'), () => _open(context, LookPage(settings: settings))),
             NavRow(tr('Edit list'), tr('Add, rename, remove, reorder, export or import'),
                 () => _open(context, ListPage(store: store, settings: settings))),

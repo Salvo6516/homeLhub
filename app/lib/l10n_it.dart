@@ -192,6 +192,7 @@ const italian = {
   'identity to confirm': 'identità da confermare',
   'Image too large to preview: download it.': "Immagine troppo grande per l'anteprima: scaricala.",
   'Import': 'Importa',
+  'In the applications menu': 'Nel menu delle applicazioni',
   'Incomplete download': 'Download incompleto',
   'Install': 'Installa',
   'Install and share': 'Installa e condividi',
@@ -316,6 +317,8 @@ const italian = {
   'Open it, press Edit and then Save to turn on encryption.':
       'Aprilo, premi Modifica e poi Salva per attivare la cifratura.',
   'Open the downloaded file': 'Apri il file scaricato',
+  'Opens this file: if you move it, open it once from its new place':
+      'Apre questo file: se lo sposti, aprilo una volta da dove sta adesso',
   'Or a hex value': 'Oppure esadecimale',
   'Other': 'Altro',
   'Otherwise Android stops sharing when the screen is off': 'Altrimenti a schermo spento Android ferma la condivisione',
@@ -464,6 +467,8 @@ const italian = {
   'To receive folders the agent of {name} must be updated': "Per ricevere cartelle va aggiornato l'agent di {name}",
   'To see notifications and music of this phone from elsewhere':
       'Per vedere da altrove notifiche e musica di questo telefono',
+  'To share it Python 3.10 or later is needed: install it and open the app again':
+      "Per condividerlo serve Python 3.10 o successivo: installalo e riapri l'app",
   'To show the folders you choose below': 'Per mostrare le cartelle che scegli qui sotto',
   'To turn it back on open it and press Edit.': 'Per riattivarlo aprilo e premi Modifica.',
   'Today here': 'Oggi qui',

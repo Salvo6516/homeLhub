@@ -1,11 +1,12 @@
 """The service: fake files, no real service is touched."""
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from homelhub_agent import cli, core, logfile, service
+from homelhub_agent import cli, core, install, logfile, service
 
 
 class Fake(service.Linux):
@@ -66,6 +67,47 @@ class ServiceTest(unittest.TestCase):
         with mock.patch.object(service, "supervise") as sup:
             cli.main(["--config", "x.json", "run", "--log", "--supervise"])
         self.assertEqual(sup.call_args[0][0][-4:], ["--config", "x.json", "run", "--log"])
+
+
+class AppImageTest(unittest.TestCase):
+    """The agent of an AppImage is copied out of it: the disk disappears when the app closes."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.agent = self.tmp / "mounted/agent"
+        shutil.copytree(install.HOME / "homelhub_agent", self.agent / "homelhub_agent",
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        (self.agent / "lib/psutil-1").mkdir(parents=True)
+        for p in (mock.patch.object(install, "HOME", self.agent), mock.patch.object(service, "HOME", self.agent),
+                  mock.patch.dict(os.environ, {"APPDIR": str(self.tmp / "mounted"), "APPIMAGE": str(self.tmp / "x.AppImage"),
+                                               "XDG_DATA_HOME": str(self.tmp / "data")})):
+            p.start()
+            self.addCleanup(p.stop)
+        self.stable = self.tmp / "data/homelhub/agent"
+
+    def test_service_starts_from_the_copy(self):
+        s = Fake(self.tmp / "config.json")
+        s.start()
+        self.assertIn(f"WorkingDirectory={self.stable}\n", s._unit_file.read_text())
+        self.assertTrue((self.stable / "homelhub_agent/core.py").exists() and (self.stable / "lib/psutil-1").is_dir())
+        self.assertEqual(s.owner(), self.stable)
+        was = self.stable.stat().st_ino
+        s.start()                           # the same version: nothing to copy
+        self.assertEqual(self.stable.stat().st_ino, was)
+        (self.agent / "homelhub_agent/added.py").write_text("")
+        s.start()                           # a newer AppImage
+        self.assertTrue((self.stable / "homelhub_agent/added.py").exists())
+        self.assertEqual([p.name for p in self.stable.parent.iterdir()], ["agent"])
+        s.uninstall()
+        self.assertFalse(self.stable.exists() or s._unit_file.exists())
+
+    def test_only_if_it_is_the_one_running(self):
+        """A program opened from another AppImage inherits its variables."""
+        self.assertTrue(install.from_appimage())
+        with mock.patch.dict(os.environ, {"APPDIR": str(self.tmp / "other")}):
+            self.assertFalse(install.from_appimage())
+            self.assertEqual(Fake(self.tmp / "config.json").home, self.agent)
 
 
 class LogTest(unittest.TestCase):

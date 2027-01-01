@@ -7,6 +7,7 @@ import 'package:cryptography/dart.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+import 'appimage.dart';
 import 'connection.dart';
 import 'devices.dart';
 import 'l10n.dart';
@@ -106,11 +107,21 @@ class DesktopHost implements AgentHost {
   static DesktopHost? find() {
     final here = File(Platform.resolvedExecutable).parent.path;
     final source = '$here${Platform.pathSeparator}agent';
+    if (!Directory('$source${Platform.pathSeparator}homelhub_agent').existsSync()) return null;
     final python = Platform.isWindows
         ? '$here\\python\\pythonw.exe'
-        : Platform.environment['HOMELHUB_PYTHON'] ?? '/usr/bin/python3';
-    final there = Directory('$source${Platform.pathSeparator}homelhub_agent').existsSync() && File(python).existsSync();
-    return there ? DesktopHost(python, source) : null;
+        : Platform.environment['HOMELHUB_PYTHON'] ?? (AppImage.here == null ? '/usr/bin/python3' : suitable('/usr/bin'));
+    return python != null && File(python).existsSync() ? DesktopHost(python, source) : null;
+  }
+
+  /// An AppImage finds the Python of the system, whatever it is. The agent needs 3.10 or later.
+  static String? suitable(String folder) {
+    for (final name in ['python3', for (var i = 20; i >= 10; i--) 'python3.$i']) {
+      if (!File('$folder/$name').existsSync()) continue;
+      final r = Process.runSync('$folder/$name', ['-c', 'import sys; sys.exit(sys.version_info < (3, 10))']);
+      if (r.exitCode == 0) return '$folder/$name';
+    }
+    return null;
   }
 
   Future<Map<String, dynamic>> _call(String command, [bool? value]) async =>

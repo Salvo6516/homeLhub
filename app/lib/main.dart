@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'appimage.dart';
 import 'device_form.dart';
 import 'device_page.dart';
 import 'devices.dart';
@@ -63,6 +64,11 @@ class _HomeLhubAppState extends State<HomeLhubApp> {
           _settings.save();
         });
     Updates.check();
+    try {
+      AppImage.here?.follow();
+    } on FileSystemException catch (e) {
+      debugPrint('Menu: $e');
+    }
     widget.store.load().then((_) => _poll());
     Phone.forgetOthers(LocalAgent.deviceId).catchError((Object e) => debugPrint('Phone: $e'));
     widget.agent?.addListener(_follow);

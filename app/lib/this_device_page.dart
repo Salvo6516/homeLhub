@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr/qr.dart';
+import 'appimage.dart';
 import 'connection.dart';
 import 'devices.dart';
 import 'device_form.dart' show validatePort;
@@ -315,6 +316,7 @@ class _ThisDevicePageState extends State<ThisDevicePage> with _AgentActions, _Ag
                   NavRow(tr('Permissions'), _missing(agent), () => _open(context, PermissionsPage(agent: agent))),
                 NavRow(tr('Log'), tr('What the agent wrote, if something is wrong'), () => _open(context, LogPage(agent: agent))),
               ],
+              ?MenuRow.here(),
               // In the other modes it is in the home screen.
               if (mode == Mode.agent) ...[
                 NavRow(tr('Look'), tr('Colors and theme'), () => _open(context, LookPage(settings: widget.settings))),
@@ -324,6 +326,35 @@ class _ThisDevicePageState extends State<ThisDevicePage> with _AgentActions, _Ag
           );
         },
       );
+}
+
+/// Only from an AppImage: whoever installs the app in another way finds it in the menu already.
+class MenuRow extends StatefulWidget {
+  const MenuRow(this.image, {super.key});
+  final AppImage image;
+  static Widget? here() => switch (AppImage.here) { final image? => MenuRow(image), null => null };
+  @override
+  State<MenuRow> createState() => _MenuRowState();
+}
+
+class _MenuRowState extends State<MenuRow> {
+  late bool _there = widget.image.inMenu;
+
+  void _set(bool v) {
+    try {
+      v ? widget.image.add() : widget.image.remove();
+    } on FileSystemException catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${e.osError?.message ?? e.message}: ${e.path}')));
+    }
+    setState(() => _there = widget.image.inMenu);
+  }
+
+  @override
+  Widget build(BuildContext context) => ToggleRow(
+      title: tr('In the applications menu'),
+      detail: tr('Opens this file: if you move it, open it once from its new place'),
+      value: _there,
+      onChanged: _set);
 }
 
 class PermissionsPage extends StatefulWidget {

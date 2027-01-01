@@ -34,7 +34,8 @@ The agent is already inside the app: the same installation can be the screen, a 
 |---|---|
 | Android 10 or later | `HomeLhub.apk` from the Releases page |
 | Windows | `HomeLhub-Setup.exe` from the Releases page |
-| Arch Linux | `cd app/linux/arch && makepkg -si` (needs [Flutter](https://docs.flutter.dev/get-started/install)) |
+| Linux | `HomeLhub-x86_64.AppImage` from the Releases page: make it executable and open it |
+| Arch Linux, to build it yourself | `cd app/linux/arch && makepkg -si` (needs [Flutter](https://docs.flutter.dev/get-started/install)) |
 | Linux servers | `homelhub-agent.pyz` from the Releases page: a single file, with a menu in the terminal |
 
 1. Make sure the device can be reached: same network, VPN or public IP.
@@ -50,7 +51,7 @@ The whole home folder, the whole disk and the folders with keys and passwords (`
 <details>
 <summary><b>Windows and Linux</b></summary>
 
-1. Install the app: `HomeLhub-Setup.exe` on Windows, `cd app/linux/arch && makepkg -si` on Arch.
+1. Install the app: `HomeLhub-Setup.exe` on Windows, `cd app/linux/arch && makepkg -si` on Arch. On every other Linux download `HomeLhub-x86_64.AppImage`, then `chmod +x HomeLhub-x86_64.AppImage` and open it.
 2. When you first open it choose **Full** or **Agent only**. If you already have the app, it is in **Settings** > **This device**.
 3. Turn on **Share**. It stays on even with the window closed.
 4. In **Folders** choose what to share and what can be modified.
@@ -59,6 +60,9 @@ The whole home folder, the whole disk and the folders with keys and passwords (`
 - **Windows, device offline:** open the firewall in **Permissions**. If notifications are denied: Settings > Privacy & security > Notifications.
 - **Windows, CPU temperature:** it needs LibreHardwareMonitor running as administrator, with the Remote Web Server on.
 - **Linux:** controlling the music needs `playerctl`. With **Even before login** it starts together with the computer.
+- **AppImage, which systems:** 64-bit Intel/AMD, from about 2022 on (Debian 12, Ubuntu 22.04, Mint 21, Fedora 36). It uses GTK 3, OpenGL ES (`libgles2` on Debian and Ubuntu), `fuse3` and, to share the device, Python 3.10 or later: desktops usually have them already. If it does not open, try `./HomeLhub-x86_64.AppImage --appimage-extract-and-run`.
+- **AppImage, menu and updates:** to find it among the applications turn on **This device** > **In the applications menu**. To update, replace the file with the new one and open it.
+- **AppImage, removing it:** turn off **Share** and the menu entry, then delete the file and `~/.local/share/homelhub`, where the agent is copied so that it stays on when the app is closed.
 - **Configuration:** `~/.config/homelhub-agent` on Linux, `%APPDATA%\homelhub-agent` on Windows.
 
 </details>
@@ -222,7 +226,7 @@ homelhub-agent service resume          # restarts the agent: needed after every 
 
 The page shows up in the app within a minute. If it does not start, the reason is in **Modules** and in the **Log**.
 
-The `homelhub-agent` command is there on servers and with the Arch package. On Windows create the folder by hand and add it from **This device** > **Modules**.
+The `homelhub-agent` command is there on servers and with the Arch package. On Windows and with the AppImage create the folder by hand and add it from **This device** > **Modules**.
 
 #### The two files
 
@@ -362,10 +366,10 @@ cd app && flutter analyze && flutter test                    # checks of the app
 python3 -m venv agent/.venv && agent/.venv/bin/pip install -r agent/requirements.txt
 agent/.venv/bin/python -m unittest discover -s agent         # tests of the agent
 cd app && flutter test tool/readme_images.dart               # makes the images of this page again
-WIN=user@address bash build.sh                               # APK, installer and package for servers
+WIN=user@address bash build.sh                               # APK, AppImage, installer and package for servers
 ```
 
-The Windows installer is built on a Windows PC reached over SSH: see the comments in `build.sh`.
+The Windows installer is built on a Windows PC reached over SSH: see the comments in `build.sh`. The AppImage is built in Docker, also on its own: `bash app/linux/appimage/build.sh`.
 
 Texts are written in English in the code, inside `tr('...')` in the app and `t("...")` in the agent. The Italian ones are in `app/lib/l10n_it.dart`, `agent/homelhub_agent/lang_it.py` and in the `translations` of every `module.json`. The tests fail if one is missing.
 

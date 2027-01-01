@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds the APK and the package for servers on this Linux PC, and the installer on a Windows PC (over SSH).
-# The package for servers alone: python3 agent/package.py
+# Builds the APK, the AppImage (in Docker) and the package for servers on this Linux PC, and the installer on a
+# Windows PC (over SSH). Alone: python3 agent/package.py, bash app/linux/appimage/build.sh
 # From the root of the repository:
 #   WIN=user@address bash build.sh              build only
 #   WIN=user@address bash build.sh --publish    build and release on GitHub
@@ -12,6 +12,11 @@ set -euo pipefail
 ROOT=$(git rev-parse --show-toplevel)
 KEY=${HOMELHUB_KEYSTORE:-$HOME/homelhub.jks}
 WORK=/var/tmp/homelhub-build
+# What would stop the build halfway is checked right away
+if [ "${1:-}" = "--publish" ] && [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]; then
+  echo "Commit the changes first"; exit 1
+fi
+docker info >/dev/null 2>&1 || { echo "Docker is not running: sudo systemctl start docker"; exit 1; }
 [ -f "$KEY" ] || { echo "Signing key not found: $KEY"; exit 1; }
 if [ -z "${HOMELHUB_KEYSTORE_PASSWORD:-}" ]; then
   read -rsp "Password of the key: " HOMELHUB_KEYSTORE_PASSWORD; echo
@@ -41,6 +46,10 @@ flutter build apk $ARGS
 python3 windows/installer/runtime.py build/python-win
 cp build/app/outputs/flutter-apk/app-release.apk "$OUT/HomeLhub.apk"
 python3 "$WORK/agent/package.py" "$OUT/homelhub-agent.pyz" "1.0.$N"
+
+echo "== AppImage =="
+# What is inside the container cannot know the path of the home
+bash "$WORK/app/linux/appimage/build.sh" "$OUT/HomeLhub-x86_64.AppImage" "1.0.$N"
 for f in HomeLhub.apk homelhub-agent.pyz; do
   if [ "$(unzip -p "$OUT/$f" | grep -acF "$HOME/")" != 0 ]; then
     echo "$f contains the path of your home: do not publish it"; exit 1
@@ -74,8 +83,7 @@ scp "$WIN:C:/Users/Public/homelhub-build/app/build/installer/HomeLhub-Setup.exe"
 
 if [ "${1:-}" = "--publish" ]; then
   cd "$ROOT"
-  [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "Commit the changes first"; exit 1; }
-  gh release create "v1.0.$N" "$OUT/HomeLhub.apk" "$OUT/HomeLhub-Setup.exe" "$OUT/homelhub-agent.pyz" \
-    --target "$(git rev-parse HEAD)" --title "HomeLhub 1.0.$N" --notes "Android: HomeLhub.apk. Windows: HomeLhub-Setup.exe. Linux servers: homelhub-agent.pyz. Arch Linux: see app/linux/arch/PKGBUILD."
+  gh release create "v1.0.$N" "$OUT/HomeLhub.apk" "$OUT/HomeLhub-Setup.exe" "$OUT/HomeLhub-x86_64.AppImage" "$OUT/homelhub-agent.pyz" \
+    --target "$(git rev-parse HEAD)" --title "HomeLhub 1.0.$N" --notes "Android: HomeLhub.apk. Windows: HomeLhub-Setup.exe. Linux: HomeLhub-x86_64.AppImage. Linux servers: homelhub-agent.pyz. Arch Linux: see app/linux/arch/PKGBUILD."
 fi
 echo "Done: $OUT"

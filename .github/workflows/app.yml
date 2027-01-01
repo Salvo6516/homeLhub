@@ -79,9 +79,21 @@ jobs:
         with:
           name: homelhub-windows
           path: app/build/installer/HomeLhub-Setup.exe
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 } # all the commits: their number is the version
+      - uses: subosito/flutter-action@v2 # only its version matters: the one in the container is the same
+        with: { channel: stable }
+      - run: bash app/linux/appimage/build.sh HomeLhub-x86_64.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: homelhub-linux
+          path: HomeLhub-x86_64.AppImage
   release:
     # Every successful run on main becomes a version to download: the app reports it by itself
-    needs: [android, windows]
+    needs: [android, windows, linux]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions: { contents: write }
@@ -96,7 +108,7 @@ jobs:
         run: |
           mv app-release.apk HomeLhub.apk
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" HomeLhub.apk HomeLhub-Setup.exe homelhub-agent.pyz --clobber
+            gh release upload "$TAG" HomeLhub.apk HomeLhub-Setup.exe HomeLhub-x86_64.AppImage homelhub-agent.pyz --clobber
           else
-            gh release create "$TAG" HomeLhub.apk HomeLhub-Setup.exe homelhub-agent.pyz --target "${{ github.sha }}" --title "HomeLhub ${TAG#v}" --notes "Android: HomeLhub.apk. Windows: HomeLhub-Setup.exe. Linux servers: homelhub-agent.pyz. Arch Linux: see app/linux/arch/PKGBUILD."
+            gh release create "$TAG" HomeLhub.apk HomeLhub-Setup.exe HomeLhub-x86_64.AppImage homelhub-agent.pyz --target "${{ github.sha }}" --title "HomeLhub ${TAG#v}" --notes "Android: HomeLhub.apk. Windows: HomeLhub-Setup.exe. Linux: HomeLhub-x86_64.AppImage. Linux servers: homelhub-agent.pyz. Arch Linux: see app/linux/arch/PKGBUILD."
           fi

@@ -115,6 +115,9 @@ class Linux(Service):
     def __init__(self, config=None):
         super().__init__(config)
         self.root = os.geteuid() == 0
+        from . import install       # which needs this file
+        self.moving = install.from_appimage()
+        self.home = install.settled() if self.moving else HOME
 
     def start(self):
         if not os.path.isdir("/run/systemd/system"):
@@ -153,7 +156,7 @@ class Linux(Service):
     def _unit_text(self):
         def quote(s):
             return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$") + '"'
-        home = str(HOME).replace("%", "%%")
+        home = str(self.home).replace("%", "%%")
         return ("# Created by HomeLhub: it is managed from the app (\"This device\") or with the homelhub-agent "
                 "command.\n"
                 "[Unit]\n"
@@ -179,6 +182,9 @@ class Linux(Service):
         return folder if folder and (folder / "homelhub_agent").is_dir() else None
 
     def _install(self):
+        if self.moving:
+            from . import install
+            install.settle()
         text = self._unit_text()
         if not self._unit_file.exists() or self._unit_file.read_text(encoding="utf-8") != text:
             self._unit_file.parent.mkdir(parents=True, exist_ok=True)
@@ -206,6 +212,8 @@ class Linux(Service):
         if self._unit_file.exists():
             self._unit_file.unlink()
             self._ctl("daemon-reload")
+        if self.moving:
+            shutil.rmtree(self.home, ignore_errors=True)
 
     def extra(self):
         if self.root:

@@ -13,14 +13,17 @@ SYSTEM = "android" if hasattr(sys, "getandroidapilevel") else platform.system().
 QUIET = {"creationflags": 0x08000000} if SYSTEM == "windows" else {}
 
 
-@functools.cache
-def build():
-    """Changes with every change to the code: the app recognizes an agent left at the earlier version."""
-    here = Path(__file__).parent
+def digest(here):
     h = hashlib.sha256()
     for f in sorted(p for p in here.rglob("*") if p.suffix in (".py", ".json")):
         h.update(str(f.relative_to(here)).replace("\\", "/").encode() + f.read_bytes().replace(b"\r\n", b"\n"))
     return h.hexdigest()[:12]
+
+
+@functools.cache
+def build():
+    """Changes with every change to the code: the app recognizes an agent left at the earlier version."""
+    return digest(Path(__file__).parent)
 
 
 # The Windows libraries are asynchronous and always want the same loop: it runs in the main thread (core.serve).

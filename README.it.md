@@ -34,7 +34,8 @@ L'agent è già dentro l'app: la stessa installazione può fare da schermo, da d
 |---|---|
 | Android 10 o successivo | `HomeLhub.apk` dalla pagina Releases |
 | Windows | `HomeLhub-Setup.exe` dalla pagina Releases |
-| Arch Linux | `cd app/linux/arch && makepkg -si` (serve [Flutter](https://docs.flutter.dev/get-started/install)) |
+| Linux | `HomeLhub-x86_64.AppImage` dalla pagina Releases: rendilo eseguibile e aprilo |
+| Arch Linux, compilandola da te | `cd app/linux/arch && makepkg -si` (serve [Flutter](https://docs.flutter.dev/get-started/install)) |
 | Server Linux | `homelhub-agent.pyz` dalla pagina Releases: un file solo, con un menu nel terminale |
 
 1. Fai in modo che il dispositivo sia raggiungibile: stessa rete, VPN o IP pubblico.
@@ -50,7 +51,7 @@ La home intera, il disco intero e le cartelle con chiavi e password (`.ssh`, `.g
 <details>
 <summary><b>Windows e Linux</b></summary>
 
-1. Installa l'app: `HomeLhub-Setup.exe` su Windows, `cd app/linux/arch && makepkg -si` su Arch.
+1. Installa l'app: `HomeLhub-Setup.exe` su Windows, `cd app/linux/arch && makepkg -si` su Arch. Su ogni altro Linux scarica `HomeLhub-x86_64.AppImage`, poi `chmod +x HomeLhub-x86_64.AppImage` e aprilo.
 2. Alla prima apertura scegli **Completa** o **Solo agent**. Chi ha già l'app lo trova in **Impostazioni** > **Questo dispositivo**.
 3. Accendi **Condividi**. Resta attivo anche a finestra chiusa.
 4. In **Cartelle** scegli cosa condividere e cosa si può modificare.
@@ -59,6 +60,9 @@ La home intera, il disco intero e le cartelle con chiavi e password (`.ssh`, `.g
 - **Windows, dispositivo offline:** in **Permessi** apri il firewall. Se le notifiche risultano negate: Impostazioni > Privacy e sicurezza > Notifiche.
 - **Windows, temperatura CPU:** serve LibreHardwareMonitor avviato come amministratore, con il Remote Web Server attivo.
 - **Linux:** per comandare la musica serve `playerctl`. Con **Anche prima di entrare** parte insieme al computer.
+- **AppImage, su quali sistemi:** Intel/AMD a 64 bit, dal 2022 in poi circa (Debian 12, Ubuntu 22.04, Mint 21, Fedora 36). Usa GTK 3, OpenGL ES (`libgles2` su Debian e Ubuntu), `fuse3` e, per condividere il dispositivo, Python 3.10 o successivo: sui desktop di solito ci sono già. Se non si apre, prova `./HomeLhub-x86_64.AppImage --appimage-extract-and-run`.
+- **AppImage, menu e aggiornamenti:** per trovarla tra le applicazioni accendi **Questo dispositivo** > **Nel menu delle applicazioni**. Per aggiornare sostituisci il file con quello nuovo e aprilo.
+- **AppImage, toglierla:** spegni **Condividi** e la voce del menu, poi cancella il file e `~/.local/share/homelhub`, dove l'agent viene copiato per restare acceso quando l'app è chiusa.
 - **Configurazione:** `~/.config/homelhub-agent` su Linux, `%APPDATA%\homelhub-agent` su Windows.
 
 </details>
@@ -222,7 +226,7 @@ homelhub-agent service resume          # riavvia l'agent: serve dopo ogni modifi
 
 La pagina compare nell'app entro un minuto. Se non parte, il motivo è in **Moduli** e nel **Registro**.
 
-Il comando `homelhub-agent` c'è sui server e con il pacchetto Arch. Su Windows crea la cartella a mano e aggiungila da **Questo dispositivo** > **Moduli**.
+Il comando `homelhub-agent` c'è sui server e con il pacchetto Arch. Su Windows e con l'AppImage crea la cartella a mano e aggiungila da **Questo dispositivo** > **Moduli**.
 
 #### I due file
 
@@ -362,10 +366,10 @@ cd app && flutter analyze && flutter test                    # controlli dell'ap
 python3 -m venv agent/.venv && agent/.venv/bin/pip install -r agent/requirements.txt
 agent/.venv/bin/python -m unittest discover -s agent         # test dell'agent
 cd app && flutter test tool/readme_images.dart               # rifà le immagini di questa pagina
-WIN=utente@indirizzo bash build.sh                           # APK, installer e pacchetto per i server
+WIN=utente@indirizzo bash build.sh                           # APK, AppImage, installer e pacchetto per i server
 ```
 
-L'installer di Windows si compila su un PC Windows raggiunto via SSH: vedi i commenti in `build.sh`.
+L'installer di Windows si compila su un PC Windows raggiunto via SSH: vedi i commenti in `build.sh`. L'AppImage si compila in Docker, anche da sola: `bash app/linux/appimage/build.sh`.
 
 Nel codice i testi sono in inglese, dentro `tr('...')` nell'app e `t("...")` nell'agent. Quelli italiani stanno in `app/lib/l10n_it.dart`, `agent/homelhub_agent/lang_it.py` e nelle `translations` di ogni `module.json`. Se ne manca uno, i test falliscono.
 

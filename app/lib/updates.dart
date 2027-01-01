@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'appimage.dart';
 
 const _repo = 'Salvo6516/homeLhub';
 
@@ -38,7 +39,9 @@ class Updates {
       ? 'HomeLhub.apk'
       : Platform.isWindows
           ? 'HomeLhub-Setup.exe'
-          : null; // on Linux the release page opens
+          : AppImage.here != null
+              ? 'HomeLhub-x86_64.AppImage'
+              : null; // on Arch Linux the release page opens
 
   /// At the start and when the app comes back to the front, at most every 12 hours.
   static Future<void> check() async {
