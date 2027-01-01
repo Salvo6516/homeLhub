@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homelhub/updates.dart';
 
@@ -29,5 +30,9 @@ void main() {
     expect(Update.parse(release('prova'), build: 1), isNull);
     expect(Update.parse({'message': 'Not Found'}, build: 1), isNull);
     expect(Update.parse(null, build: 1), isNull);
+  });
+
+  test("la licenza mostrata dall'app e' quella della repo", () {
+    expect(File('LICENSE').readAsStringSync(), File('../LICENSE').readAsStringSync());
   });
 }

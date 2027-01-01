@@ -29,6 +29,7 @@ from collections import deque
 from pathlib import Path
 
 from homelhub_agent import androidos
+from homelhub_agent.config import why_closed
 from homelhub_agent.core import HttpError as FileError
 
 TRASH = ".homelhub-trash"       # dentro la cartella condivisa: spostarci un file e' immediato
@@ -64,6 +65,8 @@ def resolve(cfg, root, rel=""):
     dirs = cfg["shared_dirs"]
     if root not in dirs:
         raise FileError(404, "Cartella condivisa sconosciuta")
+    if why := why_closed(dirs[root], getattr(cfg, "path", None)):
+        raise FileError(403, why)
     try:
         base = Path(dirs[root]).expanduser().resolve()
         target = (base / rel.lstrip("/\\")).resolve()   # resolve() segue anche i symlink

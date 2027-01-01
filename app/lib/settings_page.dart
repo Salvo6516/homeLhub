@@ -7,6 +7,7 @@ import 'look_page.dart';
 import 'settings.dart';
 import 'this_device_page.dart';
 import 'ui/kit.dart';
+import 'updates.dart' show currentBuild;
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key, required this.store, required this.settings, this.agent});
@@ -29,6 +30,12 @@ class SettingsPage extends StatelessWidget {
             NavRow('Aspetto', 'Colori e tema', () => _open(context, LookPage(settings: settings))),
             NavRow('Modifica lista', 'Aggiungi, rinomina, togli, riordina, esporta o importa',
                 () => _open(context, ListPage(store: store, settings: settings))),
+            NavRow('Licenze', 'HomeLhub è software libero, GPL 3 o successiva',
+                () => _open(context, const LicensePage(
+                    applicationName: 'HomeLhub',
+                    applicationVersion: currentBuild == 0 ? null : '1.0.$currentBuild',
+                    applicationLegalese: 'Copyright (C) 2026-2027 Salvo6516\nGNU GPL 3 o successiva, senza alcuna garanzia.\n'
+                        'Il codice è su github.com/Salvo6516/homeLhub'))),
           ]),
         ),
       );

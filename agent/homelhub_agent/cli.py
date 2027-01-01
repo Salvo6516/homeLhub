@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from . import VERSION, core, custom, loader, logfile, market, pairing
-from .config import TLS_MODES, Config, default_path
+from .config import TLS_MODES, Config, default_path, why_closed
 from .system import SYSTEM
 
 RESTART = "Riavvia l'agent per applicarlo (con il servizio: service resume)."
@@ -170,6 +170,7 @@ def main(argv=None):
     p.add_argument("action", nargs="?")
     p.add_argument("values", nargs="*", metavar="campo=valore")
     p.add_argument("--json", help=argparse.SUPPRESS)
+    sub.add_parser("check-folder", help="dice se una cartella si puo' condividere").add_argument("folder")
     p = sub.add_parser("config", help="mostra o cambia la configurazione")
     p.add_argument("key", nargs="?", choices=["listen", "port", "name", "tls", "remote-install", "new-token"])
     p.add_argument("values", nargs="*")
@@ -225,5 +226,8 @@ def main(argv=None):
         modules(config, args.json)
     elif args.cmd == "config":
         configure(config, args.key, args.values)
+    elif args.cmd == "check-folder":
+        if why := why_closed(args.folder, config.path):
+            raise SystemExit(why)
     else:
         switch(config, args.module, args.cmd == "enable")

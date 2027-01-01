@@ -5,6 +5,7 @@ import tempfile
 from pathlib import Path
 
 from homelhub_agent import ui
+from homelhub_agent.config import why_closed
 from homelhub_agent.core import Data, File, HttpError
 from . import fileops as ops
 
@@ -109,6 +110,9 @@ def setup(ctx):
     CFG = ctx.config
     for name, path in missing_dirs():
         print(f"ATTENZIONE: la cartella condivisa '{name}' non esiste ({path})")
+    for name, path in CFG["shared_dirs"].items():
+        if why := why_closed(path, CFG.path):
+            print(f"ATTENZIONE: la cartella condivisa '{name}' resta chiusa ({path}). {why}")
     for (method, path), fn in ops.ROUTES.items():
         ctx.routes[method, path] = lambda req, fn=fn: fn(CFG, req.query)
     ctx.get("/roots", lambda req: ops.roots(CFG))

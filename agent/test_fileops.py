@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from homelhub_agent.catalog.files import fileops as ops
+from homelhub_agent.config import Config, why_closed
 
 
 class FileOps(unittest.TestCase):
@@ -46,6 +47,33 @@ class FileOps(unittest.TestCase):
         self.assertEqual((self.a / "fisso.txt").read_text(), "fisso")
         del self.cfg["writable_dirs"]
         self.fails(403, ops.delete, "A", "uno.txt")
+
+    def test_cartelle_con_le_chiavi(self):
+        home = self.out
+        (home / ".ssh").mkdir()
+        (home / "Documenti").mkdir()
+        (home / "Documenti" / "a.txt").write_text("a")
+        agent = home / ".config" / "homelhub-agent" / "config.json"
+        with mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home), "XDG_CONFIG_HOME": ""}):
+            for bad in (home, home.parent, home.anchor, home / ".ssh", home / ".config", agent.parent, "~"):
+                self.assertTrue(why_closed(bad, agent), bad)
+            self.assertIsNone(why_closed(home / "Documenti", agent))
+            self.assertTrue(why_closed(agent.parent / "modules" / "x", agent))
+            self.assertIsNone(why_closed(self.a, self.a.parent / "config.json"))
+            self.assertTrue(why_closed(self.a, self.a / "config.json"))     # ovunque stia la configurazione
+            cfg = Config(agent, {"shared_dirs": {"Home": str(home), "Doc": str(home / "Documenti")}, "writable_dirs": ["Home", "Doc"]})
+            self.cfg = cfg
+            self.fails(403, ops.resolve, "Home", "Documenti/a.txt")
+            self.fails(403, ops.delete, "Home", "Documenti/a.txt")
+            self.fails(403, ops.copy, "Home", ".ssh", "Doc", "")
+            self.fails(403, ops.move, "Doc", "a.txt", "Home", "")
+            self.assertTrue(ops.resolve(cfg, "Doc", "a.txt"))
+            link = home / "Documenti" / "giro"
+            try:
+                os.symlink(home, link)
+            except OSError:
+                return
+            self.assertTrue(why_closed(link, agent))
 
     def test_percorsi(self):
         for rel in ("../fuori/segreto.txt", "dir/../../fuori/segreto.txt"):

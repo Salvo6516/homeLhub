@@ -2,6 +2,15 @@
 
 Un'app per vedere e controllare i propri dispositivi (Android, Windows e Linux) su qualsiasi rete in cui siano raggiungibili: quella di casa, una VPN come [Tailscale](https://tailscale.com) o WireGuard, un server con IP pubblico.
 
+![La casa su un PC: quattro dispositivi, ognuno con il suo colore e la sua faccina](immagini/casa.png)
+
+<p>
+<img src="immagini/telefono.png" width="24%" alt="La casa su un telefono">
+<img src="immagini/stato.png" width="24%" alt="Le misure di un dispositivo e i core della CPU">
+<img src="immagini/file.png" width="24%" alt="I file di una cartella condivisa">
+<img src="immagini/media.png" width="24%" alt="I comandi della musica">
+</p>
+
 - **Stato:** CPU, RAM, GPU, dischi, temperatura e batteria, con una faccina che dice come sta
 - **File:** sfogliare, cercare, vedere in anteprima, caricare e scaricare, anche trascinando; rinominare, spostare, copiare (anche tra dispositivi) ed eliminare con cestino, solo nelle cartelle in cui lo permetti
 - **Multimedia:** ciò che è in riproduzione, play/pausa, avanti, indietro e volume
@@ -30,6 +39,8 @@ L'agent è già dentro l'app: la stessa installazione può fare da schermo, da d
 3. Sugli altri dispositivi apri **Impostazioni** > **Modifica lista** > **Aggiungi un dispositivo** e inquadra il codice QR, o inserisci i dati a mano.
 
 **Il token e il codice QR danno accesso a file e notifiche del dispositivo:** non condividerli, non fotografarli, non metterli su Git.
+
+La home intera, il disco intero e le cartelle con chiavi e password (`.ssh`, `.gnupg`, la configurazione di HomeLhub) non si possono condividere: scegli cartelle più piccole, come Documenti.
 
 ## Guida
 
@@ -344,6 +355,7 @@ cd app && flutter run -d linux                               # l'app, in prova
 cd app && flutter analyze && flutter test                    # controlli dell'app
 python3 -m venv agent/.venv && agent/.venv/bin/pip install -r agent/requirements.txt
 agent/.venv/bin/python -m unittest discover -s agent         # test dell'agent
+cd app && flutter test tool/immagini_readme.dart             # rifà le immagini di questa pagina
 WIN=utente@indirizzo bash build.sh                           # APK, installer e pacchetto per i server
 ```
 
@@ -357,4 +369,4 @@ HomeLhub è software libero, con licenza [GNU GPL](LICENSE) versione 3 o, a tua 
 
 Permesso aggiuntivo (articolo 7 della GPL): puoi combinare HomeLhub con ML Kit di Google, usata su Android per leggere i codici QR, e distribuire il risultato.
 
-I caratteri in `app/fonts/` hanno la loro licenza, la SIL Open Font License.
+I caratteri in `app/fonts/` hanno la loro licenza, la SIL Open Font License. Quelle delle librerie dell'app sono in **Impostazioni** > **Licenze**.

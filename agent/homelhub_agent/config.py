@@ -11,7 +11,7 @@ Configurazione: un file JSON leggibile solo dal proprietario. NON metterlo su Gi
     profile       phone, pc o server: l'ordine in cui l'app mostra i moduli, e quali mettere la prima volta
     remote_install  true: chi ha il token puo' installare e togliere i moduli del catalogo
     format        2 da quando i moduli si installano: serve a riconoscere una configurazione di prima
-    shared_dirs   {"nome": "percorso"}: le uniche cartelle accessibili
+    shared_dirs   {"nome": "percorso"}: le uniche cartelle accessibili (tranne quelle con dentro chiavi: why_closed)
     writable_dirs ["nome"]: quali di queste si possono modificare (nessuna, se manca)
     max_upload_mb limite per file caricato
 """
@@ -34,6 +34,25 @@ def default_path():
     else:
         base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "homelhub-agent"
     return base / "config.json"
+
+
+def _real(path):
+    return Path(os.path.realpath(os.path.expanduser(path)))
+
+
+def why_closed(folder, config_path=None):
+    """Il motivo per cui una cartella non si condivide, o None. Chi leggesse il token o le chiavi SSH potrebbe
+    fare tutto cio' che puo' fare l'utente: vale quindi anche per la home e per il disco intero, che le contengono."""
+    here = _real(folder)
+    config = Path(config_path or default_path())
+    # I moduli sono programmi: chi li cambia comanda il dispositivo.
+    secret = [config, config.with_name("modules"), config.with_name("modules-data"), "~/.ssh", "~/.gnupg"]
+    if SYSTEM == "linux":
+        secret.append(default_path().parent.with_name("homelhub"))      # i token degli altri dispositivi
+    for s in map(_real, secret):
+        if here == s or here in s.parents or s in here.parents:
+            return "Qui ci sono le chiavi e le password di questo dispositivo: condividi una cartella più piccola, per esempio Documenti"
+    return None
 
 
 class Config(dict):

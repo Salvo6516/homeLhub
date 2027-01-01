@@ -83,6 +83,7 @@ class FakeHost implements AgentHost {
   Future<void> setEarly(bool v) async => calls.add('early $v');
   @override
   Future<String> manage(List<String> args) async {
+    if (args.first == 'check-folder') return args[1] == '/home/io' ? throw const AgentError('Qui ci sono le chiavi') : '';
     if (args.first == 'settings') {
       calls.add(args.join(' '));
       return jsonEncode({
@@ -161,6 +162,8 @@ void main() {
     await a.setWritable('Foto 2', true);
     expect(saved()['shared_dirs'], {'Download': '/x/Download', 'Foto': '/x/Foto', 'Foto 2': '/y/Foto'});
     expect(saved()['writable_dirs'], ['Foto 2']);
+    await expectLater(a.addFolder('/home/io'), throwsA(isA<AgentError>()));
+    expect(saved()['shared_dirs'], hasLength(3));
     await a.removeFolder('Foto 2');
     expect(saved()['writable_dirs'], isEmpty);
     expect(host.calls, [for (var i = 0; i < 4; i++) ...['stop', 'start']]);

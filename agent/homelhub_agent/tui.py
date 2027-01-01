@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 from . import core, custom, install, loader, market, pairing, service
-from .config import Config, default_path
+from .config import Config, default_path, why_closed
 
 BOLD, DIM, TAPE, OFF = "\x1b[1m", "\x1b[2m", "\x1b[1;7m", "\x1b[0m"
 FACES = {"on": "■_■", "off": "-_- z", "failed": "?_?"}
@@ -188,7 +188,7 @@ def where(config):
     return ", ".join(x for x in config.listen if x != "127.0.0.1") or "nessuna rete"
 
 
-def folder_problem(value):
+def folder_problem(value, config_path=None):
     if not value:
         return None
     p = Path(value).expanduser()
@@ -196,7 +196,7 @@ def folder_problem(value):
         return "Scrivi il percorso completo, che comincia con /"
     if not p.is_dir():
         return "Questa cartella non esiste"
-    return None if os.access(p, os.R_OK | os.X_OK) else "Non hai il permesso di leggerla"
+    return why_closed(p, config_path) if os.access(p, os.R_OK | os.X_OK) else "Non hai il permesso di leggerla"
 
 
 def port_problem(value):
@@ -286,7 +286,7 @@ class Menu:
             return False
         folder = self.term.ask("Quale cartella vuoi condividere?",
                                "Si vede solo quello che scegli, in sola lettura finché non dici altro. "
-                               "Lascia vuoto per nessuna: puoi aggiungerne dopo.", check=folder_problem, path=True)
+                               "Lascia vuoto per nessuna: puoi aggiungerne dopo.", check=lambda v: folder_problem(v, self.path), path=True)
         if folder is None:
             return False
         self.config = Config(self.path, {
@@ -403,7 +403,7 @@ class Menu:
                 return
             if at == len(names):
                 path = self.term.ask("Aggiungi una cartella", "Percorso completo. Il tasto Tab lo completa.",
-                                     check=folder_problem, path=True)
+                                     check=lambda v: folder_problem(v, self.path), path=True)
                 if path:
                     self.add_folder(path)
                     self.save()

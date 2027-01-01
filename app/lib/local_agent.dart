@@ -406,7 +406,9 @@ class LocalAgent extends ChangeNotifier {
 
   Future<void> newToken() => change({'token': _newToken()});
 
-  Future<void> addFolder(String path) {
+  /// Lancia [AgentError] se dentro ci sono le chiavi del dispositivo: la regola e' in config.py.
+  Future<void> addFolder(String path) async {
+    await host.manage(['check-folder', path]);
     final base = path.split(RegExp(r'[/\\]')).where((x) => x.isNotEmpty).lastOrNull ?? 'Cartella';
     var name = base;
     for (var i = 2; folders.containsKey(name); i++) {
