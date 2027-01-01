@@ -1,11 +1,12 @@
-// Trascinamento dei file remoti verso altri programmi. Il codice nativo li mostra in un disco
-// virtuale (Linux) o come file virtuali di Esplora file (Windows): qui si scaricano solo quando il
-// programma di destinazione li legge davvero.
+// Dragging remote files to other programs. The native code shows them in a virtual disk (Linux)
+// or as virtual files of File Explorer (Windows): here they are downloaded only when the
+// destination program actually reads them.
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'devices.dart';
+import 'l10n.dart';
 import 'transfers.dart';
 
 class RemoteFile {
@@ -18,7 +19,7 @@ class RemoteFile {
   final DateTime modified;
   final bool isDir;
 
-  /// Percorsi reali delle cartelle che la contengono: un collegamento a una di loro sarebbe infinito.
+  /// Real paths of the folders that contain it: a link to one of them would be endless.
   final Set<String> ancestors;
   Transfer? _transfer;
 
@@ -29,16 +30,16 @@ class DragOut {
   static const _channel = MethodChannel('it.homelhub/drag');
   static bool get supported => Platform.isLinux || Platform.isWindows;
 
-  /// Vero dall'inizio alla fine: i file rilasciati sulla nostra finestra non vanno ricaricati.
+  /// True from start to end: files dropped on our own window must not be uploaded again.
   static bool active = false;
 
-  /// Errori che il programma di destinazione non saprebbe spiegare.
+  /// Errors that the destination program could not explain.
   static void Function(String)? onError;
 
   static final Map<int, RemoteFile> _files = {};
   static int _nextId = 1;
 
-  /// Falso se il tasto del mouse e' gia' stato rilasciato.
+  /// False if the mouse button was already released.
   static Future<bool> start(List<RemoteFile> files) async {
     _channel.setMethodCallHandler(_onCall);
     active = true;
@@ -92,7 +93,7 @@ class DragOut {
   static Future<void> _onCall(MethodCall call) async {
     if (call.method == 'error') return onError?.call(call.arguments as String);
     if (call.method == 'ended') {
-      // I dati del rilascio possono arrivare un attimo dopo la fine.
+      // The data of the drop can arrive a moment after the end.
       await Future<void>.delayed(const Duration(milliseconds: 500));
       active = false;
       return;
@@ -100,7 +101,7 @@ class DragOut {
     final a = call.arguments as Map, id = a['id'] as int, gen = a['gen'] as int;
     final f = _files[id];
     if (f == null) return;
-    if (call.method == 'unused') f._transfer?.cancel('Non serve più');
+    if (call.method == 'unused') f._transfer?.cancel(tr('No longer needed'));
     if (call.method == 'list') unawaited(_list(f, id, gen));
     if (call.method == 'need') unawaited(_fetch(f, id, gen));
   }
@@ -121,19 +122,19 @@ class DragOut {
         f.store.transfers.dismiss(t);
         return;
       }
-      if (t.error == 'Non serve più') f.store.transfers.dismiss(t);
+      if (t.error == tr('No longer needed')) f.store.transfers.dismiss(t);
     } catch (_) {
-      // Chi copia riceve un errore di lettura: il motivo e' tra i trasferimenti.
+      // Whoever copies gets a read error: the reason is in the transfers.
     }
     await _channel.invokeMethod('failed', {'id': id, 'gen': gen});
   }
 
   static Future<Directory> _root() async =>
-      Directory('${(await getApplicationCacheDirectory()).path}/trascinati');
+      Directory('${(await getApplicationCacheDirectory()).path}/dragged');
 
-  /// Cartella della copia: cambia se il file remoto cambia, cosi' la cache non e' mai vecchia.
+  /// Folder of the copy: it changes if the remote file changes, so the cache is never stale.
   static Future<Directory> _cacheFor(String key) async {
-    // FNV-1a: String.hashCode non e' garantito uguale tra un avvio e l'altro.
+    // FNV-1a: String.hashCode is not guaranteed to be the same between runs.
     var h = 0xcbf29ce484222325;
     for (final c in key.codeUnits) {
       h = (h ^ c) * 0x100000001b3;
@@ -141,7 +142,7 @@ class DragOut {
     return Directory('${(await _root()).path}/${h.toRadixString(16)}');
   }
 
-  /// Toglie le copie piu' vecchie di un giorno.
+  /// Removes copies older than a day.
   static Future<void> clean() async {
     final root = await _root();
     if (!await root.exists()) return;

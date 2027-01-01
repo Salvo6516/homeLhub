@@ -1,19 +1,32 @@
 {
   "id": "commands",
-  "name": "Comandi",
+  "name": "Commands",
   "version": "1.0.0",
   "author": "HomeLhub",
-  "category": "Sistema",
-  "description": "Spegni, riavvia, sospendi, e i comandi che prepari tu",
-  "details": "I comandi tuoi si scrivono solo dal dispositivo, in Moduli > Comandi > Imposta. Da lontano si possono avviare, non cambiare.",
+  "category": "System",
+  "description": "Shut down, restart, suspend, and the commands you prepare",
+  "details": "Your own commands are written only on the device, in Modules > Commands > Set up. From afar they can be started, not changed.",
   "can": [
-    "Spegne, riavvia e sospende il dispositivo",
-    "Blocca lo schermo",
-    "Avvia i comandi che hai scritto tu, e ne mostra il risultato"
+    "Shuts down, restarts and suspends the device",
+    "Locks the screen",
+    "Starts the commands you wrote, and shows their result"
   ],
   "settings": true,
   "systems": [
     "linux",
     "windows"
-  ]
+  ],
+  "translations": {
+    "it": {
+      "name": "Comandi",
+      "category": "Sistema",
+      "description": "Spegni, riavvia, sospendi, e i comandi che prepari tu",
+      "details": "I comandi tuoi si scrivono solo dal dispositivo, in Moduli > Comandi > Imposta. Da lontano si possono avviare, non cambiare.",
+      "can": [
+        "Spegne, riavvia e sospende il dispositivo",
+        "Blocca lo schermo",
+        "Avvia i comandi che hai scritto tu, e ne mostra il risultato"
+      ]
+    }
+  }
 }

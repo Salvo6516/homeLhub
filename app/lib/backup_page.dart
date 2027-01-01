@@ -5,10 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'backup.dart';
 import 'devices.dart';
+import 'l10n.dart';
 import 'phone.dart';
 import 'ui/kit.dart';
 
-const _name = 'homelhub-dispositivi.json';
+const _name = 'homelhub-devices.json';
 
 class BackupPage extends StatefulWidget {
   const BackupPage({super.key, required this.store});
@@ -31,7 +32,7 @@ class _BackupPageState extends State<BackupPage> {
   Future<void> _run(Future<String?> Function(String password) action) async {
     final password = _password.text;
     if (password.length < 8) {
-      return setState(() => _message = 'La password deve avere almeno 8 caratteri.');
+      return setState(() => _message = tr('The password must have at least 8 characters.'));
     }
     setState(() {
       _busy = true;
@@ -41,9 +42,9 @@ class _BackupPageState extends State<BackupPage> {
     try {
       message = await action(password);
     } on SecretBoxAuthenticationError {
-      message = 'Password errata o file alterato.';
+      message = tr('Wrong password or altered file.');
     } catch (e) {
-      message = 'Non riuscito: $e';
+      message = tr('Failed: {e}', {'e': e});
     }
     if (mounted) {
       setState(() {
@@ -59,7 +60,7 @@ class _BackupPageState extends State<BackupPage> {
       final temp = File('${(await getTemporaryDirectory()).path}/$_name');
       await temp.writeAsString(text);
       try {
-        return 'Salvato in Download: ${(await Phone.saveDownload(temp.path, _name)).name}';
+        return tr('Saved to Downloads: {name}', {'name': (await Phone.saveDownload(temp.path, _name)).name});
       } finally {
         await temp.delete();
       }
@@ -67,7 +68,7 @@ class _BackupPageState extends State<BackupPage> {
     final to = await getSaveLocation(suggestedName: _name);
     if (to == null) return null;
     await File(to.path).writeAsString(text);
-    return 'Salvato in ${to.path}';
+    return tr('Saved to {path}', {'path': to.path});
   }
 
   Future<String?> _import(String password) async {
@@ -88,15 +89,16 @@ class _BackupPageState extends State<BackupPage> {
       text = await picked.readAsString();
     }
     final (added, updated) = await widget.store.merge(await unseal(text, password));
-    return 'Aggiunti: $added. Aggiornati: $updated.';
+    return tr('Added: {added}. Updated: {updated}.', {'added': added, 'updated': updated});
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Tape('Esporta o importa')),
+        appBar: AppBar(title: Tape(tr('Export or import'))),
         body: ListView(padding: const EdgeInsets.all(16), children: [
-          const Text('Il file contiene i token ed è protetto da questa password. '
-              'Se la dimentichi non si può recuperare.'),
+          Text(tr(
+              'The file contains the tokens and is protected by this password. If you forget it, it cannot be '
+              'recovered.')),
           const SizedBox(height: 16),
           TextField(
             controller: _password,
@@ -104,9 +106,9 @@ class _BackupPageState extends State<BackupPage> {
             autocorrect: false,
             enableSuggestions: false,
             decoration: InputDecoration(
-              labelText: 'Password',
+              labelText: tr('Password'),
               suffixIcon: IconButton(
-                  tooltip: _hidden ? 'Mostra' : 'Nascondi',
+                  tooltip: _hidden ? tr('Show') : tr('Hide'),
                   icon: Icon(_hidden ? Icons.visibility : Icons.visibility_off),
                   onPressed: () => setState(() => _hidden = !_hidden)),
             ),
@@ -114,9 +116,9 @@ class _BackupPageState extends State<BackupPage> {
           const SizedBox(height: 16),
           FilledButton(
               onPressed: _busy || widget.store.devices.isEmpty ? null : () => _run(_export),
-              child: const Text('Esporta')),
+              child: Text(tr('Export'))),
           const SizedBox(height: 8),
-          OutlinedButton(onPressed: _busy ? null : () => _run(_import), child: const Text('Importa')),
+          OutlinedButton(onPressed: _busy ? null : () => _run(_import), child: Text(tr('Import'))),
           const SizedBox(height: 16),
           if (_busy) const LinearProgressIndicator(),
           if (_message != null) Text(_message!),

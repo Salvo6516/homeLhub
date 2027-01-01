@@ -87,7 +87,7 @@ if(PLUGIN_BUNDLED_LIBRARIES)
     COMPONENT Runtime)
 endif()
 
-# L'agent, che l'app avvia e gestisce da "Questo dispositivo".
+# The agent, which the app starts and manages from "This device".
 install(CODE "
   file(REMOVE_RECURSE \"${CMAKE_INSTALL_PREFIX}/agent\")
   " COMPONENT Runtime)

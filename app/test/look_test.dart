@@ -33,13 +33,13 @@ Map<String, dynamic> _stats(num cpu, {num battery = 80, num disk = 50, bool plug
       'gpus': [],
       'disks': [
         {'mountpoint': '/', 'usage_percent': 20},
-        {'mountpoint': '/dati', 'usage_percent': disk},
+        {'mountpoint': '/data', 'usage_percent': disk},
       ],
       'battery': {'present': true, 'percent': battery, 'plugged': plugged},
     };
 
 void main() {
-  // Con il carattere finto dei test ogni lettera e' larga quasi il doppio.
+  // With the fake font of the tests every letter is almost twice as wide.
   setUpAll(() async {
     for (final (family, file) in [('Courier Prime', 'CourierPrime'), ('Atkinson', 'AtkinsonHyperlegible')]) {
       final loader = FontLoader(family);
@@ -50,23 +50,23 @@ void main() {
     }
   });
 
-  test('esadecimali', () {
+  test('hex values', () {
     expect(parseHex('#FE8019'), const Color(0xFFFE8019));
     expect(parseHex(' fe8019 '), const Color(0xFFFE8019));
     expect(parseHex('#abc'), const Color(0xFFAABBCC));
-    for (final bad in ['', '#12', '#12345', '#1234567', 'ciao', '#gggggg']) {
+    for (final bad in ['', '#12', '#12345', '#1234567', 'hello', '#gggggg']) {
       expect(parseHex(bad), isNull, reason: bad);
     }
     expect(hexOf(const Color(0xFF00000A)), '#00000a');
   });
 
-  test('palette pronte: testi leggibili ovunque', () {
+  test('ready-made palettes: texts readable everywhere', () {
     expect({for (final p in presets) p.name}.length, presets.length);
     for (final p in presets) {
       expect(p.problems, isEmpty, reason: p.name);
       for (final c in [...p.devices, p.accent, p.warn, p.bad]) {
         expect(contrast(p.on(c), c), greaterThanOrEqualTo(4.5), reason: '${p.name} ${hexOf(c)}');
-        // Pagina del dispositivo: testi sui fondi tinti e barrette distinguibili dal fondo.
+        // Device page: texts on tinted backgrounds, and bars that stand out from the background.
         final q = p.around(c);
         for (final back in [q.bg, q.surf]) {
           expect(contrast(q.ink, back), greaterThanOrEqualTo(4.5), reason: '${p.name} ${hexOf(c)}');
@@ -81,7 +81,7 @@ void main() {
     }
   });
 
-  test('palette illeggibile: segnalata e corretta solo nei testi', () {
+  test('unreadable palette: reported, and fixed only in the texts', () {
     final p = presets.first.withColor(3, const Color(0xFF555555)).withColor(4, const Color(0xFF444444));
     expect(p.problems.length, 4);
     final f = p.fixed();
@@ -89,21 +89,21 @@ void main() {
     expect([...f.colors]..removeRange(3, 5), [...p.colors]..removeRange(3, 5));
   });
 
-  test('palette dagli appunti non valida', () {
+  test('invalid palette from the clipboard', () {
     for (final bad in [null, '', '{', '[]', '{"name":"x"}', '{"name":"x","colors":["#fff"]}', '{"name":1,"colors":[]}']) {
       expect(AppPalette.parse(bad), isNull, reason: '$bad');
     }
   });
 
-  test('preferenze: rilettura, file rovinato, copie', () async {
+  test('preferences: reading back, damaged file, copies', () async {
     final dir = await Directory.systemTemp.createTemp('homelhub');
     addTearDown(() => dir.delete(recursive: true));
     final path = '${dir.path}/homelhub/settings.json';
     final a = Settings(path: path)..follow(false);
     a.choose(Slot.single, 'Nord');
     final copy = a.edit(Slot.single, a.palette(Slot.single).withColor(6, const Color(0xFF123456)));
-    expect(copy.name, 'Nord mia');
-    a.edit(Slot.single, copy.withColor(7, const Color(0xFF654321))); // la copia si modifica, non si moltiplica
+    expect(copy.name, 'Nord (mine)');
+    a.edit(Slot.single, copy.withColor(7, const Color(0xFF654321))); // the copy gets edited, it does not multiply
     expect(a.custom.length, 1);
     a.pin('x');
     await a.save();
@@ -125,7 +125,7 @@ void main() {
     }
   });
 
-  test('colore del dispositivo: indice vecchio, fuori elenco e libero', () {
+  test('device color: old index, out of the list and free', () {
     final p = presets.first;
     expect(p.device(null), p.devices[0]);
     expect(p.device(7), p.devices[1]);
@@ -135,40 +135,40 @@ void main() {
     expect(d.color, 0xFF112233);
   });
 
-  test('misure e soglie', () {
+  test('measures and thresholds', () {
     final v = Vitals(_stats(30, disk: 91));
-    expect([for (final b in v.bars(big: true)) '${b.label} ${b.text}'], ['RAM 40%', 'Disco 91%', 'Temp. 50°']);
-    expect([for (final b in v.bars(big: false)) b.label], ['RAM', 'Disco']);
-    expect(v.all.first.detail, '4 di 16 GB');
+    expect([for (final b in v.bars(big: true)) '${b.label} ${b.text}'], ['RAM 40%', 'Disk 91%', 'Temp. 50°']);
+    expect([for (final b in v.bars(big: false)) b.label], ['RAM', 'Disk']);
+    expect(v.all.first.detail, '4 of 16 GB');
     expect([for (final x in v.all) x.level],
         [Level.normal, Level.normal, Level.bad, Level.normal]);
     expect(levelOf(Kind.battery, 11), Level.bad);
     expect(levelOf(Kind.battery, 90), Level.normal);
-    // Agent che non sa dire quasi nulla: nessun errore.
+    // An agent that can say almost nothing: no error.
     final empty = Vitals({});
     expect((empty.headline.text, empty.battery, empty.bars(big: true).length), ('n/d', null, 1));
   });
 
-  test('avvisi: una volta sola, non per un picco', () {
+  test('warnings: only once, not for a spike', () {
     final w = Watch();
     final hot = [for (var i = 0; i < 8; i++) ...w.online(Vitals(_stats(97)))];
-    expect(hot, ['CPU oltre il 90%']);
+    expect(hot, ['CPU above 90%']);
     expect(w.strained, isTrue);
     w.online(Vitals(_stats(10)));
-    expect(w.strained, isTrue); // un attimo di calma non basta
+    expect(w.strained, isTrue); // a moment of calm is not enough
     for (var i = 0; i < 9; i++) {
       w.online(Vitals(_stats(10)));
     }
     expect(w.strained, isFalse);
-    expect(w.online(Vitals(_stats(10, battery: 11))), ['batteria al 11%']);
+    expect(w.online(Vitals(_stats(10, battery: 11))), ['battery at 11%']);
     expect(w.online(Vitals(_stats(10, battery: 10))), isEmpty);
-    expect(w.online(Vitals(_stats(10, disk: 93))), ['Disco /dati pieno al 93%']);
+    expect(w.online(Vitals(_stats(10, disk: 93))), ['Disk /data is 93% full']);
     expect(w.offline(known: true), isEmpty);
-    expect(w.offline(known: true), ['non risponde più']);
+    expect(w.offline(known: true), ['no longer answers']);
     expect(w.offline(known: true), isEmpty);
-    expect(w.online(Vitals(_stats(10, disk: 93))), ['è di nuovo raggiungibile']);
+    expect(w.online(Vitals(_stats(10, disk: 93))), ['is reachable again']);
     expect([w.notifications(3), w.notifications(5), w.notifications(null), w.notifications(5), w.notifications(6)],
-        [<String>[], ['2 notifiche nuove'], <String>[], <String>[], ['una notifica nuova']]);
+        [<String>[], ['2 new notifications'], <String>[], <String>[], ['one new notification']]);
     for (var i = 0; i < 100; i++) {
       w.online(Vitals(_stats(10)));
     }
@@ -178,17 +178,17 @@ void main() {
   DeviceStore store(List<Device> devices, {Set<String> dead = const {}}) => DeviceStore(
       storage: _Memory(jsonEncode([for (final d in devices) d.toJson()])),
       client: MockClient((r) async => dead.contains(r.url.host)
-          ? throw const SocketException('spento')
+          ? throw const SocketException('off')
           : r.url.path == '/info'
               ? http.Response(jsonEncode(infoWith(['stats'])), 200)
           : r.url.path == '/m/dashboard/stats'
               ? http.Response(jsonEncode(_stats(34, battery: r.url.host == 'b' ? 9 : 80)), 200)
               : http.Response('{"detail": "Not Found"}', 404)));
 
-  Device device(String id) => Device(id: id, name: 'nome-$id', host: id, token: 't', modules: modules(['stats']), color: id.codeUnitAt(0) - 97);
+  Device device(String id) => Device(id: id, name: 'name-$id', host: id, token: 't', modules: modules(['stats']), color: id.codeUnitAt(0) - 97);
 
   for (final width in [360.0, 1280.0]) {
-    testWidgets('iniziale a $width: umori, primo piano, puntina', (t) async {
+    testWidgets('home at $width: moods, foreground, pin', (t) async {
       t.view.devicePixelRatio = 1;
       t.view.physicalSize = Size(width, 900);
       addTearDown(t.view.reset);
@@ -200,7 +200,7 @@ void main() {
           .widget<Face>(find.descendant(of: find.byKey(ValueKey(id)), matching: find.byType(Face)))
           .mood;
       expect((mood('a'), mood('b'), mood('c')), (Mood.awake, Mood.weak, Mood.asleep));
-      expect(find.text('2 accesi su 3'), findsOneWidget);
+      expect(find.text('2 of 3 are on'), findsOneWidget);
       double size(String id) => t.getSize(find.byKey(ValueKey(id))).height;
       expect(size('a'), greaterThan(size('b')));
       settings.pin('b');
@@ -209,56 +209,56 @@ void main() {
 
       await t.tap(find.byKey(const ValueKey('b')));
       await t.pumpAndSettle();
-      expect(find.text('Batteria critica'), findsOneWidget);
-      expect(find.text('Disco /dati'), findsOneWidget);
+      expect(find.text('Battery critical'), findsOneWidget);
+      expect(find.text('Disk /data'), findsOneWidget);
       expect(settings.last, 'b');
-      await t.tap(find.text('< casa'));
+      await t.tap(find.text('< home'));
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());
     });
   }
 
-  testWidgets('la palette cambia a caldo in tutta l\'app', (t) async {
+  testWidgets('the palette changes live in the whole app', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(420, 2600);
     addTearDown(t.view.reset);
     final settings = Settings()..follow(false);
     await t.pumpWidget(HomeLhubApp(store: store([device('a')]), settings: settings));
     await t.pumpAndSettle();
-    await t.tap(find.text('Impostazioni'));
+    await t.tap(find.text('Settings'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Aspetto'));
+    await t.tap(find.text('Look'));
     await t.pumpAndSettle();
     await t.tap(find.text('Nord'));
     await t.pumpAndSettle();
     expect(settings.palette(Slot.single).name, 'Nord');
 
-    final field = find.widgetWithText(TextField, 'Sfondo');
+    final field = find.widgetWithText(TextField, 'Background');
     await t.enterText(field, '#zz');
     await t.pumpAndSettle();
-    expect(find.text('Esempio: #fe8019'), findsOneWidget);
+    expect(find.text('Example: #fe8019'), findsOneWidget);
     expect(settings.custom, isEmpty);
     await t.enterText(field, '#102030');
     await t.pumpAndSettle();
     expect(settings.palette(Slot.single).bg, const Color(0xFF102030));
     expect(t.widget<MaterialApp>(find.byType(MaterialApp)).theme!.scaffoldBackgroundColor, const Color(0xFF102030));
 
-    await t.enterText(find.widgetWithText(TextField, 'Testo'), '#203040');
+    await t.enterText(find.widgetWithText(TextField, 'Text'), '#203040');
     await t.pumpAndSettle();
-    expect(find.text('Si legge male'), findsOneWidget);
-    await t.tap(find.text('Correggi i testi'));
+    expect(find.text('Hard to read'), findsOneWidget);
+    await t.tap(find.text('Fix the texts'));
     await t.pumpAndSettle();
-    expect(find.text('Si legge male'), findsNothing);
-    await t.tap(find.byTooltip('Annulla modifica'));
+    expect(find.text('Hard to read'), findsNothing);
+    await t.tap(find.byTooltip('Undo change'));
     await t.pumpAndSettle();
-    expect(find.text('Si legge male'), findsOneWidget);
+    expect(find.text('Hard to read'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 
-  // Finestre di ogni misura, nome lungo, musica accesa e testo ingrandito: niente deve uscire dai bordi.
+  // Windows of every size, long name, music playing and larger text: nothing must go past the edges.
   for (final scale in [1.0, 2.0]) {
-    testWidgets('nessun testo tagliato fuori, testo x$scale', (t) async {
+    testWidgets('no text cut off, text x$scale', (t) async {
       t.view.devicePixelRatio = 1;
       t.platformDispatcher.textScaleFactorTestValue = scale;
       addTearDown(t.view.reset);
@@ -266,67 +266,67 @@ void main() {
       DeviceStore fresh() => DeviceStore(
           storage: _Memory(jsonEncode([
             for (final id in ['a', 'b', 'c'])
-              Device(id: id, name: 'portatile-del-soggiorno-$id', host: id, token: 't', modules: modules(['stats', 'media'])).toJson()
+              Device(id: id, name: 'laptop-of-the-living-room-$id', host: id, token: 't', modules: modules(['stats', 'media'])).toJson()
           ])),
           client: MockClient((r) async => r.url.host == 'c'
-              ? throw const SocketException('spento')
+              ? throw const SocketException('off')
               : http.Response(
                   jsonEncode(r.url.path == '/info'
                       ? infoWith(['stats', 'media'])
                       : r.url.path == '/m/dashboard/stats'
                       ? _stats(97, plugged: true)
-                      : {'available': true, 'state': 'playing', 'title': 'Un titolo piuttosto lungo', 'artist': 'Artista', 'can': {'play_pause': true}}),
+                      : {'available': true, 'state': 'playing', 'title': 'A rather long title', 'artist': 'Artist', 'can': {'play_pause': true}}),
                   200)));
       for (final width in [320.0, 360.0, 480.0, 600.0, 759.0, 761.0, 820.0, 954.0, 1100.0, 1920.0]) {
         t.view.physicalSize = Size(width, 700);
         await t.pumpWidget(HomeLhubApp(key: ValueKey(width), store: fresh()));
         await t.pumpAndSettle();
-        expect(t.takeException(), isNull, reason: 'iniziale a $width');
+        expect(t.takeException(), isNull, reason: 'home at $width');
         await t.tapAt(t.getTopLeft(find.byKey(const ValueKey('a'))) + const Offset(40, 40));
         await t.pumpAndSettle();
-        expect(t.takeException(), isNull, reason: 'dispositivo a $width');
+        expect(t.takeException(), isNull, reason: 'device at $width');
         await t.tap(find.text('Media').last);
         await t.pumpAndSettle();
-        expect(t.takeException(), isNull, reason: 'media a $width');
+        expect(t.takeException(), isNull, reason: 'media at $width');
         await t.pumpWidget(const SizedBox());
       }
     });
   }
 
-  testWidgets('in casa resta solo Impostazioni, con dentro tutto il resto', (t) async {
+  testWidgets('the home has only Settings, with everything else inside', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(360, 800);
     addTearDown(t.view.reset);
     final home = store([device('a'), device('b')]);
     await t.pumpWidget(HomeLhubApp(store: home, settings: Settings()));
     await t.pumpAndSettle();
-    expect(find.text('Aggiungi'), findsNothing);
-    expect(find.text('Aspetto'), findsNothing);
-    await t.tap(find.text('Impostazioni'));
+    expect(find.text('Add'), findsNothing);
+    expect(find.text('Look'), findsNothing);
+    await t.tap(find.text('Settings'));
     await t.pumpAndSettle();
-    expect(t.getTopLeft(find.text('Aspetto')).dy, lessThan(t.getTopLeft(find.text('Modifica lista')).dy));
-    expect(find.text('Questo dispositivo'), findsNothing); // qui l'agent non si gestisce ancora
-    await t.tap(find.text('Modifica lista'));
+    expect(t.getTopLeft(find.text('Look')).dy, lessThan(t.getTopLeft(find.text('Edit list')).dy));
+    expect(find.text('This device'), findsNothing); // here the agent is not managed yet
+    await t.tap(find.text('Edit list'));
     await t.pumpAndSettle();
-    expect(find.byTooltip('Su'), findsNWidgets(2));
-    await t.tap(find.byTooltip('Rinomina').first);
+    expect(find.byTooltip('Up'), findsNWidgets(2));
+    await t.tap(find.byTooltip('Rename').first);
     await t.pumpAndSettle();
-    await t.enterText(find.byType(TextField), 'Salotto');
-    await t.tap(find.text('Rinomina').last);
+    await t.enterText(find.byType(TextField), 'Living room');
+    await t.tap(find.text('Rename').last);
     await t.pumpAndSettle();
-    expect(home.devices.first.name, 'Salotto');
-    expect(find.text('Salotto'), findsOneWidget);
-    await t.tap(find.byTooltip('Togli').first);
+    expect(home.devices.first.name, 'Living room');
+    expect(find.text('Living room'), findsOneWidget);
+    await t.tap(find.byTooltip('Remove').first);
     await t.pumpAndSettle();
-    await t.tap(find.text('Annulla'));
+    await t.tap(find.text('Cancel'));
     await t.pumpAndSettle();
     expect(home.devices, hasLength(2));
-    await t.tap(find.byTooltip('Togli').first);
+    await t.tap(find.byTooltip('Remove').first);
     await t.pumpAndSettle();
-    await t.tap(find.text('Togli'));
+    await t.tap(find.text('Remove'));
     await t.pumpAndSettle();
-    expect(home.devices.single.name, isNot('Salotto'));
-    for (final x in ['Aggiungi un dispositivo', 'Esporta o importa']) {
+    expect(home.devices.single.name, isNot('Living room'));
+    for (final x in ['Add a device', 'Export or import']) {
       await t.tap(find.text(x));
       await t.pumpAndSettle();
       expect(find.byType(ListPage), findsNothing);
@@ -338,25 +338,25 @@ void main() {
 
     await t.pumpWidget(HomeLhubApp(store: store([]), settings: Settings()));
     await t.pumpAndSettle();
-    expect(find.text('Aggiungi il primo dispositivo'), findsOneWidget);
+    expect(find.text('Add the first device'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('i testi di Aspetto si leggono con ogni palette', (t) async {
+  testWidgets('the texts of Look can be read with every palette', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(420, 2800);
     addTearDown(t.view.reset);
     final settings = Settings();
     await t.pumpWidget(HomeLhubApp(store: store([device('a')]), settings: settings));
     await t.pumpAndSettle();
-    await t.tap(find.text('Impostazioni'));
+    await t.tap(find.text('Settings'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Aspetto'));
+    await t.tap(find.text('Look'));
     await t.pumpAndSettle();
     for (final p in presets) {
       settings.choose(Slot.light, p.name);
       await t.pumpAndSettle();
-      for (final (label, back) in [('Tema chiaro', p.accent), ('Tema scuro', p.high), ('Segui il sistema', p.bg), ('Copia', p.bg)]) {
+      for (final (label, back) in [('Light theme', p.accent), ('Dark theme', p.high), ('Follow the system', p.bg), ('Copy', p.bg)]) {
         final text = t.widget<RichText>(find.descendant(of: find.text(label), matching: find.byType(RichText)));
         expect(contrast(text.text.style!.color!, back), greaterThanOrEqualTo(4.5), reason: '${p.name}: $label');
       }
@@ -364,16 +364,16 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('in carica: fulmine accanto alla percentuale', (t) async {
+  testWidgets('charging: bolt next to the percentage', (t) async {
     for (final plugged in [true, false]) {
       await t.pumpWidget(MaterialApp(home: BatteryMark(82, plugged: plugged, color: const Color(0xFF000000))));
       expect(find.text('82%'), findsOneWidget);
       expect(find.byWidgetPredicate((w) => w is Px && w.name == 'bolt'), plugged ? findsOneWidget : findsNothing);
-      expect(find.bySemanticsLabel(plugged ? 'Batteria 82%, collegata' : 'Batteria 82%'), findsOneWidget);
+      expect(find.bySemanticsLabel(plugged ? 'Battery 82%, plugged in' : 'Battery 82%'), findsOneWidget);
     }
   });
 
-  testWidgets('riduci movimento: tutto fermo', (t) async {
+  testWidgets('reduce motion: everything still', (t) async {
     await t.pumpWidget(const MaterialApp(
         home: MediaQuery(
             data: MediaQueryData(disableAnimations: true),

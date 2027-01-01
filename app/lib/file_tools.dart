@@ -1,4 +1,4 @@
-// Appunti, anteprime, miniature e cestino del file manager.
+// Clipboard, previews, thumbnails and trash of the file manager.
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
@@ -6,8 +6,9 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'devices.dart';
 import 'files_page.dart';
+import 'l10n.dart';
 
-/// Elementi copiati o tagliati: restano anche passando a un altro dispositivo.
+/// Copied or cut items: they stay even when moving to another device.
 class FileClipboard {
   const FileClipboard(this.device, this.root, this.items, {required this.cut});
   final Device device;
@@ -26,7 +27,7 @@ const _texts = {
 bool isImage(Entry e) => !e.isDir && _images.contains(e.ext);
 bool canPreview(Entry e) => isImage(e) || (!e.isDir && _texts.contains(e.ext));
 
-/// Chiede un testo; null se si annulla o si lascia vuoto.
+/// Asks for a text; null if cancelled or left empty.
 Future<String?> askText(BuildContext context, String title, String action, {String initial = '', bool secret = false}) {
   var value = initial;
   return showDialog<String>(
@@ -42,7 +43,7 @@ Future<String?> askText(BuildContext context, String title, String action, {Stri
             onChanged: (v) => value = v,
             onFieldSubmitted: (_) => done()),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Annulla')),
+          TextButton(onPressed: () => Navigator.pop(c), child: Text(tr('Cancel'))),
           TextButton(onPressed: done, child: Text(action)),
         ],
       );
@@ -57,14 +58,14 @@ Future<bool> confirm(BuildContext context, String title, String text, String act
         title: Text(title),
         content: Text(text),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annulla')),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Cancel'))),
           TextButton(onPressed: () => Navigator.pop(c, true), child: Text(action)),
         ],
       ),
     ) ??
     false;
 
-// ------------------------------------------------------------------ miniature
+// ------------------------------------------------------------------ thumbnails
 class FileThumb extends StatefulWidget {
   FileThumb({required this.store, required this.device, required this.root, required this.path,
       required Entry entry, required this.size, required this.fallback})
@@ -80,7 +81,7 @@ class FileThumb extends StatefulWidget {
 }
 
 class _ThumbState extends State<FileThumb> {
-  static final _cache = <String, Uint8List?>{}; // null = l'agent non la sa fare
+  static final _cache = <String, Uint8List?>{}; // null = the agent cannot make it
   static final _waiting = Queue<_ThumbState>();
   static int _active = 0;
 
@@ -92,7 +93,7 @@ class _ThumbState extends State<FileThumb> {
     _next();
   }
 
-  /// Poche alla volta: una cartella di foto non deve occupare tutto il telefono.
+  /// A few at a time: a folder of photos must not take over the whole phone.
   static void _next() {
     while (_active < 4 && _waiting.isNotEmpty) {
       _active++;
@@ -111,7 +112,7 @@ class _ThumbState extends State<FileThumb> {
     } on AgentException {
       _cache[w.id] = null;
     } catch (_) {
-      return; // rete: si riprova riaprendo la cartella
+      return; // network: try again when the folder is reopened
     }
     if (_cache.length > 400) _cache.remove(_cache.keys.first);
     if (mounted) setState(() {});
@@ -119,7 +120,7 @@ class _ThumbState extends State<FileThumb> {
 
   @override
   void dispose() {
-    _waiting.remove(this); // gia' fuori vista: inutile scaricarla
+    _waiting.remove(this); // already out of view: no point in downloading it
     super.dispose();
   }
 
@@ -139,7 +140,7 @@ class _ThumbState extends State<FileThumb> {
   }
 }
 
-// ------------------------------------------------------------------ anteprima
+// ------------------------------------------------------------------ preview
 class PreviewDialog extends StatefulWidget {
   const PreviewDialog({super.key, required this.store, required this.device, required this.root,
       required this.path, required this.entry, required this.onDownload});
@@ -161,7 +162,7 @@ class _PreviewDialogState extends State<PreviewDialog> {
     final r = await widget.store
         .readFile(widget.device, widget.root, widget.path, limit: image ? _maxImage : _maxText);
     if (image && r.truncated) {
-      throw const AgentException("Immagine troppo grande per l'anteprima: scaricala.");
+      throw AgentException(tr('Image too large to preview: download it.'));
     }
     return r;
   }
@@ -175,14 +176,14 @@ class _PreviewDialogState extends State<PreviewDialog> {
             const SizedBox(width: 16),
             Expanded(child: Text(widget.entry.name, overflow: TextOverflow.ellipsis)),
             IconButton(
-                tooltip: 'Scarica',
+                tooltip: tr('Download'),
                 icon: const Icon(Icons.download),
                 onPressed: () {
                   Navigator.pop(context);
                   widget.onDownload();
                 }),
             IconButton(
-                tooltip: 'Chiudi', icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
+                tooltip: tr('Close'), icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
           ]),
           const Divider(height: 1),
           Expanded(
@@ -199,7 +200,7 @@ class _PreviewDialogState extends State<PreviewDialog> {
                       child: Image.memory(r.bytes,
                           fit: BoxFit.contain,
                           semanticLabel: widget.entry.name,
-                          errorBuilder: (_, _, _) => _message('Immagine non leggibile')),
+                          errorBuilder: (_, _, _) => _message(tr('The image cannot be read'))),
                     ),
                   );
                 }
@@ -208,7 +209,7 @@ class _PreviewDialogState extends State<PreviewDialog> {
                     padding: const EdgeInsets.all(16),
                     child: SelectableText(
                         utf8.decode(r.bytes, allowMalformed: true) +
-                            (r.truncated ? '\n\n[Anteprima dei primi 256 KB]' : ''),
+                            (r.truncated ? tr('\n\n[Preview of the first 256 KB]') : ''),
                         style: const TextStyle(fontFamily: 'monospace', fontSize: 13)),
                   ),
                 );
@@ -222,7 +223,7 @@ class _PreviewDialogState extends State<PreviewDialog> {
       Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(text, textAlign: TextAlign.center)));
 }
 
-// ------------------------------------------------------------------ cestino
+// ------------------------------------------------------------------ trash
 class TrashDialog extends StatefulWidget {
   const TrashDialog(
       {super.key, required this.store, required this.device, required this.root, required this.writable});
@@ -248,7 +249,7 @@ class _TrashDialogState extends State<TrashDialog> {
   Future<void> _post(String path, [Map<String, String> query = const {}]) => widget.store.request(
       widget.device, widget.device.at('files', path), post: true, query: {'root': widget.root, ...query}, timeout: longTimeout);
 
-  /// Esegue, poi rilegge l'elenco.
+  /// Runs it, then reads the list again.
   Future<void> _run(Future<void> Function() work) async {
     setState(() { _busy = true; _error = null; });
     String? error;
@@ -267,8 +268,8 @@ class _TrashDialogState extends State<TrashDialog> {
   }
 
   Future<void> _empty() async {
-    if (await confirm(context, 'Svuotare il cestino?',
-        'Gli elementi verranno eliminati definitivamente da ${widget.device.name}.', 'Svuota')) {
+    if (await confirm(context, tr('Empty the trash?'),
+        tr('The items will be permanently deleted from {name}.', {'name': widget.device.name}), tr('Empty'))) {
       if (mounted) await _run(() => _post('trash/empty'));
     }
   }
@@ -277,7 +278,7 @@ class _TrashDialogState extends State<TrashDialog> {
   Widget build(BuildContext context) {
     final items = _items ?? const [];
     return AlertDialog(
-      title: Text('Cestino · ${widget.root}'),
+      title: Text(tr('Trash · {root}', {'root': widget.root})),
       content: SizedBox(
         width: 480,
         height: 360,
@@ -287,7 +288,7 @@ class _TrashDialogState extends State<TrashDialog> {
             Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
           Expanded(
             child: _items != null && items.isEmpty
-                ? const Center(child: Text('Il cestino è vuoto'))
+                ? Center(child: Text(tr('The trash is empty')))
                 : ListView(children: [
                     for (final i in items)
                       ListTile(
@@ -298,7 +299,7 @@ class _TrashDialogState extends State<TrashDialog> {
                             '${i['path']}${i['size'] == null ? '' : ' · ${fileSize(i['size'] as num)}'}',
                             overflow: TextOverflow.ellipsis),
                         trailing: IconButton(
-                            tooltip: 'Ripristina',
+                            tooltip: tr('Restore'),
                             icon: const Icon(Icons.restore_from_trash),
                             onPressed: _busy || !widget.writable
                                 ? null
@@ -310,8 +311,8 @@ class _TrashDialogState extends State<TrashDialog> {
       ),
       actions: [
         TextButton(
-            onPressed: _busy || items.isEmpty || !widget.writable ? null : _empty, child: const Text('Svuota')),
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Chiudi')),
+            onPressed: _busy || items.isEmpty || !widget.writable ? null : _empty, child: Text(tr('Empty'))),
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Close'))),
       ],
     );
   }

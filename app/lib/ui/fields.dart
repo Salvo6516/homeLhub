@@ -1,13 +1,14 @@
-// Campi di colore: ogni dispositivo ne ha uno, grande o piccolo. Piu' avvisi e lettore.
+// Color fields: every device has one, big or small. Plus events and player.
 import 'package:material_ui/material_ui.dart';
 import '../devices.dart';
+import '../l10n.dart';
 import '../palette.dart';
 import '../vitals.dart';
 import 'face.dart';
 import 'kit.dart';
 import 'theme.dart';
 
-/// Una sola alla volta: vince la piu' urgente. Sorpresa e cavo collegato durano poco, poi torna quella di prima.
+/// Only one at a time: the most urgent wins. Surprise and plugged cable last briefly, then the previous one is back.
 Mood moodOf(Device d, DeviceState s) {
   if (!d.enabled) return Mood.asleep;
   final v = s.vitals, w = s.watch;
@@ -31,31 +32,31 @@ Mood moodOf(Device d, DeviceState s) {
 
 String ago(DateTime t) {
   final m = DateTime.now().difference(t).inMinutes;
-  if (m < 1) return 'pochi secondi';
-  if (m < 60) return m == 1 ? 'un minuto' : '$m minuti';
-  return m < 120 ? "un'ora" : '${m ~/ 60} ore';
+  if (m < 1) return tr('a few seconds');
+  if (m < 60) return m == 1 ? tr('a minute') : tr('{n} minutes', {'n': m});
+  return m < 120 ? tr('an hour') : tr('{n} hours', {'n': m ~/ 60});
 }
 
-/// Perche' un dispositivo non mostra dati. Vuoto se e' online.
+/// Why a device shows no data. Empty if it is online.
 String trouble(Device d, DeviceState s) => !d.enabled
-    ? 'disattivato'
+    ? tr('turned off')
     : switch (s.status) {
-        Status.online => d.outdated ? 'da aggiornare' : d.ahead ? 'più aggiornato di questa app' : '',
-        Status.pending => 'mi collego…',
-        Status.auth => 'token errato',
-        Status.identity => 'identità da confermare',
-        Status.error => 'errore: ${s.detail ?? 'sconosciuto'}',
+        Status.online => d.outdated ? tr('needs an update') : d.ahead ? tr('newer than this app') : '',
+        Status.pending => tr('connecting…'),
+        Status.auth => tr('wrong token'),
+        Status.identity => tr('identity to confirm'),
+        Status.error => tr('error: {detail}', {'detail': s.detail ?? tr('unknown')}),
         Status.offline => s.seen && s.watch.downSince != null
-            ? 'non risponde da ${ago(s.watch.downSince!)}'
-            : 'non risponde',
+            ? tr('no answer for {time}', {'time': ago(s.watch.downSince!)})
+            : tr('no answer'),
       };
 
 String uptime(num s) {
   final d = Duration(seconds: s.round());
-  return [if (d.inDays > 0) '${d.inDays} g', '${d.inHours % 24} h', if (d.inDays == 0) '${d.inMinutes % 60} min'].join(' ');
+  return [if (d.inDays > 0) tr('{n} d', {'n': d.inDays}), '${d.inHours % 24} h', if (d.inDays == 0) '${d.inMinutes % 60} min'].join(' ');
 }
 
-/// Colori di un campo: quello del dispositivo, o la superficie se non risponde.
+/// Colors of a field: those of the device, or the surface if it does not answer.
 ({Color back, Color ink, Color tape}) fieldColors(AppPalette p, Device d, DeviceState s) {
   if (!s.live || !d.enabled) {
     return (back: p.surf, ink: p.legible(p.dim, from: p.surf), tape: p.legible(p.dim, from: p.surf));
@@ -64,7 +65,7 @@ String uptime(num s) {
   return (back: back, ink: p.on(back), tape: p.on(back));
 }
 
-/// Etichetta, valore e tacche su una riga.
+/// Label, value and notches on one line.
 class BarRow extends StatelessWidget {
   const BarRow(this.vital, {super.key, required this.ink, required this.back, this.small = false});
   final Vital vital;
@@ -73,7 +74,7 @@ class BarRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scale = MediaQuery.textScalerOf(context); // le colonne crescono con il testo
+    final scale = MediaQuery.textScalerOf(context); // the columns grow with the text
     return MergeSemantics(
         child: Row(children: [
           SizedBox(width: scale.scale(50), child: Text(vital.label, maxLines: 1, style: TextStyle(color: ink))),
@@ -96,15 +97,15 @@ class DeviceField extends StatelessWidget {
   final bool big;
   final double minHeight;
   final VoidCallback? onTap;
-  final Widget? top; // sopra il nome
-  final Widget? side; // accanto al numero, al posto delle barre fisse
+  final Widget? top; // above the name
+  final Widget? side; // next to the number, in place of the fixed bars
 
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width, p = context.pal, narrow = compact(context);
     final v = device.enabled ? state.vitals : null;
     final (:back, :ink, :tape) = fieldColors(p, device, state);
-    // La faccina lascia sempre posto al nome (niente LayoutBuilder: sta dentro un IntrinsicHeight).
+    // The face always leaves room for the name (no LayoutBuilder: it lives inside an IntrinsicHeight).
     final face = ConstrainedBox(
       constraints: BoxConstraints(maxWidth: width * (narrow ? .36 : big ? .22 : .12)),
       child: FittedBox(
@@ -122,7 +123,7 @@ class DeviceField extends StatelessWidget {
         Padding(padding: EdgeInsets.only(top: big ? 9 : 6), child: BarRow(b, ink: ink, back: back, small: !big)),
     ];
     Widget number(double size) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          // Gia' enorme: non cresce ancora con il testo ingrandito dal sistema.
+          // Already huge: it does not grow further with the system's larger text.
           MediaQuery.withNoTextScaling(
               child: Rolling(v!.headline.value,
                   style: typed(size, color: ink, height: .74).copyWith(letterSpacing: -size * .07))),
@@ -145,10 +146,10 @@ class DeviceField extends StatelessWidget {
                       const SizedBox(height: 10),
                       Text(
                           v == null
-                              ? (sick.isEmpty ? 'acceso' : sick)
+                              ? (sick.isEmpty ? tr('on') : sick)
                               : [
                                   if (v.os.isNotEmpty) v.os,
-                                  if (v.uptime > 0) 'acceso da ${uptime(v.uptime).replaceAll(' ', '\u00a0')}',
+                                  if (v.uptime > 0) tr('on for {time}', {'time': uptime(v.uptime).replaceAll(' ', '\u00a0')}),
                                 ].join(', '),
                           style: typed(16, color: ink, bold: false)),
                     ]),
@@ -183,13 +184,15 @@ class DeviceField extends StatelessWidget {
                 padding: EdgeInsets.all(pad),
                 child: Text(
                     !device.enabled
-                        ? 'Per riattivarlo aprilo e premi Modifica.'
+                        ? tr('To turn it back on open it and press Edit.')
                         : state.status == Status.auth
-                            ? 'Aprilo e correggi il token da Modifica.'
+                            ? tr('Open it and fix the token from Edit.')
                             : state.status == Status.identity
-                                ? 'Il certificato non è quello salvato: non gli ho mandato nulla. Aprilo, premi Modifica e poi Salva per controllarlo.'
+                                ? tr(
+                                    'The certificate is not the saved one: nothing was sent to it. Open it, '
+                                    'press Edit and then Save to check it.')
                             : state.status == Status.error && state.canSecure
-                            ? 'Aprilo, premi Modifica e poi Salva per attivare la cifratura.'
+                            ? tr('Open it, press Edit and then Save to turn on encryption.')
                             : state.status == Status.offline
                                 ? (state.detail ?? '')
                                 : '',
@@ -204,7 +207,7 @@ class DeviceField extends StatelessWidget {
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: name), const SizedBox(width: 10), face]),
               const SizedBox(height: 12),
               if (v == null)
-                Text(sick.isEmpty ? 'acceso' : sick, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: ink))
+                Text(sick.isEmpty ? tr('on') : sick, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: ink))
               else
                 Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                   SizedBox(width: 82, child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.bottomLeft, child: number(52))),
@@ -227,7 +230,7 @@ class DeviceField extends StatelessWidget {
   }
 }
 
-/// "È successo oggi": gli avvisi, ognuno con la targhetta del suo dispositivo.
+/// "What happened today": the events, each with the tag of its device.
 class EventLog extends StatelessWidget {
   const EventLog(this.title, {super.key, required this.store, this.device, this.limit = 6});
   final String title;
@@ -246,7 +249,7 @@ class EventLog extends StatelessWidget {
         Semantics(header: true, child: Text(title, style: typed(19, color: p.ink))),
         const SizedBox(height: 8),
         if (events.isEmpty)
-          Text("Niente da segnalare da quando hai aperto l'app.", style: TextStyle(color: p.legible(p.dim))),
+          Text(tr('Nothing to report since you opened the app.'), style: TextStyle(color: p.legible(p.dim))),
         for (final e in events)
           if (store.devices.where((d) => d.id == e.device).firstOrNull case final d?)
             Container(
@@ -277,7 +280,7 @@ class EventLog extends StatelessWidget {
   }
 }
 
-/// Cosa suona adesso, con il tasto per fermarlo.
+/// What is playing now, with the button to stop it.
 class NowPlaying extends StatelessWidget {
   const NowPlaying({super.key, required this.store, required this.device});
   final DeviceStore store;
@@ -300,14 +303,14 @@ class NowPlaying extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(children: [
         PushKey(playing ? 'pause' : 'play',
-            tooltip: playing ? 'Pausa' : 'Riproduci',
+            tooltip: playing ? tr('Pause') : tr('Play'),
             onPressed: media['can']?['play_pause'] == true ? () => _toggle(context) : null),
         const SizedBox(width: 16),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${media['title'] ?? 'Senza titolo'}',
+            Text('${media['title'] ?? tr('Untitled')}',
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: typed(18, color: ink)),
-            Text([media['artist'], 'su ${device.name}'].whereType<String>().join(', '),
+            Text([media['artist'], tr('on {name}', {'name': device.name})].whereType<String>().join(', '),
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: typed(16, color: ink, bold: false)),
           ]),
         ),

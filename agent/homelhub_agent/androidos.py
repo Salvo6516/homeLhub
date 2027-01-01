@@ -1,9 +1,9 @@
-"""Cio' che si chiede ad Android dall'app: batteria, volume, versione, miniature."""
+"""What is asked of Android through the app: battery, volume, version, thumbnails."""
 import json
 import time
 
 try:
-    from java import jclass     # presente solo dentro l'app
+    from java import jclass     # only there inside the app
 except ImportError:
     jclass = None
 EMBEDDED = jclass is not None
@@ -17,7 +17,7 @@ _battery = (0.0, None)
 
 
 def battery():
-    """{percentage, plugged, status, temperature}, o None."""
+    """{percentage, plugged, status, temperature}, or None."""
     global _battery
     if _battery[1] is not None and time.monotonic() - _battery[0] < 10:
         return _battery[1]
@@ -47,9 +47,9 @@ def _audio():
 
 
 def volume():
-    """Volume della musica in percento."""
+    """Music volume in percent."""
     a = _audio()
-    return round(a.getStreamVolume(3) / a.getStreamMaxVolume(3) * 100)      # 3 = musica
+    return round(a.getStreamVolume(3) / a.getStreamMaxVolume(3) * 100)      # 3 = music
 
 
 def set_volume(percent):
@@ -58,14 +58,14 @@ def set_volume(percent):
 
 
 def dismiss(ids):
-    """Toglie delle notifiche. Puo' farlo solo il servizio che le legge (Listener.kt), in un altro processo della stessa app."""
+    """Removes notifications. Only the service that reads them can do it (Listener.kt), in another process of the same app."""
     app = _app()
     app.sendBroadcast(jclass("android.content.Intent")("it.homelhub.app.DISMISS").setPackage(app.getPackageName())
                       .putExtra("ids", json.dumps(ids)))
 
 
 def thumbnail(path):
-    """JPEG di 256 px al massimo, con il lettore di immagini di Android."""
+    """JPEG of 256 px at most, with the image reader of Android."""
     size = jclass("android.util.Size")(256, 256)
     image = jclass("android.media.ThumbnailUtils").createImageThumbnail(jclass("java.io.File")(str(path)), size, None)
     out = jclass("java.io.ByteArrayOutputStream")()

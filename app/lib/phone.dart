@@ -1,4 +1,4 @@
-// Ponte verso il codice Kotlin: notifiche di questo telefono, scelta e salvataggio dei file.
+// Bridge to the Kotlin code: notifications of this phone, picking and saving files.
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'devices.dart';
@@ -8,7 +8,7 @@ class Phone {
   static const _files = MethodChannel('it.homelhub/files');
   static bool get supported => Platform.isAndroid;
 
-  /// Il dispositivo a cui vanno notifiche e lettore di questo telefono, '' se nessuno.
+  /// The device that receives notifications and player of this phone, '' if none.
   static Future<String> target() async => await _channel.invokeMethod<String>('target') ?? '';
 
   static Future<void> use(Device d) => _channel.invokeMethod(
@@ -17,23 +17,23 @@ class Phone {
 
   static Future<void> clear() => _channel.invokeMethod('clear');
 
-  /// Le versioni di prima potevano inviarle a un altro agent, scelto a mano: ora vanno solo a quello dell'app.
+  /// Earlier versions could send them to another agent, chosen by hand: now they go only to the one of the app.
   static Future<void> forgetOthers(String id) async {
     if (supported && !{'', id}.contains(await target())) await clear();
   }
 
-  /// Copie temporanee dei file scelti, ognuna in una cartella propria da cancellare dopo l'uso.
+  /// Temporary copies of the chosen files, each in its own folder to delete after use.
   static Future<List<({File file, String name})>> pickFiles() async => [
         for (final f in await _files.invokeListMethod<Map>('pick') ?? <Map>[])
           (file: File(f['path'] as String), name: f['name'] as String)
       ];
 
-  /// Copia il file nella cartella Download pubblica: nome finale e indirizzo per aprirlo.
+  /// Copies the file to the public Downloads folder: final name and address to open it.
   static Future<({String name, String uri})> saveDownload(String path, String name) async {
     final r = (await _files.invokeMapMethod<String, String>('save', {'path': path, 'name': name}))!;
     return (name: r['name']!, uri: r['uri']!);
   }
 
-  /// Con l'app che Android propone per quel tipo di file.
+  /// With the app Android suggests for that type of file.
   static Future<void> openDownload(String uri) => _files.invokeMethod('open', uri);
 }

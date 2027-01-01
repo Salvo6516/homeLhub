@@ -1,15 +1,17 @@
-"""Servizi systemd scelti dall'utente. Avviare e fermare quelli di sistema richiede i permessi: vedi la guida nel README."""
+"""systemd services chosen by the user. Starting and stopping the system ones needs permissions: see the guide in the README."""
 import json
 import os
 import re
 import subprocess
 
 from homelhub_agent import ui
+from homelhub_agent.i18n import t
 from homelhub_agent.system import session_env
 
 NAME = re.compile(r"[A-Za-z0-9:_.@\\-]{1,200}")
-STATES = {"active": "attivo", "inactive": "fermo", "failed": "fallito", "activating": "si avvia", "deactivating": "si ferma"}
-DO = {"start": "avviato", "stop": "fermato", "restart": "riavviato"}
+STATES = {"active": "running", "inactive": "stopped", "failed": "failed", "activating": "starting",
+          "deactivating": "stopping", "missing": "does not exist"}
+DO = {"start": "{name} started", "stop": "{name} stopped", "restart": "{name} restarted"}
 FILE = None
 
 
@@ -27,18 +29,18 @@ def save(units):
 
 
 def ctl(scope, *args, timeout=4):
-    """scope: "user" o "system"."""
+    """scope: "user" or "system"."""
     try:
         return subprocess.run(["systemctl", f"--{scope}", "--no-ask-password", *args], capture_output=True, text=True,
                               timeout=timeout, env=session_env(), stdin=subprocess.DEVNULL)
     except FileNotFoundError:
-        raise ui.Problem("Su questo sistema non c'è systemd")
+        raise ui.Problem(t("There is no systemd on this system"))
     except subprocess.TimeoutExpired:
-        raise ui.Problem("systemd non risponde: controlla tra poco")
+        raise ui.Problem(t("systemd does not answer: check again in a while"))
 
 
 def describe(scope, names):
-    """{nome: (stato, descrizione)}, con una sola chiamata."""
+    """{name: (state, description)}, with a single call."""
     if not names:
         return {}
     out = ctl(scope, "show", "-p", "Id,ActiveState,LoadState,Description", "--", *names).stdout
@@ -58,38 +60,41 @@ def page():
         key = [scope, name]
         on = state in ("active", "activating")
         buttons = [] if state == "missing" else [
-            ui.button("Riavvia", "restart", key, confirm=f"Riavviare {name}?"),
-            ui.button("Ferma", "stop", key, confirm=f"Fermare {name}?")] if on else [ui.button("Avvia", "start", key)]
-        rows.append(ui.item(name.removesuffix(".service"), f"{STATES.get(state, 'non esiste')} · {about}" if about else STATES.get(state, "non esiste"),
+            ui.button(t("Restart"), "restart", key, confirm=t("Restart {name}?", name=name)),
+            ui.button(t("Stop"), "stop", key, confirm=t("Stop {name}?", name=name))] if on else [ui.button(t("Start"), "start", key)]
+        word = t(STATES.get(state, "does not exist"))
+        rows.append(ui.item(name.removesuffix(".service"), f"{word} · {about}" if about else word,
                             level="bad" if state == "failed" else "warn" if state == "missing" else None,
-                            buttons=[*buttons, ui.button("Togli", "forget", key, confirm=f"Non mostrare più {name}? Il servizio resta com'è.")]))
+                            buttons=[*buttons, ui.button(t("Remove"), "forget", key, confirm=t(
+                                "Stop showing {name}? The service stays as it is.", name=name))]))
     return [
-        ui.items(rows, empty="Ancora nessuno: scrivi qui sotto quale vuoi seguire."),
-        ui.title("Aggiungi"),
-        ui.field("name", "Nome del servizio", hint="nginx"),
-        ui.button("Aggiungi", "add", "system"),
-        ui.button("Aggiungi dal mio utente", "add", "user"),
+        ui.items(rows, empty=t("None yet: type below which one you want to follow.")),
+        ui.title(t("Add")),
+        ui.field("name", t("Name of the service"), hint="nginx"),
+        ui.button(t("Add"), "add", "system"),
+        ui.button(t("Add from my user"), "add", "user"),
     ]
 
 
 def add(scope, fields):
     name = fields.get("name", "").strip()
     if scope not in ("system", "user") or not NAME.fullmatch(name) or name.startswith("-"):
-        raise ui.Problem("Scrivi il nome di un servizio, per esempio nginx")
+        raise ui.Problem(t("Type the name of a service, for example nginx"))
     if "." not in name.rpartition("@")[2]:
         name += ".service"
     if describe(scope, [name]).get(name, ("missing",))[0] == "missing":
-        raise ui.Problem(f"{name} non esiste" + (" tra i servizi del tuo utente" if scope == "user" else " tra i servizi di sistema"))
+        raise ui.Problem(t("{name} is not among the services of your user" if scope == "user"
+                           else "{name} is not among the system services", name=name))
     units = load()
     if (scope, name) not in units:
         save([*units, (scope, name)])
 
 
 def known(value):
-    """Solo i servizi dell'elenco: mai un nome qualsiasi arrivato dalla rete."""
+    """Only the services of the list: never just any name that came from the network."""
     unit = tuple(value) if isinstance(value, list) else None
     if unit not in load():
-        raise ui.Problem("Questo servizio non è più nell'elenco")
+        raise ui.Problem(t("This service is no longer in the list"))
     return unit
 
 
@@ -105,9 +110,10 @@ def command(verb):
         if r.returncode:
             why = (r.stderr or "").strip().splitlines()
             denied = any("uthentication" in w or "ccess denied" in w for w in why)
-            raise ui.Problem("Serve il permesso di comandare i servizi di sistema: come darlo è spiegato nella guida di HomeLhub, in Comandare i servizi di sistema" if denied
-                             else why[0] if why else "Non riuscito")
-        return f"{name.removesuffix('.service')} {DO[verb]}"
+            raise ui.Problem(t("Permission to control the system services is needed: how to give it is explained "
+                               "in the HomeLhub guide, in Controlling system services") if denied
+                             else why[0] if why else t("Failed"))
+        return t(DO[verb], name=name.removesuffix(".service"))
     return run
 
 

@@ -1,18 +1,19 @@
-// Elenco dei dispositivi (token compresi) cifrato con una password: PBKDF2 + AES-GCM.
+// Device list (tokens included) encrypted with a password: PBKDF2 + AES-GCM.
 import 'dart:convert';
 import 'dart:isolate';
 import 'dart:math';
 import 'package:cryptography/cryptography.dart';
 import 'devices.dart';
+import 'l10n.dart';
 
 Future<SecretKey> _key(String password, List<int> salt) =>
     Pbkdf2(macAlgorithm: Hmac.sha256(), iterations: 200000, bits: 256)
         .deriveKeyFromPassword(password: password, nonce: salt);
 
-// In un isolate: la derivazione della chiave bloccherebbe l'interfaccia.
+// In an isolate: deriving the key would freeze the interface.
 Future<String> seal(List<Device> devices, String password) {
   final text = jsonEncode([
-    // "127.0.0.1" altrove sarebbe un altro dispositivo.
+    // Elsewhere "127.0.0.1" would be another device.
     for (final d in devices) if (d.host != '127.0.0.1') d.toJson()
   ]);
   return Isolate.run(() async {
@@ -30,11 +31,11 @@ Future<String> seal(List<Device> devices, String password) {
   });
 }
 
-/// Lancia [SecretBoxAuthenticationError] se la password e' errata o il file e' alterato.
+/// Throws [SecretBoxAuthenticationError] if the password is wrong or the file was tampered with.
 Future<List<Device>> unseal(String file, String password) async {
   final text = await Isolate.run(() async {
     final j = jsonDecode(file) as Map<String, dynamic>;
-    if (j['homelhub'] != 1) throw const FormatException('Non è un file di HomeLhub');
+    if (j['homelhub'] != 1) throw FormatException(tr('Not a HomeLhub file'));
     List<int> bytes(String k) => base64Decode(j[k] as String);
     final box = SecretBox(bytes('data'), nonce: bytes('nonce'), mac: Mac(bytes('mac')));
     return utf8.decode(await AesGcm.with256bits()

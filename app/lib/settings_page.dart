@@ -1,6 +1,7 @@
-// "Impostazioni": tutto cio' che non e' guardare la casa.
+// "Settings": everything that is not looking at the home.
 import 'package:material_ui/material_ui.dart';
 import 'devices.dart';
+import 'l10n.dart';
 import 'list_page.dart';
 import 'local_agent.dart';
 import 'look_page.dart';
@@ -19,23 +20,25 @@ class SettingsPage extends StatelessWidget {
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Tape('Impostazioni')),
-        body: ListenableBuilder(
-          listenable: Listenable.merge([store, settings]),
-          builder: (context, _) => ListView(padding: const EdgeInsets.fromLTRB(18, 12, 18, 40), children: [
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([store, settings]),
+        builder: (context, _) => Scaffold(
+          appBar: AppBar(title: Tape(tr('Settings'))),
+          body: ListView(padding: const EdgeInsets.fromLTRB(18, 12, 18, 40), children: [
             if (agent case final a?)
-              NavRow('Questo dispositivo', 'Come lo usi e cosa condividi',
+              NavRow(tr('This device'), tr('How you use it and what you share'),
                   () => _open(context, ThisDevicePage(agent: a, settings: settings, store: store))),
-            NavRow('Aspetto', 'Colori e tema', () => _open(context, LookPage(settings: settings))),
-            NavRow('Modifica lista', 'Aggiungi, rinomina, togli, riordina, esporta o importa',
+            NavRow(tr('Look'), tr('Colors and theme'), () => _open(context, LookPage(settings: settings))),
+            NavRow(tr('Edit list'), tr('Add, rename, remove, reorder, export or import'),
                 () => _open(context, ListPage(store: store, settings: settings))),
-            NavRow('Licenze', 'HomeLhub è software libero, GPL 3 o successiva',
-                () => _open(context, const LicensePage(
+            LanguageRow(settings),
+            NavRow(tr('Licenses'), tr('HomeLhub is free software, GPL 3 or later'),
+                () => _open(context, LicensePage(
                     applicationName: 'HomeLhub',
                     applicationVersion: currentBuild == 0 ? null : '1.0.$currentBuild',
-                    applicationLegalese: 'Copyright (C) 2026-2027 Salvo6516\nGNU GPL 3 o successiva, senza alcuna garanzia.\n'
-                        'Il codice è su github.com/Salvo6516/homeLhub'))),
+                    applicationLegalese: tr(
+                        'Copyright (C) 2026-2027 Salvo6516\nGNU GPL 3 or later, without any warranty.\nThe code '
+                        'is at github.com/Salvo6516/homeLhub')))),
           ]),
         ),
       );

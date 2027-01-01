@@ -1,22 +1,22 @@
-# Compila e installa l'app da questa copia del repository:  cd app/linux/arch && makepkg -si
-# Per aggiornare: git pull, poi lo stesso comando. Per togliere: sudo pacman -R homelhub
+# Builds and installs the app from this copy of the repository:  cd app/linux/arch && makepkg -si
+# To update: git pull, then the same command. To remove: sudo pacman -R homelhub
 pkgname=homelhub
-# Numero di commit, come nelle build di GitHub. Senza pkgver(): riscriverebbe questo file.
+# Number of commits, as in the GitHub builds. Without pkgver(): it would rewrite this file.
 pkgver="1.0.$(git -C "${startdir:-.}" rev-list --count HEAD)"
 pkgrel=1
-pkgdesc="Monitor e controllo dei tuoi dispositivi, e condivisione di questo"
+pkgdesc="Monitor and control your devices, and share this one"
 arch=(x86_64)
 url="https://github.com/Salvo6516/homeLhub"
 license=(GPL-3.0-or-later)
-depends=(gtk3 fuse3 libsecret python python-psutil python-pillow) # da python in poi: l'agent
-optdepends=('playerctl: comandi del lettore multimediale')
+depends=(gtk3 fuse3 libsecret python python-psutil python-pillow) # from python on: the agent
+optdepends=('playerctl: media player controls')
 makedepends=(git clang cmake ninja pkgconf)
-options=(!strip !debug !buildflags) # la libreria Dart non va modificata
+options=(!strip !debug !buildflags) # the Dart library must not be modified
 
 build() {
   cd "$startdir/../.."
   export PATH="$PATH:$HOME/.flutter/bin"
-  command -v flutter >/dev/null || { echo "Flutter non trovato (atteso nel PATH o in ~/.flutter)"; return 1; }
+  command -v flutter >/dev/null || { echo "Flutter not found (expected in PATH or in ~/.flutter)"; return 1; }
   flutter build linux --release --build-name="$pkgver" --build-number="${pkgver##*.}" \
     --dart-define=HOMELHUB_BUILD="${pkgver##*.}"
 }
@@ -26,9 +26,9 @@ package() {
   install -d "$pkgdir/usr/lib/homelhub" "$pkgdir/usr/bin"
   cp -r build/linux/x64/release/bundle/. "$pkgdir/usr/lib/homelhub/"
   chmod -R u=rwX,go=rX "$pkgdir/usr/lib/homelhub"
-  python -m compileall -q -s "$pkgdir" "$pkgdir/usr/lib/homelhub/agent" # l'agent non puo' scriverli li'
+  python -m compileall -q -s "$pkgdir" "$pkgdir/usr/lib/homelhub/agent" # the agent cannot write them there
   ln -s /usr/lib/homelhub/homelhub "$pkgdir/usr/bin/homelhub"
-  # L'agent da terminale: serve soprattutto a chi scrive moduli. -P: mai file presi dalla cartella corrente.
+  # The agent from a terminal: mostly for whoever writes modules. -P: never files taken from the current folder.
   printf '#!/bin/sh\nPYTHONPATH=/usr/lib/homelhub/agent exec /usr/bin/python3 -P -X utf8 -m homelhub_agent "$@"\n' > "$pkgdir/usr/bin/homelhub-agent"
   chmod 755 "$pkgdir/usr/bin/homelhub-agent"
   install -Dm644 linux/arch/it.homelhub.app.desktop -t "$pkgdir/usr/share/applications"

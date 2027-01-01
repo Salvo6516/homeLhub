@@ -1,14 +1,14 @@
 {
   "id": "files",
-  "name": "File",
+  "name": "Files",
   "version": "1.2.0",
   "author": "HomeLhub",
-  "category": "File",
-  "description": "Le cartelle condivise: sfogliare, cercare, scaricare, modificare",
-  "details": "Si vedono solo le cartelle scelte sul dispositivo, in sola lettura finché non permetti di modificarle. Ciò che elimini va in un cestino.",
+  "category": "Files",
+  "description": "The shared folders: browse, search, download, modify",
+  "details": "Only the folders chosen on the device can be seen, read-only until you allow changing them. What you delete goes to a trash.",
   "can": [
-    "Mostra e fa scaricare i file delle cartelle condivise",
-    "Dove lo permetti: carica, rinomina, sposta ed elimina"
+    "Shows the files of the shared folders and lets you download them",
+    "Where you allow it: uploads, renames, moves and deletes"
   ],
   "systems": [
     "linux",
@@ -17,5 +17,17 @@
   ],
   "provides": [
     "files"
-  ]
+  ],
+  "translations": {
+    "it": {
+      "name": "File",
+      "category": "File",
+      "description": "Le cartelle condivise: sfogliare, cercare, scaricare, modificare",
+      "details": "Si vedono solo le cartelle scelte sul dispositivo, in sola lettura finché non permetti di modificarle. Ciò che elimini va in un cestino.",
+      "can": [
+        "Mostra e fa scaricare i file delle cartelle condivise",
+        "Dove lo permetti: carica, rinomina, sposta ed elimina"
+      ]
+    }
+  }
 }

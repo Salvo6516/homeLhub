@@ -57,9 +57,9 @@ bool complete(const Item& item) {
   return item.fd >= 0 && fstat(item.fd, &st) == 0 && st.st_size >= item.size;
 }
 
-// Aspetta che la cartella sia elencata. 0 oppure un errore; il mutex e' preso.
+// Waits for the folder to be listed. 0 or an error; the mutex is held.
 int wait_listed(std::unique_lock<std::mutex>& lock, gint64 id, Item& item) {
-  if (item.failed) {  // nuovo tentativo dopo un errore
+  if (item.failed) {  // new attempt after an error
     item.failed = item.requested = false;
     item.gen++;
   }
@@ -75,8 +75,8 @@ int wait_listed(std::unique_lock<std::mutex>& lock, gint64 id, Item& item) {
   return 0;
 }
 
-// "/12" e' il contenitore dell'elemento 12, "/12/nome/..." l'elemento e cio' che contiene.
-// Attraversare una cartella mai aperta la fa elencare. Ritorna 0 o un errore.
+// "/12" is the container of item 12, "/12/name/..." the item and what it contains.
+// Going through a folder never opened makes it be listed. Returns 0 or an error.
 int find(std::unique_lock<std::mutex>& lock, const char* path, gint64* id,
          std::shared_ptr<Item>* out, bool* container) {
   gchar* rest = nullptr;
@@ -104,8 +104,8 @@ int fs_getattr(const char* path, struct stat* st, struct fuse_file_info*) {
   *st = {};
   st->st_uid = getuid();
   st->st_gid = getgid();
-  // Permessi normali: chi copia li riporta sulla copia. Il disco e' comunque in sola lettura
-  // e visibile solo a questo utente.
+  // Normal permissions: whoever copies puts them on the copy. The disk is read-only anyway
+  // and visible only to this user.
   st->st_mode = S_IFDIR | 0755;
   st->st_nlink = 2;
   if (g_str_equal(path, "/")) return 0;
@@ -129,7 +129,7 @@ int fs_readdir(const char* path, void* buf, fuse_fill_dir_t fill, off_t,
   const auto flags = static_cast<fuse_fill_dir_flags>(0);
   fill(buf, ".", nullptr, 0, flags);
   fill(buf, "..", nullptr, 0, flags);
-  if (g_str_equal(path, "/")) return 0;  // l'elenco dei trascinamenti non serve a nessuno
+  if (g_str_equal(path, "/")) return 0;  // nobody needs the list of the drags
   std::unique_lock<std::mutex> lock(mutex);
   gint64 id;
   bool container;
@@ -156,7 +156,7 @@ int fs_open(const char* path, struct fuse_file_info* fi) {
   if (int error = find(lock, path, &id, &item, &container)) return error;
   if (container || item->is_dir) return -EISDIR;
   item->opens++;
-  if (item->failed) {  // nuovo tentativo dopo un errore
+  if (item->failed) {  // new attempt after an error
     item->failed = item->requested = false;
     item->gen++;
   }
@@ -184,12 +184,13 @@ int fs_read(const char* path, char* buf, size_t size, off_t offset,
       const ssize_t n = pread(item->fd, buf, end - offset, offset);
       return n < 0 ? -errno : static_cast<int>(n);
     }
-    if (fuse_interrupted()) return -EINTR;  // chi legge e' stato chiuso
-    changed.wait_for(lock, std::chrono::milliseconds(10));  // il file cresce senza avvisare
+    if (fuse_interrupted()) return -EINTR;  // the reader was closed
+    changed.wait_for(lock, std::chrono::milliseconds(10));  // the file grows without telling
   }
 }
 
-// Un'anteprima legge solo l'inizio: se poi nessuno riapre il file, inutile scaricarlo tutto.
+// A preview reads only the beginning: if nobody opens the file again, no point in downloading it
+// all.
 gboolean check_unused(gpointer data) {
   auto* m = static_cast<Message*>(data);
   std::unique_lock<std::mutex> lock(mutex);
@@ -226,7 +227,7 @@ int fs_release(const char* path, struct fuse_file_info*) {
 gboolean remote_files_mount(RemoteFilesSignal signal, gchar** error) {
   if (!mount_dir.empty()) return TRUE;
   signal_cb = signal;
-  // Punti di montaggio vuoti rimasti da chiusure forzate; quelli in uso rifiutano rmdir.
+  // Empty mount points left by forced closings; those in use refuse rmdir.
   if (GDir* dir = g_dir_open(g_get_user_runtime_dir(), 0, nullptr)) {
     while (const gchar* name = g_dir_read_name(dir)) {
       if (!g_str_has_prefix(name, "homelhub-")) continue;
@@ -239,7 +240,7 @@ gboolean remote_files_mount(RemoteFilesSignal signal, gchar** error) {
   g_autofree gchar* pattern =
       g_build_filename(g_get_user_runtime_dir(), "homelhub-XXXXXX", nullptr);
   if (g_mkdtemp(pattern) == nullptr) {
-    *error = g_strdup_printf("Cartella temporanea: %s", g_strerror(errno));
+    *error = g_strdup_printf("Temporary folder: %s", g_strerror(errno));
     return FALSE;
   }
   static struct fuse_operations ops = {};
@@ -248,7 +249,7 @@ gboolean remote_files_mount(RemoteFilesSignal signal, gchar** error) {
   ops.open = fs_open;
   ops.read = fs_read;
   ops.release = fs_release;
-  // auto_unmount: il disco sparisce anche se l'app si chiude male.
+  // auto_unmount: the disk disappears even if the app closes badly.
   char arg0[] = "homelhub", arg1[] = "-oro,auto_unmount,fsname=homelhub,subtype=homelhub";
   char* argv[] = {arg0, arg1, nullptr};
   struct fuse_args args = FUSE_ARGS_INIT(2, argv);
@@ -258,7 +259,7 @@ gboolean remote_files_mount(RemoteFilesSignal signal, gchar** error) {
   if (!mounted) {
     if (fuse != nullptr) fuse_destroy(fuse);
     rmdir(pattern);
-    *error = g_strdup("Disco virtuale non disponibile: serve il pacchetto fuse3");
+    *error = g_strdup("Virtual disk not available: the fuse3 package is needed");
     return FALSE;
   }
   mount_dir = pattern;

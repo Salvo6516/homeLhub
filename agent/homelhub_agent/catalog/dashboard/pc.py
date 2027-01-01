@@ -1,4 +1,4 @@
-"""Statistiche di un PC Linux o Windows, con psutil."""
+"""Statistics of a Linux or Windows PC, with psutil."""
 import json
 import os
 import platform
@@ -13,11 +13,11 @@ import psutil
 from homelhub_agent import ui
 from . import nvidia
 
-# --- Campionamento CPU in background -----------------------------------------
-# cpu_percent misura l'uso dalla chiamata precedente. Se lo facessimo dentro
-# /stats, piu' client (o piu' app aperte) si "ruberebbero" il punto
-# di partenza a vicenda, ottenendo intervalli minuscoli e valori rumorosi.
-# Un solo thread misura a intervalli fissi; /stats legge soltanto l'ultimo valore.
+# --- CPU sampling in the background -----------------------------------------
+# cpu_percent measures the usage since the previous call. If we did it inside
+# /stats, several clients (or several open apps) would "steal" the starting
+# point from each other, getting tiny intervals and noisy values.
+# A single thread measures at fixed intervals; /stats only reads the last value.
 CPU_SAMPLE_SECONDS = 1.0
 _cpu_lock = threading.Lock()
 _cpu_per_core: list[float] = []
@@ -26,25 +26,25 @@ _cpu_ready = threading.Event()
 
 def _cpu_sampler():
     global _cpu_per_core
-    psutil.cpu_percent(interval=None, percpu=True)   # prima chiamata "a vuoto"
+    psutil.cpu_percent(interval=None, percpu=True)   # first "empty" call
     while True:
-        # interval=N blocca il thread per N secondi e misura esattamente quell'intervallo
+        # interval=N blocks the thread for N seconds and measures exactly that interval
         values = psutil.cpu_percent(interval=CPU_SAMPLE_SECONDS, percpu=True)
         with _cpu_lock:
             _cpu_per_core = values
         _cpu_ready.set()
 
 
-# --- Temperatura CPU su Windows (opzionale) ----------------------------------
-# Richiede LibreHardwareMonitor aperto (come amministratore) con il Remote Web Server
-# attivo (Options > Remote Web Server > Run). Legge http://127.0.0.1:8085/data.json
+# --- CPU temperature on Windows (optional) ----------------------------------
+# Needs LibreHardwareMonitor open (as administrator) with the Remote Web Server
+# on (Options > Remote Web Server > Run). Reads http://127.0.0.1:8085/data.json
 LHM_URL = "http://127.0.0.1:8085/data.json"
-_lhm_cache = (0.0, None)      # (timestamp, valore)
+_lhm_cache = (0.0, None)      # (timestamp, value)
 _lhm_failed_at = 0.0
 
 
 def _parse_celsius(text: str) -> float | None:
-    """'55,0 °C' o '55.0 °C' -> 55.0 (il separatore decimale dipende dalla lingua di Windows)."""
+    """'55,0 °C' or '55.0 °C' -> 55.0 (the decimal mark depends on the language of Windows)."""
     if "°C" not in text:
         return None
     m = re.search(r"-?\d+(?:[.,]\d+)?", text)
@@ -52,7 +52,7 @@ def _parse_celsius(text: str) -> float | None:
 
 
 def _find_cpu_temps(node: dict, in_cpu: bool = False) -> list[tuple[str, float]]:
-    """Scorre l'albero dei sensori e raccoglie (nome, valore) delle temperature sotto la CPU."""
+    """Walks the tree of the sensors and collects (name, value) of the temperatures under the CPU."""
     in_cpu = in_cpu or "cpu" in str(node.get("ImageURL", "")).lower()
     found = []
     if in_cpu:
@@ -69,9 +69,9 @@ def windows_cpu_temp():
     if platform.system() != "Windows":
         return None
     now = time.time()
-    if now - _lhm_cache[0] < 2:                 # cache breve: non martellare LHM
+    if now - _lhm_cache[0] < 2:                 # short cache: do not hammer LHM
         return _lhm_cache[1]
-    if now - _lhm_failed_at < 30:               # non riprovare a ogni richiesta se e' spento
+    if now - _lhm_failed_at < 30:               # do not try again at every request if it is off
         return None
     try:
         with urllib.request.urlopen(LHM_URL, timeout=1.5) as r:
@@ -92,7 +92,7 @@ def windows_cpu_temp():
 
 def cpu_info() -> dict:
     freq = psutil.cpu_freq()
-    # Ultimo valore del campionatore in background (al massimo ~1 s di attesa al primo avvio)
+    # Last value of the background sampler (at most ~1 s of waiting at the first start)
     _cpu_ready.wait(timeout=CPU_SAMPLE_SECONDS + 1)
     with _cpu_lock:
         per_core = list(_cpu_per_core) or [0.0] * (psutil.cpu_count(logical=True) or 1)
@@ -104,7 +104,7 @@ def cpu_info() -> dict:
         "freq_mhz": round(freq.current) if freq else None,
         "temperature_c": None,
     }
-    # Temperatura: disponibile solo su Linux
+    # Temperature: available only on Linux
     if hasattr(psutil, "sensors_temperatures"):
         try:
             temps = psutil.sensors_temperatures()
@@ -124,7 +124,7 @@ def ram_info() -> dict:
     try:
         s = psutil.swap_memory()
         swap = s.total, s.used, s.percent
-    except (OSError, RuntimeError):     # Windows con i contatori delle prestazioni disattivati
+    except (OSError, RuntimeError):     # Windows with the performance counters turned off
         swap = 0, 0, 0.0
     return {
         "total_bytes": m.total,
@@ -137,7 +137,7 @@ def ram_info() -> dict:
     }
 
 def _linux_plugged():
-    """psutil restituisce None con carica limitata o "Not charging": leggo da sysfs."""
+    """psutil returns None with limited charging or "Not charging": read from sysfs."""
     if platform.system() != "Linux":
         return None
     root = "/sys/class/power_supply"
@@ -145,13 +145,13 @@ def _linux_plugged():
         names = os.listdir(root)
     except OSError:
         return None
-    for n in names:                      # alimentatore (tipo Mains)
+    for n in names:                      # power supply (type Mains)
         try:
             if open(f"{root}/{n}/type").read().strip() == "Mains":
                 return open(f"{root}/{n}/online").read().strip() == "1"
         except OSError:
             pass
-    for n in names:                      # ripiego: stato della batteria
+    for n in names:                      # fallback: state of the battery
         try:
             st = open(f"{root}/{n}/status").read().strip().lower()
         except OSError:
@@ -164,7 +164,7 @@ def _linux_plugged():
 
 
 def battery_info() -> dict:
-    """Portatile: dati batteria. Fisso (nessuna batteria): {"present": False}."""
+    """Laptop: battery data. Desktop (no battery): {"present": False}."""
     try:
         b = psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None
     except Exception:
@@ -179,19 +179,19 @@ def battery_info() -> dict:
         "present": True,
         "percent": round(b.percent, 1),
         "plugged": plugged,                         # True / False / None
-        "secs_left": secs if secs >= 0 else None,   # -1 sconosciuto, -2 illimitato (in carica)
+        "secs_left": secs if secs >= 0 else None,   # -1 unknown, -2 unlimited (charging)
     }
 
 IGNORED_FSTYPES = {"squashfs", "overlay", "tmpfs", "devtmpfs"}
 
 
 def disks_info() -> list:
-    """Una voce per partizione fisica (btrfs monta piu' sottovolumi sullo stesso device)."""
+    """One entry per physical partition (btrfs mounts several subvolumes on the same device)."""
     seen = {}
     for p in psutil.disk_partitions(all=False):
         if p.fstype.lower() in IGNORED_FSTYPES:
             continue
-        # Se la partizione e' gia' stata vista, tieni il mountpoint piu' corto (es. "/")
+        # If the partition was already seen, keep the shortest mountpoint (e.g. "/")
         if p.device in seen and len(seen[p.device].mountpoint) <= len(p.mountpoint):
             continue
         seen[p.device] = p
@@ -201,7 +201,7 @@ def disks_info() -> list:
         try:
             u = psutil.disk_usage(p.mountpoint)
         except (PermissionError, OSError):
-            continue  # es. lettore CD vuoto su Windows
+            continue  # e.g. empty CD drive on Windows
         disks.append({
             "device": p.device,
             "mountpoint": p.mountpoint,

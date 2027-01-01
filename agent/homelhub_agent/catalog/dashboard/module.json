@@ -1,13 +1,13 @@
 {
   "id": "dashboard",
-  "name": "Stato",
+  "name": "Status",
   "version": "1.1.0",
   "author": "HomeLhub",
-  "category": "Sistema",
-  "description": "CPU, memoria, dischi, GPU, temperatura e batteria",
-  "details": "Le misure che vedi nella pagina iniziale e quando apri il dispositivo. Ogni sistema lascia leggere cose diverse: ciò che manca non compare.",
+  "category": "System",
+  "description": "CPU, memory, disks, GPU, temperature and battery",
+  "details": "The measures you see in the home page and when you open the device. Every system lets different things be read: what is missing does not appear.",
   "can": [
-    "Legge quanto sono usati processore, memoria e dischi"
+    "Reads how much processor, memory and disks are used"
   ],
   "systems": [
     "linux",
@@ -16,5 +16,16 @@
   ],
   "provides": [
     "stats"
-  ]
+  ],
+  "translations": {
+    "it": {
+      "name": "Stato",
+      "category": "Sistema",
+      "description": "CPU, memoria, dischi, GPU, temperatura e batteria",
+      "details": "Le misure che vedi nella pagina iniziale e quando apri il dispositivo. Ogni sistema lascia leggere cose diverse: ciò che manca non compare.",
+      "can": [
+        "Legge quanto sono usati processore, memoria e dischi"
+      ]
+    }
+  }
 }

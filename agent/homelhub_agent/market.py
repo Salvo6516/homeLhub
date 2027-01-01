@@ -1,8 +1,8 @@
 """
-Il catalogo: i moduli che si possono installare, e quali conviene mettere su un telefono, un PC o un server.
+The catalog: the modules that can be installed, and which ones suit a phone, a PC or a server.
 
-Sta in catalog/, dentro l'agent, e da li' non si esegue nulla: installare copia la cartella in modules/. Quando l'agent
-si aggiorna si aggiornano anche le copie, tranne quelle modificate a mano.
+It lives in catalog/, inside the agent, and nothing is run from there: installing copies the folder into modules/. When
+the agent is updated the copies are updated too, except those modified by hand.
 """
 import json
 import shutil
@@ -10,19 +10,21 @@ import tempfile
 from pathlib import Path
 
 from .config import Config
+from .i18n import local, t
 from .loader import ID, MARK, Bad, Module, digest, discover
 from .system import SYSTEM
 
 CATALOG = Path(__file__).with_name("catalog")
-FORMAT = 2                          # nella configurazione: da quando i moduli si installano
-BEFORE = ["dashboard", "files", "media", "notifications"]      # prima c'erano sempre questi
-# Servizi della versione 2.0, che si aggiungeva a mano: e' lo stesso del catalogo.
+FORMAT = 2                          # in the configuration: since modules get installed
+BEFORE = ["dashboard", "files", "media", "notifications"]      # these were always there before
+# Services from version 2.0, which was added by hand: it is the same as the one of the catalog.
 ADOPT = {"services": "791255adf9664df7da9bb3246748db4b510ce7828cd18cdbb2a27b8aede11086"}
 SKIP = shutil.ignore_patterns("__pycache__", ".*")
 
 
 def profiles():
-    return json.loads((CATALOG / "profiles.json").read_text(encoding="utf-8"))
+    found = json.loads((CATALOG / "profiles.json").read_text(encoding="utf-8"))
+    return {k: {"name": local(p, "name"), "modules": p["modules"]} for k, p in found.items()}
 
 
 def profile(config):
@@ -35,13 +37,13 @@ def ids():
 
 
 def ordered(config, modules):
-    """Nell'ordine del profilo, che e' quello in cui l'app li propone. Gli altri in fondo, per nome."""
+    """In the order of the profile, which is the one the app suggests them in. The others at the end, by name."""
     first = profiles()[profile(config)]["modules"]
-    return sorted(modules, key=lambda m: (first.index(m.id) if m.id in first else len(first), m.info["name"].lower()))
+    return sorted(modules, key=lambda m: (first.index(m.id) if m.id in first else len(first), m.name.lower()))
 
 
 def listing(config, running=()):
-    """Installati e disponibili. running: quelli dell'agent acceso, che sanno anche com'e' andato l'avvio."""
+    """Installed and available. running: those of the running agent, which also know how the start went."""
     home = config.path.parent
     here = {m.id: m for m in running or discover(home)}
     on = config.get("modules") or []
@@ -56,7 +58,7 @@ def listing(config, running=()):
 
 
 def place(source, config, mark):
-    """Copia un modulo al suo posto, al posto di quello che c'e': mai uno a meta'."""
+    """Copies a module into place, in place of the one that is there: never half of one."""
     home = config.path.parent / "modules"
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=home, prefix=".") as tmp:
@@ -78,7 +80,7 @@ def place(source, config, mark):
 
 
 def _saved(config):
-    """Dal file: quella in memoria puo' avere valori di questo solo avvio (run --host)."""
+    """From the file: the one in memory may have values of this start only (run --host)."""
     return Config.load(config.path) if config.path.exists() else config
 
 
@@ -90,50 +92,51 @@ def keep(config, **changes):
 
 
 def turn(config, module, on):
-    """Solo la scelta: avviarlo tocca all'agent."""
+    """Only the choice: starting it is up to the agent."""
     now = _saved(config).get("modules") or []
     keep(config, modules=[i for i in now if i != module] + ([module] if on else []))
 
 
 def install(config, module):
-    """Dal catalogo. Resta acceso o spento com'era; quello nuovo nasce acceso."""
+    """From the catalog. It stays on or off as it was; a new one starts on."""
     if module not in ids():
-        raise Bad(f"Nel catalogo non c'è {module}")
+        raise Bad(t("{module} is not in the catalog", module=module))
     found = Module(CATALOG / module, installed=False)
     if found.broken or found.why:
         raise Bad(found.why or found.error)
     if (config.path.parent / "modules" / module).exists():
-        raise Bad(f"{found.info['name']} c'è già")
+        raise Bad(t("{name} is already here", name=found.name))
     place(CATALOG / module, config, mark=True)
     turn(config, module, True)
-    return f"{found.info['name']} installato"
+    return t("{name} installed", name=found.name)
 
 
 def remove(config, module, data=False):
-    """data: cancella anche cio' che il modulo ha salvato."""
+    """data: deletes what the module saved too."""
     home = config.path.parent
     dest = home / "modules" / module
     if not ID.fullmatch(module) or not dest.is_dir():
-        raise Bad(f"Non c'è un modulo {module}")
+        raise Bad(t("There is no module {module}", module=module))
     turn(config, module, False)
     shutil.rmtree(dest)
     kept = home / "modules-data" / module
     if data and kept.is_dir():
         shutil.rmtree(kept)
-    return f"{module} disinstallato." + (f" I suoi dati restano in {kept}" if kept.exists() else "")
+    said = t("{module} uninstalled.", module=module)
+    return f"{said} {t('Its data stays in {kept}', kept=kept)}" if kept.exists() else said
 
 
 def setup(config, name, modules=None):
-    """Prima configurazione: il profilo, o i moduli scelti partendo da li'. Cio' che qui non funziona si salta."""
+    """First configuration: the profile, or the modules chosen starting from it. What does not work here is skipped."""
     if name not in profiles():
-        raise Bad(f"Profilo sconosciuto: {name}. Disponibili: {', '.join(profiles())}")
+        raise Bad(t("Unknown profile: {name}. Available: {profiles}", name=name, profiles=', '.join(profiles())))
     wanted = profiles()[name]["modules"] if modules is None else modules
     unknown = [i for i in wanted if i not in ids()]
     if unknown:
-        raise Bad(f"Nel catalogo non c'è {', '.join(unknown)}")
+        raise Bad(t("Not in the catalog: {unknown}", unknown=', '.join(unknown)))
     on = _fill(config, wanted)
     keep(config, modules=on, profile=name, format=FORMAT)
-    return f"{profiles()[name]['name']}: {', '.join(on) or 'nessun modulo'}"
+    return f"{profiles()[name]['name']}: {', '.join(on) or t('no module')}"
 
 
 def _fill(config, wanted):
@@ -148,7 +151,7 @@ def _fill(config, wanted):
 
 
 def migrate(config):
-    """Da quando i moduli di base erano parte dell'agent: restano tutti, accesi o spenti com'erano."""
+    """Since the base modules were part of the agent: they all stay, on or off as they were."""
     if config.get("format") == FORMAT:
         return
     here = _fill(config, BEFORE)
@@ -161,7 +164,7 @@ def migrate(config):
 
 
 def prepare(config):
-    """Prima di avviare: passaggio dalla versione di prima, prima volta senza che nessuno abbia scelto, aggiornamenti."""
+    """Before starting: moving from the earlier version, first time without anyone having chosen, updates."""
     migrate(config)
     if "modules" not in config:
         setup(config, profile(config))
@@ -170,6 +173,6 @@ def prepare(config):
         if not m.custom and m.id in mine and digest(CATALOG / m.id) != m.digest:
             try:
                 place(CATALOG / m.id, config, mark=True)
-                print(f"Modulo {m.id} aggiornato")
+                print(f"Module {m.id} updated")
             except OSError as e:
-                print(f"ATTENZIONE: modulo {m.id} non aggiornato: {e}")
+                print(f"WARNING: module {m.id} not updated: {e}")

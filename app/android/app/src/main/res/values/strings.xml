@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_channel">Agent running</string>
+    <string name="agent_shared">This phone is shared</string>
+    <string name="agent_tap">Tap to manage it</string>
+    <string name="agent_failed">The agent did not start</string>
+</resources>

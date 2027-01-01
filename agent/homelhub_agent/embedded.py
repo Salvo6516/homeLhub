@@ -1,4 +1,4 @@
-"""L'agent dentro l'app Android: lo avvia AgentService.kt, in un processo a parte."""
+"""The agent inside the Android app: started by AgentService.kt, in a process of its own."""
 import contextlib
 import io
 import json
@@ -9,7 +9,7 @@ from .config import Config
 
 
 def run(folder, service):
-    """Non ritorna finche' l'agent e' attivo. Se non puo' partire lo dice al servizio, che si chiude."""
+    """Does not return as long as the agent is running. If it cannot start it tells the service, which closes."""
     failed = service.failed
     logfile.redirect(folder)
     core.fatal = failed
@@ -24,8 +24,8 @@ def run(folder, service):
 
 
 def manage(folder, args):
-    """I comandi che sui PC si danno con  python -m homelhub_agent,  chiesti dall'app. args e' JSON; torna cio' che stampano,
-    o lancia un'eccezione con il motivo."""
+    """The commands given on PCs with  python -m homelhub_agent,  asked by the app. args is JSON; returns what they print,
+    or raises an exception with the reason."""
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         try:

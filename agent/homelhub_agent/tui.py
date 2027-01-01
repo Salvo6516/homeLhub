@@ -1,4 +1,4 @@
-"""Il menu nel terminale, per i server: le stesse cose di "Questo dispositivo" nell'app. Solo libreria standard."""
+"""The menu in the terminal, for servers: the same things as "This device" in the app. Standard library only."""
 import contextlib
 import getpass
 import http.client
@@ -16,17 +16,18 @@ from pathlib import Path
 
 from . import core, custom, install, loader, market, pairing, service
 from .config import Config, default_path, why_closed
+from .i18n import t
 
 BOLD, DIM, TAPE, OFF = "\x1b[1m", "\x1b[2m", "\x1b[1;7m", "\x1b[0m"
 FACES = {"on": "■_■", "off": "-_- z", "failed": "?_?"}
 KEYS = {b"\n": "enter", b"\r": "enter", b"\x7f": "back", b"\x08": "back", b"q": "back", b"k": "up", b"j": "down",
         b"\x1b[A": "up", b"\x1bOA": "up", b"\x1b[B": "down", b"\x1bOB": "down", b"\x1b": "back"}
-# Reti interne (container e macchine virtuali): da fuori non portano qui.
+# Internal networks (containers and virtual machines): from outside they do not lead here.
 VIRTUAL = re.compile(r"^(lo$|docker|br-|veth|virbr|vmnet|vboxnet|cni|flannel|cali)")
 
 
 class Term:
-    """Lo schermo: elenchi da scorrere con le frecce, domande, pagine da leggere."""
+    """The screen: lists to scroll with the arrows, questions, pages to read."""
     def __init__(self):
         self.fd = sys.stdin.fileno()
 
@@ -44,7 +45,7 @@ class Term:
     def key(self):
         c = os.read(self.fd, 1)
         if not c:
-            raise EOFError              # terminale chiuso
+            raise EOFError              # terminal closed
         if c == b"\x1b" and select.select([self.fd], [], [], .05)[0]:
             c += os.read(self.fd, 2)
         return KEYS.get(c, c.decode("latin-1"))
@@ -63,7 +64,7 @@ class Term:
         return len(lines) + bool(lines) + 3
 
     def choose(self, title, items, text="", at=0):
-        """items: (voce, dettaglio). Restituisce la posizione scelta, o None per tornare indietro."""
+        """items: (entry, detail). Returns the chosen position, or None to go back."""
         with self._keys():
             while True:
                 used = self._head(title, text)
@@ -74,7 +75,7 @@ class Term:
                 for i, (label, detail) in list(enumerate(items))[first:first + room]:
                     detail = detail[:max(0, columns - pad - 6)]
                     print(f"{BOLD}  > {label:{pad}}{OFF}{detail}" if i == at else f"    {label:{pad}}{DIM}{detail}{OFF}")
-                print(f"\n  {DIM}frecce: scegli   invio: apri   q: indietro{OFF}", flush=True)
+                print(t("\n  {dim}arrows: choose   enter: open   q: back{off}", dim=DIM, off=OFF), flush=True)
                 k = self.key()
                 if k == "up":
                     at = (at - 1) % len(items)
@@ -85,11 +86,11 @@ class Term:
                 elif k == "back":
                     return None
 
-    def confirm(self, title, text, yes="Sì"):
-        return self.choose(title, [("No", ""), (yes, "")], text) == 1
+    def confirm(self, title, text, yes=None):
+        return self.choose(title, [(t("No"), ""), (yes or t("Yes"), "")], text) == 1
 
     def ask(self, title, text, default="", check=None, path=False):
-        """Una riga di testo; None con Ctrl+C. check restituisce il motivo per cui non va bene."""
+        """A line of text; None with Ctrl+C. check returns the reason why it is not right."""
         self._head(title, text)
         with contextlib.suppress(ImportError):
             import readline
@@ -110,7 +111,7 @@ class Term:
         self._head(title, text)
         if body:
             body()
-        print(f"\n  {DIM}premi un tasto{OFF}", flush=True)
+        print(t("\n  {dim}press a key{off}", dim=DIM, off=OFF), flush=True)
         with self._keys():
             self.key()
 
@@ -130,7 +131,7 @@ def _complete(text, state):
 
 
 def addresses():
-    """[(indirizzo, rete)]: prima quelli privati, per ultimi quelli raggiungibili da Internet."""
+    """[(address, network)]: the private ones first, the ones reachable from the Internet last."""
     try:
         import psutil
         found = [(a.address, name) for name, all_ in psutil.net_if_addrs().items() if not VIRTUAL.match(name)
@@ -153,7 +154,7 @@ def free_port(start=8000):
 
 
 def answers(config, timeout=2):
-    """L'agent di questa configurazione risponde? Il token si manda solo a chi ha il nostro certificato."""
+    """Does the agent of this configuration answer? The token is sent only to whoever has our certificate."""
     here = {"0.0.0.0", "127.0.0.1"} & set(config.listen)
     host = "127.0.0.1" if here else config.listen[0]
     try:
@@ -172,7 +173,7 @@ def answers(config, timeout=2):
 
 
 def firewall(port):
-    """Il comando che apre la porta, se qui c'e' un firewall conosciuto."""
+    """The command that opens the port, if there is a known firewall here."""
     where = os.environ.get("PATH", "") + ":/usr/sbin:/sbin"
     if shutil.which("ufw", path=where):
         return f"sudo ufw allow {port}/tcp"
@@ -182,10 +183,10 @@ def firewall(port):
 
 
 def where(config):
-    """Le reti da cui si entra, a parole. 127.0.0.1 serve solo a questo menu e all'app."""
+    """The networks one can get in from, in words. 127.0.0.1 is only for this menu and the app."""
     if "0.0.0.0" in config.listen:
-        return "tutte le reti"
-    return ", ".join(x for x in config.listen if x != "127.0.0.1") or "nessuna rete"
+        return t("all networks")
+    return ", ".join(x for x in config.listen if x != "127.0.0.1") or t("no network")
 
 
 def folder_problem(value, config_path=None):
@@ -193,16 +194,16 @@ def folder_problem(value, config_path=None):
         return None
     p = Path(value).expanduser()
     if not p.is_absolute():
-        return "Scrivi il percorso completo, che comincia con /"
+        return t("Type the full path, starting with /")
     if not p.is_dir():
-        return "Questa cartella non esiste"
-    return why_closed(p, config_path) if os.access(p, os.R_OK | os.X_OK) else "Non hai il permesso di leggerla"
+        return t("This folder does not exist")
+    return why_closed(p, config_path) if os.access(p, os.R_OK | os.X_OK) else t("You do not have permission to read it")
 
 
 def port_problem(value):
     if not value.isdigit() or not 0 < int(value) < 65536:
-        return "Scrivi un numero da 1 a 65535"
-    return "Sotto 1024 serve root" if int(value) < 1024 and os.geteuid() else None
+        return t("Type a number from 1 to 65535")
+    return t("Below 1024 root is needed") if int(value) < 1024 and os.geteuid() else None
 
 
 class Menu:
@@ -212,9 +213,9 @@ class Menu:
         self.service = svc or service.Linux(self.path)
         self.config = None
         self.state = None               # on | off | failed
-        self.note = ""                  # esito dell'ultima azione
+        self.note = ""                  # outcome of the last action
 
-    # ------------------------------------------------------------ avvio
+    # ------------------------------------------------------------ start
     def run(self):
         try:
             if self.path.exists():
@@ -223,7 +224,7 @@ class Menu:
             elif not self.setup():
                 return
             if self.main() != "exit" and install.package():
-                print(f"\n  Per riaprire il menu: {install.command_name()}")
+                print(t("\n  To open the menu again: {command}", command=install.command_name()))
         except (KeyboardInterrupt, EOFError):
             print(OFF)
 
@@ -240,7 +241,7 @@ class Menu:
                 if items[at][2]() == "exit":
                     return "exit"
             except (service.Fail, OSError) as e:
-                self.note = f"Non riuscito. {e}"
+                self.note = t("Failed. {e}", e=e)
 
     def refresh(self):
         on = self.service.wanted["on"]
@@ -249,44 +250,46 @@ class Menu:
     def head(self):
         self.refresh()
         c = self.config
-        text = {"on": f"Condiviso con chi ha il codice, su {where(c)}, porta {c.port}.",
-                "off": "Spento: nessuno può entrare.",
-                "failed": f"Non risponde. {self.reason()}"}[self.state]
+        text = {"on": t("Shared with whoever has the code, on {c}, port {port}.", c=where(c), port=c.port),
+                "off": t("Off: nobody can get in."),
+                "failed": t("It does not answer. {reason}", reason=self.reason())}[self.state]
         public = [a for a in c.listen if core.is_public(a)]
         if "0.0.0.0" in c.listen:
             public = [a for a, _ in addresses() if core.is_public(a)]
         if public:
-            text += f"\nRaggiungibile da Internet: {', '.join(public)}. Chi ha il codice entra da ovunque."
+            text += t("\nReachable from the Internet: {public}. Whoever has the code gets in from anywhere.", public=', '.join(public))
         return c.name, "\n".join(filter(None, (f"{FACES[self.state]}  {text}", self.note)))
 
     def items(self):
         c = self.config
         active = loader.active(c)
-        on = [m.info["name"] for m in market.ordered(c, loader.discover(self.path.parent)) if m.id in active]
+        on = [m.name for m in market.ordered(c, loader.discover(self.path.parent)) if m.id in active]
         folders = c["shared_dirs"]
         w = self.service.wanted
         mine = install.package()
-        rows = [("Spegni" if w["on"] else "Accendi", "la condivisione", self.toggle),
-                ("Collega un dispositivo", "codice QR, indirizzo, token", self.connect),
-                ("Cartelle", ", ".join(folders) or "nessuna condivisa", self.folders),
-                ("Moduli", ", ".join(on) or "nessuno", self.modules),
-                ("Rete, nome e porta", f"{where(c)}, porta {c.port}", self.network),
-                ("Avvia con il server", "sì" if w["auto"] else "no", self.auto),
-                ("Registro", "cosa ha scritto l'agent", self.log)]
+        rows = [(t("Turn off") if w["on"] else t("Turn on"), t("sharing"), self.toggle),
+                (t("Connect a device"), t("QR code, address, token"), self.connect),
+                (t("Folders"), ", ".join(folders) or t("none shared"), self.folders),
+                (t("Modules"), ", ".join(on) or t("none"), self.modules),
+                (t("Network, name and port"), t("{network}, port {port}", network=where(c), port=c.port), self.network),
+                (t("Start with the server"), t("yes") if w["auto"] else t("no"), self.auto),
+                (t("Log"), t("what the agent wrote"), self.log)]
         if mine:
-            rows += [("Aggiorna", f"adesso {mine['version']}", self.update), ("Disinstalla", "", self.uninstall)]
-        return [*rows, ("Esci", "l'agent resta come lo lasci", None)]
+            rows += [(t("Update"), t("now {version}", version=mine["version"]), self.update), (t("Uninstall"), "", self.uninstall)]
+        return [*rows, (t("Exit"), t("the agent stays as you leave it"), None)]
 
     def setup(self):
-        """Prima volta: poche domande, poi acceso. Finche' non si arriva in fondo non si scrive nulla."""
-        root = "\nSei root: l'agent avrà i permessi su tutto. Se puoi, esci e installalo da un utente normale." if self.service.root else ""
-        name = self.term.ask("Come si chiama questo server?", "Il nome che vedrai nell'app." + root, socket.gethostname())
-        listen = name and self.pick_network("Da dove si può raggiungere?")
+        """First time: a few questions, then it is on. Nothing is written until the end is reached."""
+        root = t("\n"
+                 "You are root: the agent will have permissions on everything. If you can, exit and install it "
+                 "as a normal user.") if self.service.root else ""
+        name = self.term.ask(t("What is this server called?"), t("The name you will see in the app.") + root, socket.gethostname())
+        listen = name and self.pick_network(t("Where can it be reached from?"))
         if not listen:
             return False
-        folder = self.term.ask("Quale cartella vuoi condividere?",
-                               "Si vede solo quello che scegli, in sola lettura finché non dici altro. "
-                               "Lascia vuoto per nessuna: puoi aggiungerne dopo.", check=lambda v: folder_problem(v, self.path), path=True)
+        folder = self.term.ask(t("Which folder do you want to share?"),
+                               t("Only what you choose can be seen, read-only until you say otherwise. Leave it "
+                                 "empty for none: you can add some later."), check=lambda v: folder_problem(v, self.path), path=True)
         if folder is None:
             return False
         self.config = Config(self.path, {
@@ -304,18 +307,18 @@ class Menu:
             if self.state == "on":
                 self.connect()
         except service.Fail as e:
-            self.note = f"Non acceso. {e}"
+            self.note = t("Not turned on. {e}", e=e)
         return True
 
-    # ------------------------------------------------------------ accensione
+    # ------------------------------------------------------------ switching on
     def turn_on(self):
-        self.term.wait("Si sta accendendo…")
+        self.term.wait(t("Starting…"))
         if not self.service.root and not self.service.extra()["linger"]:
             try:
-                self.service.linger(True)       # altrimenti si fermerebbe quando esci dal server
+                self.service.linger(True)       # otherwise it would stop when you leave the server
             except service.Fail:
-                self.note = ("Attenzione: l'agent si fermerà quando esci da questa sessione. Per evitarlo: "
-                             f"sudo loginctl enable-linger {getpass.getuser()}")
+                self.note = (t("Warning: the agent will stop when you leave this session. To avoid it: sudo "
+                               "loginctl enable-linger {getuser}", getuser=getpass.getuser()))
         self.service.start()
         self.settle()
 
@@ -332,12 +335,12 @@ class Menu:
             self.turn_on()
 
     def save(self, **changes):
-        # Intanto dall'app possono averne accesi, spenti o installati.
+        # Meanwhile some may have been turned on, off or installed from the app.
         self.config.update({k: v for k, v in Config.load(self.path).items() if k == "modules"})
         self.config.update(changes)
         self.config.save()
         if self.service.wanted["on"]:
-            self.term.wait("Riavvio l'agent…")
+            self.term.wait(t("Restarting the agent…"))
             self.service.launch()
             self.settle()
 
@@ -353,39 +356,41 @@ class Menu:
 
     def reason(self):
         for run in reversed(self.tail().split("\n--- ")[-2:]):
-            why = [x for x in run.split("\n") if x.startswith(("Non posso", "Connessione cifrata non"))]
+            why = [x for x in run.split("\n") if x.startswith(("Cannot listen", "Encrypted connection not"))]
             if why:
                 return why[-1]
-            if "In ascolto" in run:
+            if "Listening on" in run:
                 break
-        return "Guarda il registro."
+        return t("Look at the log.")
 
-    # ------------------------------------------------------------ pagine
+    # ------------------------------------------------------------ pages
     def connect(self):
         c = self.config
         if self.state != "on":
-            return self.term.page("Collega un dispositivo", "Il codice compare quando la condivisione è accesa.")
+            return self.term.page(t("Connect a device"), t("The code appears when sharing is on."))
         mine = [a for a in c.listen if a not in ("0.0.0.0", "127.0.0.1")] or [a for a, _ in addresses()]
         nets = dict(addresses())
-        items = [(a, "da Internet" if core.is_public(a) else nets.get(a, "")) for a in mine]
-        items.append(("Un altro indirizzo o nome", "se il server è dietro un router o ha un dominio"))
-        i = self.term.choose("Collega un dispositivo", items, "Con quale indirizzo l'altro dispositivo raggiunge questo server?")
+        items = [(a, t("from the Internet") if core.is_public(a) else nets.get(a, "")) for a in mine]
+        items.append((t("Another address or name"), t("if the server is behind a router or has a domain")))
+        i = self.term.choose(t("Connect a device"), items, t(
+                "With which address does the other device reach this server?"))
         if i is None:
             return
-        host = mine[i] if i < len(mine) else self.term.ask("Indirizzo o nome", "Senza https:// e senza porta.",
-                                                           check=lambda v: None if re.fullmatch(r"[\w.:-]+", v) else "Non è valido")
+        host = mine[i] if i < len(mine) else self.term.ask(t("Address or name"), t(
+                "Without https:// and without the port."),
+                                                           check=lambda v: None if re.fullmatch(r"[\w.:-]+", v) else t("It is not valid"))
         if not host:
             return
         hint = firewall(c.port)
-        self.term.page("Collega un dispositivo",
-                       "Nell'app: Impostazioni > Modifica lista > Aggiungi un dispositivo. Inquadra il codice o inserisci i dati a mano. "
-                       "Dà accesso a questo server: non condividerlo."
-                       + (f"\nSe non si collega, apri la porta: {hint}" if hint else ""),
+        self.term.page(t("Connect a device"),
+                       t("In the app: Settings > Edit list > Add a device. Scan the code or type the data by "
+                         "hand. It gives access to this server: do not share it.")
+                       + (t("\nIf it does not connect, open the port: {hint}", hint=hint) if hint else ""),
                        lambda: pairing.show(c, host))
 
     def add_folder(self, path):
         path = os.path.realpath(os.path.expanduser(path))
-        base = os.path.basename(path) or "Disco"
+        base = os.path.basename(path) or t("Disk")
         shared, name, i = self.config["shared_dirs"], base, 2
         while name in shared:
             name, i = f"{base} {i}", i + 1
@@ -396,22 +401,22 @@ class Menu:
         while True:
             shared, writable = self.config["shared_dirs"], self.config.get("writable_dirs") or []
             names = list(shared)
-            items = [(n, f"{'si può modificare' if n in writable else 'sola lettura'}   {shared[n]}") for n in names]
-            at = self.term.choose("Cartelle", [*items, ("Aggiungi una cartella", "")],
-                                  "Si vedono solo queste. Scegline una per cambiarla.", min(at, len(items)))
+            items = [(n, f"{t('can be changed') if n in writable else t('read-only')}   {shared[n]}") for n in names]
+            at = self.term.choose(t("Folders"), [*items, (t("Add a folder"), "")],
+                                  t("Only these can be seen. Choose one to change it."), min(at, len(items)))
             if at is None:
                 return
             if at == len(names):
-                path = self.term.ask("Aggiungi una cartella", "Percorso completo. Il tasto Tab lo completa.",
+                path = self.term.ask(t("Add a folder"), t("Full path. The Tab key completes it."),
                                      check=lambda v: folder_problem(v, self.path), path=True)
                 if path:
                     self.add_folder(path)
                     self.save()
                 continue
             n = names[at]
-            what = self.term.choose(n, [("Solo lettura" if n in writable else "Permetti di modificarla",
-                                         "" if n in writable else "caricare, rinominare, eliminare"),
-                                        ("Non condividerla più", "i file restano dove sono")], shared[n])
+            what = self.term.choose(n, [(t("Read-only") if n in writable else t("Allow changing it"),
+                                         "" if n in writable else t("uploading, renaming, deleting")),
+                                        (t("Stop sharing it"), t("the files stay where they are"))], shared[n])
             if what == 0:
                 self.save(writable_dirs=[x for x in writable if x != n] + ([] if n in writable else [n]))
             elif what == 1:
@@ -425,9 +430,9 @@ class Menu:
             here = [m for m in market.listing(config) if m["installed"]]
             remote = config.get("remote_install") is True
             rows = [*((m["name"], f"{self.word(m)}   {m['error'] or m['why'] or m['description'] or ''}") for m in here),
-                    ("Marketplace", "altri moduli da installare"), ("Da una cartella o da un file zip", "uno tuo, o di altri"),
-                    ("Installare a distanza", f"{'permesso' if remote else 'non permesso'} a chi è collegato")]
-            at = self.term.choose("Moduli", rows, "Cosa può vedere e fare chi è collegato.", min(at, len(rows) - 1))
+                    (t("Marketplace"), t("other modules to install")), (t("From a folder or a zip file"), t("one of yours, or of others")),
+                    (t("Remote install"), t("allowed for whoever is connected" if remote else "not allowed for whoever is connected"))]
+            at = self.term.choose(t("Modules"), rows, t("What whoever connects can see and do."), min(at, len(rows) - 1))
             if at is None:
                 return
             extra = at - len(here)
@@ -437,13 +442,14 @@ class Menu:
                 self.marketplace()
             elif extra == 1:
                 self.add_module()
-            elif remote or self.term.confirm("Installare a distanza", "Chi ha il codice di questo server potrà installare e togliere i "
-                                             "moduli del marketplace, senza passare da qui.", "Permetti"):
+            elif remote or self.term.confirm(t("Remote install"), t(
+                    "Whoever has the code of this server will be able to install and remove the marketplace modules, "
+                    "without coming here."), t("Allow")):
                 self.save(remote_install=not remote)
 
     @staticmethod
     def word(m):
-        return {"on": "acceso", "off": "spento", "error": "errore", "unsupported": "non adatto"}[m["state"]]
+        return {"on": t("on"), "off": t("off"), "error": t("error"), "unsupported": t("not suitable")}[m["state"]]
 
     def about(self, m):
         return "\n".join(filter(None, [m["error"] or m["why"], m["description"], m["details"], *(f"- {x}" for x in m["can"])]))
@@ -451,32 +457,33 @@ class Menu:
     def module(self, m):
         on = m["state"] in ("on", "error")
         if m["settings"] and m["state"] == "on":
-            i = self.term.choose(m["name"], [("Imposta", "si decide solo da qui"), ("Spegni o disinstalla", "")], self.about(m))
+            i = self.term.choose(m["name"], [(t("Set up"), t("decided only from here")), (t("Turn off or uninstall"), "")], self.about(m))
             if i != 1:
                 return self.settings(m) if i == 0 else None
-        rows = [] if m["state"] == "unsupported" else [("Spegni" if on else "Accendi", "")]
-        i = self.term.choose(m["name"], [*rows, ("Disinstalla", "")], self.about(m))
+        rows = [] if m["state"] == "unsupported" else [(t("Turn off") if on else t("Turn on"), "")]
+        i = self.term.choose(m["name"], [*rows, (t("Uninstall"), "")], self.about(m))
         if i is None:
             return
         if i < len(rows):
-            if on or not m["custom"] or self.term.confirm(m["name"], custom.WARNING, "Accendi"):
+            if on or not m["custom"] or self.term.confirm(m["name"], t(custom.WARNING), t("Turn on")):
                 self.change(market.turn, m["id"], not on)
             return
-        choices = [("No, torna indietro", ""), ("Disinstalla", "i suoi dati restano" if m["data"] else "")]
+        choices = [(t("No, go back"), ""), (t("Uninstall"), t("its data stays") if m["data"] else "")]
         if m["data"]:
-            choices.append(("Disinstalla e cancella i dati", ""))
-        sure = self.term.choose(f"Disinstallare {m['name']}?", choices, "Sparisce per tutti quelli che usano questo server.")
+            choices.append((t("Uninstall and delete the data"), ""))
+        sure = self.term.choose(t("Uninstall {name}?", name=m['name']), choices, t(
+                "It disappears for everyone who uses this server."))
         if sure:
             self.change(market.remove, m["id"], sure == 2)
 
     def settings(self, m):
-        """La pagina di impostazioni di un modulo: gli elenchi si scelgono, i campi si chiedono uno alla volta."""
+        """The settings page of a module: lists are chosen from, fields are asked one at a time."""
         d, at = None, 0
         while True:
             try:
                 r = loader.configure(Config.load(self.path), m["id"], d)
             except (loader.Bad, OSError) as e:
-                self.term.page(m["name"], f"Non riuscito. {e}")
+                self.term.page(m["name"], t("Failed. {e}", e=e))
                 if d is None:
                     return
                 d = None
@@ -516,32 +523,32 @@ class Menu:
             found = [m for m in market.listing(Config.load(self.path)) if not m["installed"]]
             found.sort(key=lambda m: m["state"] == "unsupported")
             if not found:
-                return self.term.page("Marketplace", "Hai già installato tutto.")
-            at = self.term.choose("Marketplace", [(m["name"], m["why"] or m["description"]) for m in found], at=min(at, len(found) - 1))
+                return self.term.page(t("Marketplace"), t("You have already installed everything."))
+            at = self.term.choose(t("Marketplace"), [(m["name"], m["why"] or m["description"]) for m in found], at=min(at, len(found) - 1))
             if at is None:
                 return None
             m = found[at]
             if m["why"]:
                 self.term.page(m["name"], self.about(m))
-            elif self.term.choose(m["name"], [("Installa", ""), ("Indietro", "")], self.about(m)) == 0:
+            elif self.term.choose(m["name"], [(t("Install"), ""), (t("Back"), "")], self.about(m)) == 0:
                 self.change(market.install, m["id"])
 
     def change(self, work, *args):
-        """Un cambiamento ai moduli, e l'agent riparte con quello."""
+        """A change to the modules, and the agent starts again with that."""
         try:
             work(self.config, *args)
         except (loader.Bad, OSError) as e:
-            return self.term.page("Moduli", f"Non riuscito. {e}")
+            return self.term.page(t("Modules"), t("Failed. {e}", e=e))
         self.save()
 
     def pick_modules(self):
-        """Prima volta: il profilo dei server, da cambiare se serve. None per tornare indietro."""
+        """First time: the profile of servers, to change if needed. None to go back."""
         found = [m for m in market.listing(self.config) if m["state"] != "unsupported"]
         on, at = set(market.profiles()["server"]["modules"]), 0
         while True:
             rows = [(f"[{'x' if m['id'] in on else ' '}] {m['name']}", m["description"]) for m in found]
-            at = self.term.choose("Cosa vuoi installare?", [("Continua", ""), *rows],
-                                  "Invio per mettere o togliere. Puoi cambiare idea quando vuoi, da Moduli.", at)
+            at = self.term.choose(t("What do you want to install?"), [(t("Continue"), ""), *rows],
+                                  t("Enter to add or remove. You can change your mind at any time, from Modules."), at)
             if at is None:
                 return None
             if at == 0:
@@ -549,25 +556,27 @@ class Menu:
             on ^= {found[at - 1]["id"]}
 
     def add_module(self):
-        source = self.term.ask("Aggiungi un modulo", "Percorso della cartella o del file zip.", path=True)
+        source = self.term.ask(t("Add a module"), t("Path of the folder or of the zip file."), path=True)
         if source:
             try:
                 note = custom.add(self.config, source)
             except (loader.Bad, OSError) as e:
                 note = str(e)
-            self.term.page("Moduli", note)
+            self.term.page(t("Modules"), note)
 
     def pick_network(self, title):
         found = addresses()
-        items = [(a, f"solo da questa rete ({n})" if not core.is_public(a) else f"da Internet ({n})") for a, n in found]
-        items.append(("Tutte le reti", "anche quelle che si aggiungono dopo"))
-        i = self.term.choose(title, items, "Scegli la rete di casa o la VPN, se c'è: è la scelta più sicura.")
+        items = [(a, t("only from this network ({n})", n=n) if not core.is_public(a) else t("from the Internet ({n})", n=n)) for a, n in found]
+        items.append((t("All networks"), t("those added later too")))
+        i = self.term.choose(title, items, t(
+                "Choose the home network or the VPN, if there is one: it is the safest choice."))
         if i is None:
             return None
         listen = ["0.0.0.0"] if i == len(found) else [found[i][0], "127.0.0.1"]
         public = [a for a, _ in found if core.is_public(a)] if i == len(found) else [a for a in listen if core.is_public(a)]
-        if public and not self.term.confirm("Raggiungibile da Internet", f"Chiunque potrà bussare a {', '.join(public)}. La connessione "
-                                            "è cifrata e senza codice non si entra, ma una VPN è più sicura.", "Va bene così"):
+        if public and not self.term.confirm(t("Reachable from the Internet"), t(
+                "Anyone will be able to knock at {public}. The connection is encrypted and nobody gets in without the "
+                "code, but a VPN is safer.", public=', '.join(public)), t("It is fine")):
             return self.pick_network(title)
         return listen
 
@@ -575,43 +584,46 @@ class Menu:
         at = 0
         while True:
             c = self.config
-            at = self.term.choose("Rete, nome e porta", [("Rete", where(c)), ("Nome", c.name), ("Porta", str(c.port)),
-                                                         ("Cambia codice di accesso", "se l'ha visto chi non doveva")], at=at or 0)
+            at = self.term.choose(t("Network, name and port"), [(t("Network"), where(c)), (t("Name"), c.name), (t("Port"), str(c.port)),
+                                                         (t("Change access code"), t(
+                                                                 "if someone saw it who should not have"))], at=at or 0)
             if at is None:
                 return
             if at == 0:
-                listen = self.pick_network("Da dove si può raggiungere?")
+                listen = self.pick_network(t("Where can it be reached from?"))
                 if listen:
                     self.save(listen=listen)
             elif at == 1:
-                name = self.term.ask("Nome", "Il nome che vedi nell'app.", c.name)
+                name = self.term.ask(t("Name"), t("The name you see in the app."), c.name)
                 if name:
                     self.save(name=name)
             elif at == 2:
-                port = self.term.ask("Porta", "Chi è già collegato dovrà cambiarla nell'app.", str(c.port), port_problem)
+                port = self.term.ask(t("Port"), t("Whoever is already connected will have to change it in the app."), str(c.port), port_problem)
                 if port and int(port) != c.port:
                     self.save(port=int(port))
-            elif self.term.confirm("Cambiare il codice?", "Chi è già collegato non potrà più entrare finché non gli dai quello nuovo.",
-                                   "Cambia"):
+            elif self.term.confirm(t("Change the code?"), t(
+                    "Whoever is already connected will not get in until you give them the new one."),
+                                   t("Change")):
                 self.save(token=secrets.token_urlsafe(32))
 
     def log(self):
         room = max(5, shutil.get_terminal_size().lines - 7)
-        self.term.page("Registro", body=lambda: print(self.tail(room) or "  Ancora vuoto."))
+        self.term.page(t("Log"), body=lambda: print(self.tail(room) or t("  Still empty.")))
 
     def update(self):
-        self.term.wait("Cerco una versione nuova…")
+        self.term.wait(t("Looking for a new version…"))
         before = install.package()
-        self.term.page("Aggiorna", install.update())
-        if install.package() != before:         # questo menu e' ancora quello di prima
+        self.term.page(t("Update"), install.update())
+        if install.package() != before:         # this menu is still the earlier one
             os.execv(sys.executable, [sys.executable, str(install.launcher()), "--config", str(self.path)])
 
     def uninstall(self):
-        i = self.term.choose("Disinstalla", [("No, torna indietro", ""), ("Sì, ma tieni la configurazione", "se lo rimetti ritrovi codice e cartelle"),
-                                             ("Sì, togli tutto", "anche codice e certificato")],
-                             "I dispositivi collegati non vedranno più questo server. Le cartelle condivise non si toccano.")
+        i = self.term.choose(t("Uninstall"), [(t("No, go back"), ""), (t("Yes, but keep the configuration"), t("if you put it back you will find code and folders again")),
+                                             (t("Yes, remove everything"), t("code and certificate too"))],
+                             t("The connected devices will no longer see this server. The shared folders are not "
+                               "touched."))
         if not i:
             return None
         install.remove(self.service, purge=i == 2)
-        print("\n  Disinstallato." + ("" if i == 2 else f" La configurazione è in {self.path.parent}"))
+        print("\n ", t("Uninstalled."), "" if i == 2 else t("The configuration is in {parent}", parent=self.path.parent))
         return "exit"

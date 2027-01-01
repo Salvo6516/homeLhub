@@ -53,7 +53,7 @@ void main() {
 
   Future<DeviceState> poll(int port, String? fingerprint) async {
     asked.clear();
-    final d = Device(id: '1', name: 'pc', host: '127.0.0.1', port: port, token: 'segreto', secure: true,
+    final d = Device(id: '1', name: 'pc', host: '127.0.0.1', port: port, token: 'secret', secure: true,
         fingerprint: fingerprint, modules: modules(['stats']));
     final store = DeviceStore(storage: MemoryStorage());
     addTearDown(store.dispose);
@@ -61,37 +61,37 @@ void main() {
     return store.stateOf(d);
   }
 
-  test('il token va solo a chi ha il certificato salvato', () async {
-    HttpOverrides.global = null; // rete vera, non quella finta di flutter_test
-    selfSigned('vero');
-    selfSigned('finto');
-    final real = await serve('vero.pem', 'vero.key');
-    expect((await poll(real.port, pin('vero'))).status, Status.online);
-    expect(asked, everyElement('Bearer segreto'));
+  test('the token goes only to whoever has the saved certificate', () async {
+    HttpOverrides.global = null; // real network, not the fake one of flutter_test
+    selfSigned('real');
+    selfSigned('fake');
+    final real = await serve('real.pem', 'real.key');
+    expect((await poll(real.port, pin('real'))).status, Status.online);
+    expect(asked, everyElement('Bearer secret'));
 
-    for (final wrong in [pin('finto'), null]) {
+    for (final wrong in [pin('fake'), null]) {
       expect((await poll(real.port, wrong)).status, Status.identity);
       expect(asked, isEmpty);
     }
 
-    // Chi si spaccia per lui allegando anche il certificato vero, che e' pubblico.
+    // Whoever pretends to be it, even attaching the real certificate, which is public.
     openssl(['req', '-new', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
-        '-keyout', 'ladro.key', '-out', 'ladro.csr', '-subj', '/CN=ladro']);
-    openssl(['x509', '-req', '-in', 'ladro.csr', '-CA', 'finto.pem', '-CAkey', 'finto.key', '-CAcreateserial',
-        '-out', 'ladro.pem', '-days', '30']);
-    File('${dir.path}/catena.pem').writeAsStringSync(
-        File('${dir.path}/ladro.pem').readAsStringSync() + File('${dir.path}/vero.pem').readAsStringSync());
-    final thief = await serve('catena.pem', 'ladro.key');
-    expect((await poll(thief.port, pin('vero'))).status, Status.identity);
+        '-keyout', 'thief.key', '-out', 'thief.csr', '-subj', '/CN=thief']);
+    openssl(['x509', '-req', '-in', 'thief.csr', '-CA', 'fake.pem', '-CAkey', 'fake.key', '-CAcreateserial',
+        '-out', 'thief.pem', '-days', '30']);
+    File('${dir.path}/chain.pem').writeAsStringSync(
+        File('${dir.path}/thief.pem').readAsStringSync() + File('${dir.path}/real.pem').readAsStringSync());
+    final thief = await serve('chain.pem', 'thief.key');
+    expect((await poll(thief.port, pin('real'))).status, Status.identity);
     expect(asked, isEmpty);
   }, skip: !_openssl);
 
-  test('sonda', () async {
-    selfSigned('sonda');
+  test('probe', () async {
+    selfSigned('probe');
     asked.clear();
-    final s = await serve('sonda.pem', 'sonda.key');
+    final s = await serve('probe.pem', 'probe.key');
     final found = await Probe.at('127.0.0.1', s.port);
-    expect((found.secure, found.fingerprint), (true, pin('sonda')));
+    expect((found.secure, found.fingerprint), (true, pin('probe')));
     final plain = await HttpServer.bind('127.0.0.1', 0);
     addTearDown(() => plain.close(force: true));
     plain.listen((r) => r.response.close(), onError: (_) {});
@@ -103,7 +103,7 @@ void main() {
     await expectLater(Probe.at('127.0.0.1', port), throwsA(isA<SocketException>()));
   }, skip: !_openssl);
 
-  test('elenchi vecchi e importazione', () async {
+  test('old lists and import', () async {
     final old = Device.fromJson({'id': '1', 'name': 'pc', 'host': 'h', 'port': 8000, 'token': 't'});
     expect((old.secure, old.fingerprint, old.uri('/x').scheme), (false, null, 'http'));
     final store = DeviceStore(storage: MemoryStorage(), client: MockClient((_) async => http.Response('{}', 200)));
@@ -113,7 +113,7 @@ void main() {
     store.dispose();
   });
 
-  group('conferma', () {
+  group('confirm', () {
     final a = 'ab' * 32, b = 'cd' * 32;
     final fresh = Device(id: '1', name: 'pc', host: 'h', token: 't', secure: true);
 
@@ -124,9 +124,9 @@ void main() {
               builder: (c) => TextButton(
                   onPressed: () async => out = await establish(c, d,
                       expected: expected,
-                      probe: (_, _) async => found ?? (throw const SocketException('spento'))),
-                  child: const Text('vai')))));
-      await t.tap(find.text('vai'));
+                      probe: (_, _) async => found ?? (throw const SocketException('off'))),
+                  child: const Text('go')))));
+      await t.tap(find.text('go'));
       await t.pumpAndSettle();
       if (see != null) expect(find.textContaining(see), findsWidgets);
       if (tap != null) {
@@ -137,24 +137,24 @@ void main() {
       return out;
     }
 
-    testWidgets('casi', (t) async {
+    testWidgets('cases', (t) async {
       final self = Probe(secure: true, fingerprint: a);
-      expect((await run(t, fresh, self, see: 'ABAB ABAB ABAB ABAB', tap: 'È uguale'))?.fingerprint, a);
-      expect(await run(t, fresh, self, tap: 'Annulla'), isNull);
-      expect((await run(t, fresh, self, expected: a))?.fingerprint, a); // dal QR: nessuna domanda
-      expect(await run(t, fresh, self, expected: b, see: 'codice QR', tap: 'Chiudi'), isNull);
+      expect((await run(t, fresh, self, see: 'ABAB ABAB ABAB ABAB', tap: 'It matches'))?.fingerprint, a);
+      expect(await run(t, fresh, self, tap: 'Cancel'), isNull);
+      expect((await run(t, fresh, self, expected: a))?.fingerprint, a); // from the QR code: no question
+      expect(await run(t, fresh, self, expected: b, see: 'QR code', tap: 'Close'), isNull);
       final saved = fresh.withConnection(secure: true, fingerprint: b);
-      expect((await run(t, saved, self, see: 'Identità cambiata', tap: 'È uguale'))?.fingerprint, a);
+      expect((await run(t, saved, self, see: 'Identity changed', tap: 'It matches'))?.fingerprint, a);
       expect((await run(t, fresh, const Probe(secure: true)))?.fingerprint, isNull);
-      // In chiaro: si accetta solo per scelta, e mai se prima era cifrato
+      // In the clear: accepted only by choice, and never if it was encrypted before
       const plain = Probe(secure: false);
-      expect((await run(t, fresh, plain, see: 'non cifra', tap: 'Continua'))?.secure, isFalse);
-      expect(await run(t, saved, plain, tap: 'Chiudi'), isNull);
-      expect((await run(t, fresh, null, tap: 'Salva comunque'))?.secure, isTrue);
+      expect((await run(t, fresh, plain, see: 'does not encrypt', tap: 'Continue'))?.secure, isFalse);
+      expect(await run(t, saved, plain, tap: 'Close'), isNull);
+      expect((await run(t, fresh, null, tap: 'Save anyway'))?.secure, isTrue);
     });
   });
 
-  testWidgets('senza il modulo dello stato risulta acceso', (t) async {
+  testWidgets('without the status module it counts as on', (t) async {
     final d = Device(id: '1', name: 'nas', host: 'h', token: 't', secure: true, modules: modules(['files']));
     final paths = <String>[];
     final storage = MemoryStorage()..value = jsonEncode([d.toJson()]);
@@ -166,20 +166,20 @@ void main() {
         }));
     await t.pumpWidget(HomeLhubApp(store: store));
     await t.pumpAndSettle();
-    expect(find.text('1 acceso su 1'), findsOneWidget);
+    expect(find.text('1 of 1 is on'), findsOneWidget);
     expect(paths.toSet(), {'https /info'});
     expect(moodOf(d, store.stateOf(d)), Mood.awake);
     await t.tap(find.text('nas'));
     await t.pumpAndSettle();
-    expect(find.byType(FilesPage), findsOneWidget); // si apre sulla prima pagina che c'e'
+    expect(find.byType(FilesPage), findsOneWidget); // opens on the first page there is
     expect(find.text('File'), findsOneWidget);
-    expect(find.text('Stato'), findsNothing);
+    expect(find.text('Status'), findsNothing);
     expect(find.text('Media'), findsNothing);
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('propone la cifratura quando l\'agent la sa fare', (t) async {
+  testWidgets('offers encryption when the agent can do it', (t) async {
     final d = Device(id: '1', name: 'pc', host: 'h', token: 't');
     final storage = MemoryStorage()..value = jsonEncode([d.toJson()]);
     final store = DeviceStore(
@@ -193,8 +193,8 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('pc'));
     await t.pumpAndSettle();
-    expect(find.textContaining('non\u00a0cifrata'), findsOneWidget);
-    expect(find.text('Attiva'), findsOneWidget);
+    expect(find.textContaining('not\u00a0encrypted'), findsOneWidget);
+    expect(find.text('Encrypt now'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 }

@@ -1,10 +1,11 @@
-// Le pagine dei moduli: l'agent manda dei blocchi (vedi ui.py), qui prendono l'aspetto dell'app.
+// The module pages: the agent sends blocks (see ui.py), here they take the look of the app.
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'device_page.dart' show MeasureField, vividOf;
 import 'devices.dart';
 import 'file_tools.dart' show confirm;
 import 'files_page.dart';
+import 'l10n.dart';
 import 'palette.dart';
 import 'panels.dart';
 import 'terminal_page.dart';
@@ -16,7 +17,7 @@ String? _text(Object? v) => v == null || '$v'.isEmpty ? null : '$v';
 Level _level(Object? v) => switch (v) { 'warn' => Level.warn, 'bad' => Level.bad, _ => Level.normal };
 List<Map> _maps(Object? v) => [...(v is List ? v : const []).whereType<Map>()];
 
-/// Con chi parla una pagina: null per leggerla, {action, value, fields} per un'azione.
+/// Who a page talks to: null to read it, {action, value, fields} for an action.
 typedef Talk = Future<Map<String, dynamic>> Function(Map<String, Object?>? action);
 
 class ModulePanel extends StatefulWidget {
@@ -25,7 +26,7 @@ class ModulePanel extends StatefulWidget {
             ? store.request(device, '/m/$id/page', timeout: const Duration(seconds: 10))
             : store.request(device, '/m/$id/do', post: true, timeout: const Duration(seconds: 30), body: a));
 
-  /// Le impostazioni di un modulo di questo dispositivo, che dalla rete non passano.
+  /// The settings of a module of this device, which never go through the network.
   const ModulePanel.local({super.key, required this.id, required this.talk}) : store = null, device = null;
   final DeviceStore? store;
   final Device? device;
@@ -39,10 +40,10 @@ class _ModulePanelState extends State<ModulePanel> {
   List<Map>? _blocks;
   String? _error;
   Timer? _timer;
-  bool _working = false; // un'azione in corso: i pulsanti aspettano
-  int _turn = 0; // una lettura partita prima di un'azione non ne cancella l'esito
+  bool _working = false; // an action is running: the buttons wait
+  int _turn = 0; // a reading started before an action does not erase its outcome
   final _fields = <String, ({TextEditingController text, FocusNode focus})>{};
-  final _given = <String, String>{}; // l'ultimo valore mandato dall'agent, per non cancellare cio' che si scrive
+  final _given = <String, String>{}; // the last value sent by the agent, so as not to erase what is being typed
 
   @override
   void initState() {
@@ -93,7 +94,7 @@ class _ModulePanelState extends State<ModulePanel> {
     }
   }
 
-  /// [form]: un pulsante della pagina, che si prende cio' che c'e' nei campi. Quelli di un elenco no.
+  /// [form]: a button of the page, which takes what is in the fields. Those of a list do not.
   Future<void> _do(Map b, Object? value, {bool form = false}) async {
     final question = _text(b['confirm']);
     if (question != null && !await confirm(context, '${b['label']}', question, '${b['label']}')) return;
@@ -120,7 +121,7 @@ class _ModulePanelState extends State<ModulePanel> {
     }
     if (said == null) return;
     messenger
-      ..clearSnackBars() // conta l'ultimo esito, non la fila
+      ..clearSnackBars() // the last outcome counts, not the queue
       ..showSnackBar(SnackBar(content: Text(said)));
   }
 
@@ -149,7 +150,7 @@ class _ModulePanelState extends State<ModulePanel> {
     );
   }
 
-  /// Pulsanti e valori vicini stanno sulla stessa riga, finche' c'e' posto.
+  /// Buttons and values next to each other share a line, as long as there is room.
   List<Widget> _layout(List<Map> blocks) {
     final out = <Widget>[];
     for (var i = 0; i < blocks.length; i++) {
@@ -221,7 +222,8 @@ class _ModulePanelState extends State<ModulePanel> {
       case 'list':
         final items = _maps(b['items']);
         if (items.isEmpty) {
-          return Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text(_text(b['empty']) ?? 'Niente da mostrare.'));
+          return Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text(_text(b['empty']) ?? tr(
+              'Nothing to show.')));
         }
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final i in items) _item(i)]);
       case 'field':
@@ -261,7 +263,7 @@ class _ModulePanelState extends State<ModulePanel> {
           ]),
         );
     }
-    return null; // di una versione piu' nuova
+    return null; // from a newer version
   }
 
   Widget _item(Map i) {
@@ -300,7 +302,7 @@ class _Value extends StatelessWidget {
   }
 }
 
-/// Le misure dentro la pagina di un modulo.
+/// The measures inside the page of a module.
 class _Stats extends DevicePanel {
   const _Stats({required super.store, required super.device});
   @override

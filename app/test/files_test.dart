@@ -1,4 +1,4 @@
-// Trasferimenti contro un server HTTP locale, navigazione con risposte finte.
+// Transfers against a local HTTP server, navigation with fake answers.
 import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -13,7 +13,7 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart' show MaterialApp;
 
 void main() {
-  test('nomi e dimensioni', () {
+  test('names and sizes', () {
     expect(safeName('../../etc/passwd'), '_.._etc_passwd');
     expect(safeName(r'a\b:c?.txt'), 'a_b_c_.txt');
     expect(safeName('..'), 'file');
@@ -22,8 +22,8 @@ void main() {
     expect(fileSize(5 * 1024 * 1024 * 1024), '5.0 GB');
   });
 
-  test('download e upload', () async {
-    HttpOverrides.global = null; // flutter_test blocca la rete: qui serve quella locale
+  test('download and upload', () async {
+    HttpOverrides.global = null; // flutter_test blocks the network: here the local one is needed
     final dir = await Directory.systemTemp.createTemp('homelhub');
     final server = await HttpServer.bind('127.0.0.1', 0);
     final client = http.Client();
@@ -36,15 +36,15 @@ void main() {
     var received = <int>[];
     server.listen((r) async {
       if (r.uri.path == '/m/files/download') {
-        if (r.uri.queryParameters['path'] == 'manca') {
+        if (r.uri.queryParameters['path'] == 'missing') {
           r.response.statusCode = 404;
-          r.response.write('{"detail": "File non trovato"}');
-        } else if (r.uri.queryParameters['path'] == 'fermo') {
+          r.response.write('{"detail": "File not found"}');
+        } else if (r.uri.queryParameters['path'] == 'stuck') {
           r.response.bufferOutput = false;
           r.response.contentLength = 100;
           r.response.add([1]);
           await r.response.flush();
-          return; // resta appeso: serve per l'annullamento
+          return; // stays pending: needed for cancelling
         } else {
           r.response.contentLength = data.length;
           r.response.add(data);
@@ -61,34 +61,34 @@ void main() {
     final d = Device(id: '1', name: 'pc', host: '127.0.0.1', port: server.port, token: 't');
     final t = Transfers(client, downloadDir: dir);
 
-    await t.download(d, 'R', 'a/foto.jpg', 'foto.jpg', null);
-    await t.download(d, 'R', 'a/foto.jpg', 'foto.jpg', null);
+    await t.download(d, 'R', 'a/photo.jpg', 'photo.jpg', null);
+    await t.download(d, 'R', 'a/photo.jpg', 'photo.jpg', null);
     expect(t.items.map((x) => x.error), [null, null]);
-    expect(await File('${dir.path}/foto.jpg').readAsBytes(), data);
-    expect(await File('${dir.path}/foto (1).jpg').exists(), isTrue);
-    expect(t.items.map((x) => (x.canOpen, x.source)), [(true, 'R/a/foto.jpg'), (true, 'R/a/foto.jpg')]);
-    await File('${dir.path}/foto (1).jpg').delete();
-    await expectLater(t.items.first.open(), throwsA(isA<AgentException>())); // cancellato nel frattempo
+    expect(await File('${dir.path}/photo.jpg').readAsBytes(), data);
+    expect(await File('${dir.path}/photo (1).jpg').exists(), isTrue);
+    expect(t.items.map((x) => (x.canOpen, x.source)), [(true, 'R/a/photo.jpg'), (true, 'R/a/photo.jpg')]);
+    await File('${dir.path}/photo (1).jpg').delete();
+    await expectLater(t.items.first.open(), throwsA(isA<AgentException>())); // cancelled in the meantime
 
-    await t.download(d, 'R', 'manca', 'manca', null);
-    expect(t.items.first.error, 'File non trovato');
+    await t.download(d, 'R', 'missing', 'missing', null);
+    expect(t.items.first.error, 'File not found');
     expect(t.items.first.canOpen, isFalse);
 
-    final stuck = t.download(d, 'R', 'fermo', 'fermo', null);
+    final stuck = t.download(d, 'R', 'stuck', 'stuck', null);
     while (t.items.first.done == 0) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
     t.items.first.cancel();
     await stuck.timeout(const Duration(seconds: 5));
-    expect(t.items.first.error, 'Annullato');
+    expect(t.items.first.error, 'Cancelled');
 
-    await t.upload(d, 'R', '', File('${dir.path}/foto.jpg'), 'è uno & due.bin', overwrite: false);
+    await t.upload(d, 'R', '', File('${dir.path}/photo.jpg'), 'è uno & due.bin', overwrite: false);
     expect(t.items.first.error, isNull);
     expect(received, data);
     expect(dir.listSync().where((f) => f.path.endsWith('.part')), isEmpty);
   });
 
-  test('ordinamento: cartelle sempre prima', () {
+  test('sorting: folders always first', () {
     Entry e(String n, bool dir, int size) => Entry({'name': n, 'is_dir': dir, 'size': size, 'modified': 1.0});
     final items = [e('b.txt', false, 1), e('Zeta', true, 0), e('A.txt', false, 9)];
     expect(sortEntries(items, SortBy.name, true).map((x) => x.name), ['Zeta', 'A.txt', 'b.txt']);
@@ -96,22 +96,23 @@ void main() {
     expect(sortEntries(items, SortBy.size, false).map((x) => x.name), ['Zeta', 'A.txt', 'b.txt']);
   });
 
-  testWidgets('file manager: navigazione, selezione, trascinamento', (t) async {
+  testWidgets('file manager: navigation, selection, dragging', (t) async {
     final uploads = <String>[];
     final store = DeviceStore(
         client: MockClient.streaming((r, body) async {
       final path = r.url.queryParameters['path'];
       if (r.method == 'PUT') {
-        await body.drain<void>(); // prima: chi aspetta l'elenco non deve trovarlo a meta' lettura
+        await body.drain<void>(); // before: whoever waits for the list must not find it half read
         uploads.add('$path/${r.url.queryParameters['name']}');
       }
       if (r.url.path == '/m/files/mkdir') uploads.add('mkdir $path/${r.url.queryParameters['name']}');
       final reply = switch (r.url.path) {
         '/m/files/roots' => '[{"id": "Download", "name": "Download"}]',
         '/m/files/upload' || '/m/files/mkdir' => '{"name": "x", "size": 1}',
-        _ when path == 'foto' =>
-          '{"path": "foto", "items": [{"name": "mare.jpg", "is_dir": false, "size": 2048, "modified": 1.0}, {"name": "sole.jpg", "is_dir": false, "size": 1024, "modified": 1.0}]}',
-        _ => '{"path": "", "items": [{"name": "foto", "is_dir": true, "size": null, "modified": 1.0}]}',
+        _ when path == 'photos' =>
+          '{"path": "photos", "items": [{"name": "sea.jpg", "is_dir": false, "size": 2048, "modified": 1.0}, '
+                '{"name": "sun.jpg", "is_dir": false, "size": 1024, "modified": 1.0}]}',
+        _ => '{"path": "", "items": [{"name": "photos", "is_dir": true, "size": null, "modified": 1.0}]}',
       };
       return http.StreamedResponse(Stream.value(reply.codeUnits), 200);
     }));
@@ -119,65 +120,65 @@ void main() {
     await t.pumpWidget(MaterialApp(home: FilesPage(store: store, device: d)));
     await t.pumpAndSettle();
 
-    // Rilascio sulla cartella: come fa GTK, "exited" arriva prima dei file.
+    // Drop on the folder: as GTK does, "exited" comes before the files.
     final dir = await t.runAsync(() => Directory.systemTemp.createTemp('homelhub'));
-    final sub = Directory('${dir!.path}/viaggio/giorno 1')..createSync(recursive: true);
+    final sub = Directory('${dir!.path}/trip/day 1')..createSync(recursive: true);
     File('${sub.path}/a.jpg').writeAsStringSync('a');
-    Link('${sub.path}/giro').createSync('..');
-    final file = File('${dir.path}/è mio.txt')..writeAsStringSync('ciao');
+    Link('${sub.path}/loop').createSync('..');
+    final file = File('${dir.path}/è mio.txt')..writeAsStringSync('hello');
     addTearDown(() => dir.deleteSync(recursive: true));
     Future<void> native(String method, Object? args) => t.binding.defaultBinaryMessenger.handlePlatformMessage(
         'desktop_drop', const StandardMethodCodec().encodeMethodCall(MethodCall(method, args)), (_) {});
-    final at = t.getCenter(find.text('foto'));
+    final at = t.getCenter(find.text('photos'));
     await native('updated', [at.dx, at.dy]);
     await t.pump();
-    expect(find.text('Rilascia per caricare in "foto"'), findsOneWidget);
+    expect(find.text('Drop to upload to "photos"'), findsOneWidget);
     await native('exited', null);
     await t.runAsync(() async {
-      await native('performOperation_linux', ['${file.uri}\r\n${sub.parent.uri}\r\nsmb://altrove/x\r\n', [at.dx, at.dy]]);
+      await native('performOperation_linux', ['${file.uri}\r\n${sub.parent.uri}\r\nsmb://elsewhere/x\r\n', [at.dx, at.dy]]);
       for (var i = 0; i < 100 && uploads.length < 4; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
     });
     await t.pumpAndSettle();
-    expect(uploads, ['foto/è mio.txt', 'mkdir foto/viaggio', 'mkdir foto/viaggio/giorno 1', 'foto/viaggio/giorno 1/a.jpg']);
-    expect(find.textContaining('1 elementi ignorati'), findsOneWidget);
+    expect(uploads, ['photos/è mio.txt', 'mkdir photos/trip', 'mkdir photos/trip/day 1', 'photos/trip/day 1/a.jpg']);
+    expect(find.textContaining('1 item skipped'), findsOneWidget);
     await t.pump(const Duration(seconds: 5));
     await t.pumpAndSettle();
-    expect(find.text('"viaggio": 1 file caricati'), findsOneWidget);
+    expect(find.text('"trip": 1 file uploaded'), findsOneWidget);
 
-    // Un clic seleziona, due aprono.
-    await t.tap(find.text('foto'));
+    // One click selects, two open.
+    await t.tap(find.text('photos'));
     await t.pump();
-    expect(find.text('1 di 1 selezionati'), findsOneWidget);
-    await t.tap(find.text('foto'));
+    expect(find.text('1 of 1 selected'), findsOneWidget);
+    await t.tap(find.text('photos'));
     await t.pumpAndSettle();
-    expect(find.text('mare.jpg'), findsOneWidget);
+    expect(find.text('sea.jpg'), findsOneWidget);
     await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await t.sendKeyEvent(LogicalKeyboardKey.keyA);
     await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await t.pump();
-    expect(find.text('2 di 2 selezionati · 3.0 KB'), findsOneWidget);
-    await t.tap(find.byTooltip('Vista dettagli'));
+    expect(find.text('2 of 2 selected · 3.0 KB'), findsOneWidget);
+    await t.tap(find.byTooltip('Detail view'));
     await t.pumpAndSettle();
-    expect(find.text('File JPG'), findsNWidgets(2));
-    await t.tap(find.byTooltip('Indietro'));
+    expect(find.text('JPG file'), findsNWidgets(2));
+    await t.tap(find.byTooltip('Back'));
     await t.pumpAndSettle();
-    expect(find.text('mare.jpg'), findsNothing);
-    await t.tap(find.byTooltip('Avanti'));
+    expect(find.text('sea.jpg'), findsNothing);
+    await t.tap(find.byTooltip('Forward'));
     await t.pumpAndSettle();
-    expect(find.text('mare.jpg'), findsOneWidget);
+    expect(find.text('sea.jpg'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('trascinamento verso altre app', (t) async {
+  testWidgets('dragging to other apps', (t) async {
     final cache = (await t.runAsync(() => Directory.systemTemp.createTemp('homelhub')))!;
     addTearDown(() => cache.deleteSync(recursive: true));
     final messenger = t.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(
         const MethodChannel('plugins.flutter.io/path_provider'), (_) async => cache.path);
     final calls = <MethodCall>[];
-    String? content; // letto quando arriva "local", poi a download finito
+    String? content; // read when "local" arrives, then after the download is done
     messenger.setMockMethodCallHandler(const MethodChannel('it.homelhub/drag'), (c) async {
       calls.add(c);
       return c.method == 'start' ? true : null;
@@ -187,7 +188,7 @@ void main() {
         client: MockClient((r) async => switch (r.url.path) {
               '/m/files/roots' => http.Response('[{"id": "R"}]', 200),
               '/m/files/download' =>
-                downloads++ == 0 ? http.Response('{"detail": "No"}', 403) : http.Response('dati!', 200),
+                downloads++ == 0 ? http.Response('{"detail": "No"}', 403) : http.Response('data!', 200),
               _ => http.Response(
                   '{"items": [{"name": "a b.txt", "is_dir": false, "size": 5, "modified": 1.0}]}', 200),
             }));
@@ -200,7 +201,7 @@ void main() {
     await t.pump();
     final file = (calls.single.arguments as List).single as Map;
     expect((file['name'], file['size'], file['mtime']), ('a b.txt', 5, 1));
-    expect(downloads, 0, reason: 'si scarica solo quando qualcuno legge');
+    expect(downloads, 0, reason: 'it is downloaded only when someone reads');
     expect(DragOut.active, isTrue);
 
     Future<String> need(int gen) async {
@@ -219,23 +220,24 @@ void main() {
       return calls.last.method;
     }
 
-    expect(await need(0), 'failed'); // l'agent rifiuta: chi copia riceve un errore
+    expect(await need(0), 'failed'); // the agent refuses: whoever copies gets an error
     expect(await need(1), 'local');
-    expect(await need(2), 'local'); // dalla cache
-    expect(content, 'dati!');
+    expect(await need(2), 'local'); // from the cache
+    expect(content, 'data!');
     expect(downloads, 2);
 
-    // Cartella con un collegamento a se stessa: "io" si apre, ma risulta vuota.
+    // Folder with a link to itself: "self" opens, but looks empty.
     messenger.setMockMethodCallHandler(const MethodChannel('it.homelhub/drag'), (c) async {
       calls.add(c);
       return c.method == 'start' ? true : null;
     });
     final tree = DeviceStore(
         client: MockClient((r) async => http.Response(
-            '{"path": "foto", "items": [{"name": "io", "is_dir": true, "size": null, "modified": 1.0}, {"name": "../x", "is_dir": false, "size": 1, "modified": 1.0}]}',
+            '{"path": "photos", "items": [{"name": "self", "is_dir": true, "size": null, "modified": 1.0}, '
+                '{"name": "../x", "is_dir": false, "size": 1, "modified": 1.0}]}',
             200)));
     await DragOut.start([
-      RemoteFile(tree, Device(id: '2', name: 'pc', host: 'x', token: 't'), 'R', 'foto', 'foto', 0,
+      RemoteFile(tree, Device(id: '2', name: 'pc', host: 'x', token: 't'), 'R', 'photos', 'photos', 0,
           DateTime(2026), isDir: true)
     ]);
     Future<List> list(Object? id) async {
@@ -247,7 +249,7 @@ void main() {
     }
 
     final inside = await list(((calls.last.arguments as List).single as Map)['id']);
-    expect(inside.map((x) => (x as Map)['name']), ['io']);
+    expect(inside.map((x) => (x as Map)['name']), ['self']);
     expect(await list((inside.single as Map)['id']), isEmpty);
     await t.pumpWidget(const SizedBox());
   });

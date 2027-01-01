@@ -13,7 +13,7 @@ class _Memory implements DeviceStorage {
 }
 
 void main() {
-  test('disattivati e ordine', () async {
+  test('turned off ones and order', () async {
     var calls = 0;
     final store = DeviceStore(
         storage: _Memory(),

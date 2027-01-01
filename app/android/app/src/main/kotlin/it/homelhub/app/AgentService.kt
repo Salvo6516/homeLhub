@@ -20,8 +20,8 @@ import com.chaquo.python.android.AndroidPlatform
 import java.io.File
 
 /**
- * L'agent di questo telefono: Python in un servizio in primo piano, in un processo suo (":agent").
- * Fermarlo chiude il processo, quindi ogni avvio parte pulito e rilegge la configurazione.
+ * The agent of this phone: Python in a foreground service, in a process of its own (":agent").
+ * Stopping it closes the process, so every start is clean and reads the configuration again.
  */
 class AgentService : Service() {
     private var started = false
@@ -42,10 +42,10 @@ class AgentService : Service() {
         return START_STICKY
     }
 
-    /** Chiamata da embedded.py quando l'agent non puo' partire: riprovare subito non servirebbe. */
+    /** Called by embedded.py when the agent cannot start: trying again right away would not help. */
     @Keep
     fun failed(reason: String) {
-        manager().notify(2, builder("L'agent non è partito", reason).setAutoCancel(true).build())
+        manager().notify(2, builder(getString(R.string.agent_failed), reason).setAutoCancel(true).build())
         quit()
     }
 
@@ -59,7 +59,7 @@ class AgentService : Service() {
 
     private fun builder(title: String, text: String?): Notification.Builder {
         manager().createNotificationChannel(
-            NotificationChannel("agent", "Agent attivo", NotificationManager.IMPORTANCE_LOW))
+            NotificationChannel("agent", getString(R.string.agent_channel), NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, "agent")
@@ -68,12 +68,12 @@ class AgentService : Service() {
     }
 
     private fun foreground() {
-        val n = builder("Questo telefono è condiviso", "Tocca per gestirlo").setOngoing(true).build()
+        val n = builder(getString(R.string.agent_shared), getString(R.string.agent_tap)).setOngoing(true).build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(1, n)
     }
 
-    /** A schermo spento il telefono smetterebbe di rispondere. Si rilasciano con la fine del processo. */
+    /** With the screen off the phone would stop answering. They are released when the process ends. */
     @Suppress("DEPRECATION")
     private fun stayAwake() {
         getSystemService(PowerManager::class.java)
@@ -103,7 +103,7 @@ class AgentService : Service() {
     }
 }
 
-/** Dopo l'accensione del telefono o un aggiornamento dell'app. */
+/** After the phone is turned on or the app is updated. */
 class AgentBoot : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return

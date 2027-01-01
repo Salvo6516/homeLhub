@@ -11,23 +11,23 @@ import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 
-/** Accetta solo il certificato con l'impronta salvata nell'app: come connection.dart. */
+/** Accepts only the certificate with the fingerprint saved in the app: like connection.dart. */
 private class Pinned(private val fingerprint: String) : X509TrustManager {
     override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
         val found = MessageDigest.getInstance("SHA-256").digest(chain[0].encoded)
             .joinToString("") { "%02x".format(it) }
-        if (found != fingerprint) throw CertificateException("Impronta diversa da quella salvata")
+        if (found != fingerprint) throw CertificateException("Fingerprint different from the saved one")
     }
     override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) =
         throw CertificateException()
     override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
 }
 
-/** Richieste all'agent che gira in questo telefono. */
+/** Requests to the agent running in this phone. */
 class Agent(private val context: Context) {
     class Reply(val code: Int, val body: String)
 
-    /** null se l'agent e' spento. Lancia un'eccezione se la rete non va. */
+    /** null if the agent is off. Throws an exception if the network fails. */
     fun request(path: String, body: JSONObject? = null, readTimeoutMs: Int = 4000): Reply? {
         val prefs = context.getSharedPreferences("cfg", Context.MODE_PRIVATE)
         val host = prefs.getString("host", "") ?: ""
@@ -41,7 +41,7 @@ class Agent(private val context: Context) {
         if (c is HttpsURLConnection && fingerprint != null) {
             c.sslSocketFactory = SSLContext.getInstance("TLS")
                 .apply { init(null, arrayOf(Pinned(fingerprint)), null) }.socketFactory
-            c.setHostnameVerifier { _, _ -> true }     // lo identifica l'impronta, non il nome
+            c.setHostnameVerifier { _, _ -> true }     // identified by its fingerprint, not by its name
         }
         try {
             c.connectTimeout = 4000

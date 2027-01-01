@@ -4,11 +4,11 @@
 #include <flutter/flutter_engine.h>
 #include <windows.h>
 
-// Trascinamento dei file remoti verso Esplora file (canale "it.homelhub/drag"). Sono file
-// "virtuali": i dati si scaricano solo quando la destinazione li legge. Richiede OleInitialize.
+// Dragging remote files to File Explorer (channel "it.homelhub/drag"). They are "virtual"
+// files: the data is downloaded only when the destination reads it. Needs OleInitialize.
 void DragSourceRegister(flutter::FlutterEngine* engine, HWND view);
 
-// Da chiamare prima di distruggere il motore: sblocca le letture in attesa.
+// To call before destroying the engine: releases the pending reads.
 void DragSourceShutdown();
 
 #endif  // RUNNER_DRAG_SOURCE_H_

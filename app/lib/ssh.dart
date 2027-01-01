@@ -1,13 +1,14 @@
-// Il collegamento SSH del terminale: accesso, identita' del server, sessioni che restano aperte cambiando pagina.
+// The SSH connection of the terminal: login, identity of the server, sessions that stay open when changing page.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/foundation.dart';
 import 'package:xterm/xterm.dart';
+import 'l10n.dart';
 import 'storage.dart';
 
-/// Come si entra in un dispositivo. Non va nel backup e non passa mai dall'agent.
+/// How to log in to a device. It does not go in the backup and never passes through the agent.
 class SshLogin {
   const SshLogin({this.user = '', this.port, this.password = '', this.key = '', this.passphrase = '', this.remember = false, this.hostKey});
   factory SshLogin.fromJson(Map j) => SshLogin(
@@ -15,9 +16,9 @@ class SshLogin {
       key: '${j['key'] ?? ''}', passphrase: '${j['passphrase'] ?? ''}', remember: j['remember'] == true, hostKey: j['hostKey'] as String?);
 
   final String user, password, key, passphrase;
-  final int? port; // null = quella che dice l'agent
-  final bool remember; // password e chiave si salvano solo cosi'
-  final String? hostKey; // impronta del server gia' riconosciuto
+  final int? port; // null = the one the agent says
+  final bool remember; // password and key are saved only this way
+  final String? hostKey; // fingerprint of the server already recognized
 
   SshLogin trusting(String? fingerprint) => SshLogin(
       user: user, port: port, password: password, key: key, passphrase: passphrase, remember: remember, hostKey: fingerprint);
@@ -28,10 +29,10 @@ class SshLogin {
       };
 }
 
-/// Accessi salvati e terminali aperti, uno per dispositivo.
+/// Saved logins and open terminals, one per device.
 class Terminals {
   Terminals(this._storage);
-  final DeviceStorage? _storage; // null = solo in memoria
+  final DeviceStorage? _storage; // null = in memory only
   final _open = <String, TerminalSession>{};
   Map<String, SshLogin>? _logins;
   Future<void> _writing = Future.value();
@@ -44,7 +45,7 @@ class Terminals {
     var found = <String, SshLogin>{};
     try {
       found = {for (final e in (jsonDecode(raw ?? '{}') as Map).entries) '${e.key}': SshLogin.fromJson(e.value as Map)};
-    } catch (_) {} // rovinato: si riscrive, al massimo si richiede la password
+    } catch (_) {} // damaged: it gets rewritten, at most the password is asked again
     return _logins ??= found;
   }
 
@@ -74,7 +75,7 @@ class Terminals {
 
 enum Link { idle, connecting, open, closed }
 
-/// Una domanda del server oltre alla password, per esempio un codice. null = si rinuncia.
+/// A question from the server beyond the password, for example a code. null = give up.
 typedef AskServer = Future<String?> Function(String prompt, bool visible);
 
 class TerminalSession extends ChangeNotifier {
@@ -82,10 +83,10 @@ class TerminalSession extends ChangeNotifier {
   final controller = TerminalController();
   Link link = Link.idle;
   String? error, title;
-  bool ctrl = false; // dal tasto sullo schermo: vale per il prossimo carattere
+  bool ctrl = false; // from the on-screen key: applies to the next character
   SSHClient? _client;
   SSHSession? _shell;
-  int _turn = 0; // chiudendo mentre si collega, cio' che arriva dopo non conta
+  int _turn = 0; // when closing while connecting, what comes later does not count
   bool _disposed = false;
 
   void _set(Link l, [String? e]) {
@@ -99,7 +100,7 @@ class TerminalSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// [trust] decide se il server e' quello giusto, prima di mandargli qualunque cosa.
+  /// [trust] decides whether the server is the right one, before sending it anything.
   Future<void> open(String host, int port, SshLogin login,
       {required Future<bool> Function(String fingerprint) trust, required AskServer ask}) async {
     close();
@@ -125,7 +126,7 @@ class TerminalSession extends ChangeNotifier {
           refused = !ok;
           return ok;
         },
-        // Una volta sola: la stessa password sbagliata non va ripetuta.
+        // Only once: the same wrong password must not be repeated.
         onPasswordRequest: login.password.isEmpty
             ? null
             : () {
@@ -155,7 +156,7 @@ class TerminalSession extends ChangeNotifier {
         client.close();
         return;
       }
-      // Quello di prima resta leggibile finche' non si entra di nuovo.
+      // The previous one stays readable until the next login.
       terminal = Terminal(maxLines: 5000, onTitleChange: (t) {
         title = t;
         if (!_disposed) notifyListeners();
@@ -216,20 +217,20 @@ class TerminalSession extends ChangeNotifier {
   }
 }
 
-/// Il motivo, in parole.
+/// The reason, in words.
 String explain(Object e, SshLogin login) => switch (e) {
       SSHKeyDecryptError() => login.passphrase.isEmpty
-          ? 'Questa chiave è protetta: scrivi la sua password.'
-          : 'La password della chiave è sbagliata.',
-      SSHKeyDecodeError() || FormatException() || UnsupportedError() => 'Questo file non è una chiave privata che so leggere.',
+          ? tr('This key is protected: type its password.')
+          : tr('The password of the key is wrong.'),
+      SSHKeyDecodeError() || FormatException() || UnsupportedError() => tr('This file is not a private key that can be read.'),
       SSHAuthFailError() => login.key.isNotEmpty
-          ? 'Non entra: il server non accetta questo utente con questa chiave.'
+          ? tr('Login refused: the server does not accept this user with this key.')
           : login.password.isEmpty
-              ? 'Serve la password, o una chiave.'
-              : 'Non entra: utente o password sbagliati, oppure il server accetta solo le chiavi.',
-      SSHAuthError() => 'Il server ha chiuso la connessione prima di finire l\'accesso.',
-      SSHHandshakeError() => 'Il server non si capisce con questa app: $e',
-      SocketException() || TimeoutException() => 'Non risponde nessun server SSH su questa porta.',
-      SSHError() => 'Collegamento non riuscito: $e',
-      _ => 'Collegamento non riuscito: $e',
+              ? tr('A password or a key is needed.')
+              : tr('Login refused: wrong user or password, or the server accepts only keys.'),
+      SSHAuthError() => tr('The server closed the connection before the login was complete.'),
+      SSHHandshakeError() => tr('The server and this app do not understand each other: {e}', {'e': e}),
+      SocketException() || TimeoutException() => tr('No SSH server answers on this port.'),
+      SSHError() => tr('Could not connect: {e}', {'e': e}),
+      _ => tr('Could not connect: {e}', {'e': e}),
     };

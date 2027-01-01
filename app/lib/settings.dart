@@ -1,9 +1,10 @@
-// Preferenze dell'app: palette e dispositivo in primo piano. Nessun token qui dentro.
+// App preferences: palette, language and featured device. No tokens in here.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
+import 'l10n.dart';
 import 'local_agent.dart' show Mode;
 import 'palette.dart';
 import 'storage.dart';
@@ -11,7 +12,7 @@ import 'storage.dart';
 enum Slot { single, dark, light }
 
 class Settings extends ChangeNotifier {
-  /// Senza [path] le preferenze restano in memoria.
+  /// Without [path] the preferences stay in memory.
   Settings({this.path});
 
   static Future<Settings> open() async {
@@ -29,9 +30,10 @@ class Settings extends ChangeNotifier {
     Slot.single: 'Gruvbox', Slot.dark: 'Gruvbox', Slot.light: 'Gruvbox chiaro',
   };
   List<AppPalette> custom = [];
-  String? pinned; // dispositivo sempre in primo piano
-  String? last; // ultimo aperto
-  Mode? mode; // null finche' non si sceglie
+  String? pinned; // device always in the big field
+  String? last; // last one opened
+  Mode? mode; // null until it is chosen
+  String? language; // null = the one of the system
 
   List<AppPalette> get palettes => [...presets, ...custom];
   bool isCustom(AppPalette p) => custom.any((x) => x.name == p.name);
@@ -39,7 +41,7 @@ class Settings extends ChangeNotifier {
       orElse: () => slot == Slot.light ? presets[6] : presets.first);
   Slot slotFor({required bool dark}) => !followSystem ? Slot.single : dark ? Slot.dark : Slot.light;
 
-  /// File mancante o rovinato: valori predefiniti, l'app parte comunque.
+  /// Missing or damaged file: default values, the app starts anyway.
   Future<void> load() async {
     try {
       final f = File(path!);
@@ -56,8 +58,10 @@ class Settings extends ChangeNotifier {
       }
       if (j['pinned'] is String) pinned = j['pinned'];
       if (j['last'] is String) last = j['last'];
+      if (languages.containsKey(j['language'])) language = j['language'];
       mode = Mode.values.where((m) => m.name == j['mode']).firstOrNull;
     } catch (_) {}
+    useLanguage(language);
     notifyListeners();
   }
 
@@ -67,7 +71,7 @@ class Settings extends ChangeNotifier {
   void _changed() {
     notifyListeners();
     if (path == null) return;
-    // Mentre si trascina un cursore il colore cambia di continuo: si scrive a cose ferme.
+    // While a slider is dragged the color keeps changing: write when things are still.
     _dirty = true;
     _later?.cancel();
     _later = Timer(const Duration(milliseconds: 400), save);
@@ -86,8 +90,9 @@ class Settings extends ChangeNotifier {
       'pinned': ?pinned,
       'last': ?last,
       'mode': ?mode?.name,
+      'language': ?language,
     });
-    // Una scrittura alla volta, poi rename: mai un file a meta'.
+    // One write at a time, then rename: never half a file.
     return _writing = _writing.then((_) async {
       try {
         final tmp = File('$path.tmp');
@@ -95,9 +100,15 @@ class Settings extends ChangeNotifier {
         await tmp.writeAsString(text, flush: true);
         await tmp.rename(path!);
       } catch (e) {
-        debugPrint('Preferenze non salvate: $e');
+        debugPrint('Preferences not saved: $e');
       }
     });
+  }
+
+  void speak(String? v) {
+    language = v;
+    useLanguage(v);
+    _changed();
   }
 
   void follow(bool v) {
@@ -118,14 +129,14 @@ class Settings extends ChangeNotifier {
     return name;
   }
 
-  /// Le palette pronte non si toccano: la prima modifica ne crea una copia.
+  /// Ready-made palettes are never touched: the first change makes a copy.
   AppPalette edit(Slot slot, AppPalette next) {
     final now = palette(slot);
     if (isCustom(now)) {
       next = next.named(now.name);
       custom = [for (final p in custom) p.name == now.name ? next : p];
     } else {
-      next = next.named(_free('${now.name} mia'));
+      next = next.named(_free(tr('{name} (mine)', {'name': now.shown})));
       custom = [...custom, next];
     }
     chosen[slot] = next.name;

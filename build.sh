@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# Compila l'APK e il pacchetto per i server su questo PC Linux, e l'installer su un PC Windows (via SSH).
-# Il solo pacchetto per i server: python3 agent/package.py
-# Dalla radice del repository:
-#   WIN=utente@indirizzo bash build.sh              solo build
-#   WIN=utente@indirizzo bash build.sh --publish    build e release su GitHub
-# Si compila in cartelle dal nome neutro: i programmi compilati contengono il percorso in cui sono nati, e
-# nella home ci sarebbe il nome dell'utente.
+# Builds the APK and the package for servers on this Linux PC, and the installer on a Windows PC (over SSH).
+# The package for servers alone: python3 agent/package.py
+# From the root of the repository:
+#   WIN=user@address bash build.sh              build only
+#   WIN=user@address bash build.sh --publish    build and release on GitHub
+# It builds in folders with a neutral name: compiled programs contain the path they were born in, and the
+# home would have the name of the user in it.
 set -euo pipefail
 
-: "${WIN:?Imposta WIN=utente@indirizzo del PC Windows}"
+: "${WIN:?Set WIN=user@address of the Windows PC}"
 ROOT=$(git rev-parse --show-toplevel)
 KEY=${HOMELHUB_KEYSTORE:-$HOME/homelhub.jks}
 WORK=/var/tmp/homelhub-build
-[ -f "$KEY" ] || { echo "Chiave di firma non trovata: $KEY"; exit 1; }
+[ -f "$KEY" ] || { echo "Signing key not found: $KEY"; exit 1; }
 if [ -z "${HOMELHUB_KEYSTORE_PASSWORD:-}" ]; then
-  read -rsp "Password della chiave: " HOMELHUB_KEYSTORE_PASSWORD; echo
+  read -rsp "Password of the key: " HOMELHUB_KEYSTORE_PASSWORD; echo
 fi
 export HOMELHUB_KEYSTORE="$KEY" HOMELHUB_KEYSTORE_PASSWORD
 
@@ -22,18 +22,18 @@ N=$(git -C "$ROOT" rev-list --count HEAD)
 ARGS="--release --build-name=1.0.$N --build-number=$N --dart-define=HOMELHUB_BUILD=$N"
 OUT="$ROOT/app/build/dist"
 
-echo "== Copia del codice =="
+echo "== Copying the code =="
 mkdir -p -m 700 "$WORK"
-[ -O "$WORK" ] && [ ! -L "$WORK" ] || { echo "$WORK non è tua"; exit 1; }
+[ -O "$WORK" ] && [ ! -L "$WORK" ] || { echo "$WORK is not yours"; exit 1; }
 mkdir -p "$WORK/app" "$OUT"
-# Restano solo i risultati delle build di prima, che fanno risparmiare tempo
+# Only the results of the earlier builds stay, which save time
 find "$WORK" -mindepth 1 -maxdepth 1 ! -name app -exec rm -rf {} +
 find "$WORK/app" -mindepth 1 -maxdepth 1 ! -name build ! -name .dart_tool -exec rm -rf {} +
 tar -C "$ROOT" --exclude=app/build --exclude=app/.dart_tool --exclude=ephemeral --exclude=.gradle \
     --exclude=local.properties --exclude=.flutter-plugins-dependencies --exclude=.venv --exclude=__pycache__ \
     -cf - app agent LICENSE | tar -xf - -C "$WORK"
 
-echo "== Controlli e APK =="
+echo "== Checks and APK =="
 cd "$WORK/app"
 flutter analyze
 flutter test
@@ -43,17 +43,17 @@ cp build/app/outputs/flutter-apk/app-release.apk "$OUT/HomeLhub.apk"
 python3 "$WORK/agent/package.py" "$OUT/homelhub-agent.pyz" "1.0.$N"
 for f in HomeLhub.apk homelhub-agent.pyz; do
   if [ "$(unzip -p "$OUT/$f" | grep -acF "$HOME/")" != 0 ]; then
-    echo "$f contiene il percorso della tua home: non pubblicarlo"; exit 1
+    echo "$f contains the path of your home: do not publish it"; exit 1
   fi
 done
 
-echo "== Copia del codice sul PC Windows =="
+echo "== Copying the code to the Windows PC =="
 BASE='C:\Users\Public\homelhub-build'
 ssh "$WIN" "if not exist $BASE mkdir $BASE & if exist $BASE\app\lib rmdir /s /q $BASE\app\lib & if exist $BASE\agent rmdir /s /q $BASE\agent"
 tar -C "$WORK" --exclude=app/build --exclude=app/.dart_tool --exclude=ephemeral \
     --exclude=app/.flutter-plugins-dependencies --exclude=app/android \
     --exclude=app/linux --exclude=__pycache__ -czf - app agent/homelhub_agent | ssh "$WIN" "tar -xzf - -C $BASE"
-# Il Python dell'agent cambia di rado: si manda solo se il PC Windows ha un'altra versione
+# The Python of the agent rarely changes: it is sent only if the Windows PC has another version
 PYW="$BASE\\app\\build\\python-win"
 HAVE=$(ssh "$WIN" "if exist $PYW\homelhub-runtime.txt type $PYW\homelhub-runtime.txt" | tr -d '\r\n ')
 if [ "$HAVE" != "$(cat build/python-win/homelhub-runtime.txt)" ]; then
@@ -61,21 +61,21 @@ if [ "$HAVE" != "$(cat build/python-win/homelhub-runtime.txt)" ]; then
   tar -C "$WORK" --exclude=__pycache__ -czf - app/build/python-win | ssh "$WIN" "tar -xzf - -C $BASE"
 fi
 
-echo "== Build Windows =="
+echo "== Windows build =="
 REL='build\windows\x64\runner\Release'
 ssh "$WIN" "set \"PUB_CACHE=$BASE\pub-cache\"&& cd /d $BASE\app && flutter build windows $ARGS \
 && copy /Y %SystemRoot%\System32\msvcp140.dll $REL \
 && copy /Y %SystemRoot%\System32\vcruntime140.dll $REL \
 && copy /Y %SystemRoot%\System32\vcruntime140_1.dll $REL \
 && \"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe\" /DAppVersion=1.0.$N windows\installer\homelhub.iss"
-# Solo un avviso: qui si guardano i programmi prima che l'installer li comprima
-ssh "$WIN" "findstr /s /m /i /r /c:\"Users.%USERNAME%\" $BASE\app\\$REL\*.exe $BASE\app\\$REL\*.dll $BASE\app\\$REL\*.so && echo ATTENZIONE: questi file contengono il percorso della tua home" || true
+# Only a warning: here the programs are checked before the installer compresses them
+ssh "$WIN" "findstr /s /m /i /r /c:\"Users.%USERNAME%\" $BASE\app\\$REL\*.exe $BASE\app\\$REL\*.dll $BASE\app\\$REL\*.so && echo WARNING: these files contain the path of your home" || true
 scp "$WIN:C:/Users/Public/homelhub-build/app/build/installer/HomeLhub-Setup.exe" "$OUT/"
 
 if [ "${1:-}" = "--publish" ]; then
   cd "$ROOT"
-  [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "Fai prima commit delle modifiche"; exit 1; }
+  [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "Commit the changes first"; exit 1; }
   gh release create "v1.0.$N" "$OUT/HomeLhub.apk" "$OUT/HomeLhub-Setup.exe" "$OUT/homelhub-agent.pyz" \
-    --target "$(git rev-parse HEAD)" --title "HomeLhub 1.0.$N" --notes "Build locale"
+    --target "$(git rev-parse HEAD)" --title "HomeLhub 1.0.$N" --notes "Android: HomeLhub.apk. Windows: HomeLhub-Setup.exe. Linux servers: homelhub-agent.pyz. Arch Linux: see app/linux/arch/PKGBUILD."
 fi
-echo "Fatto: $OUT"
+echo "Done: $OUT"

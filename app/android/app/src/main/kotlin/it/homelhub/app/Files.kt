@@ -13,7 +13,7 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
 
-/** Scelta dei file da caricare e salvataggio in Download, sempre a blocchi. */
+/** Choosing the files to upload and saving to Downloads, always in chunks. */
 class Files(private val activity: Activity) : MethodChannel.MethodCallHandler {
     private val io = Executors.newSingleThreadExecutor()
     private var pending: MethodChannel.Result? = null
@@ -39,7 +39,7 @@ class Files(private val activity: Activity) : MethodChannel.MethodCallHandler {
     }
 
     private fun pick(result: MethodChannel.Result) {
-        if (pending != null) return result.error("file", "Selezione gia' aperta", null)
+        if (pending != null) return result.error("file", "A selection is already open", null)
         pending = result
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
@@ -50,7 +50,7 @@ class Files(private val activity: Activity) : MethodChannel.MethodCallHandler {
             activity.startActivityForResult(intent, PICK)
         } catch (e: Exception) {
             pending = null
-            result.error("file", "Nessun selettore di file disponibile", null)
+            result.error("file", "No file picker available", null)
         }
     }
 
@@ -86,12 +86,12 @@ class Files(private val activity: Activity) : MethodChannel.MethodCallHandler {
 
     private fun open(uri: Uri, result: MethodChannel.Result) = try {
         val type = activity.contentResolver.getType(uri)
-            ?: throw IllegalStateException("Il file scaricato non c'è più")
+            ?: throw IllegalStateException("The downloaded file is no longer there")
         activity.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, type)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
         result.success(null)
     } catch (e: ActivityNotFoundException) {
-        result.error("file", "Nessuna app può aprire questo tipo di file", null)
+        result.error("file", "No app can open this type of file", null)
     } catch (e: Exception) {
         result.error("file", e.message ?: e.toString(), null)
     }
@@ -103,7 +103,7 @@ class Files(private val activity: Activity) : MethodChannel.MethodCallHandler {
             ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }) ?: throw IllegalStateException("Cartella Download non disponibile")
+            }) ?: throw IllegalStateException("Downloads folder not available")
         try {
             resolver.openOutputStream(uri)!!.use { o -> source.inputStream().use { i -> i.copyTo(o) } }
             resolver.update(

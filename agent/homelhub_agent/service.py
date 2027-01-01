@@ -1,18 +1,19 @@
 """
-L'agent come servizio di questo PC: avvio e avvio automatico.
+The agent as a service of this PC: start and automatic start.
 
-Lo chiama l'app (DesktopHost in local_agent.dart):  python -m homelhub_agent service COMANDO
-Ogni comando stampa lo stato in JSON; un errore esce con 1 e il motivo.
+Called by the app (DesktopHost in local_agent.dart):  python -m homelhub_agent service COMMAND
+Every command prints the state as JSON; an error exits with 1 and the reason.
 
-    status              com'e' adesso
-    start, stop         "Condividi" acceso o spento
-    auto on|off         riparte da solo dopo un riavvio?
-    linger on|off       Linux: attivo anche prima che l'utente acceda
-    firewall            Windows: apre il firewall all'agent (chiede l'amministratore)
-    halt, resume        lo ferma senza spegnere "Condividi", e lo riaccende: li usa l'installer di Windows
-    uninstall           toglie ogni traccia dagli avvii automatici; la configurazione resta
+    status              how it is now
+    start, stop         "Share" on or off
+    auto on|off         does it start again by itself after a reboot?
+    linger on|off       Linux: running even before the user logs in
+    firewall            Windows: opens the firewall to the agent (asks for the administrator)
+    halt, resume        stops it without turning "Share" off, and starts it again: used by the Windows installer
+    uninstall           removes every trace from the automatic starts; the configuration stays
 
-Linux: un servizio systemd dell'utente (di sistema, se l'utente e' root). Windows: un processo staccato e la chiave Run dell'utente.
+Linux: a systemd service of the user (of the system, if the user is root). Windows: a detached process and the Run key
+of the user.
 """
 import getpass
 import json
@@ -27,9 +28,10 @@ import time
 from pathlib import Path
 
 from .config import default_path
+from .i18n import t
 from .system import QUIET, SYSTEM, build, session_env
 
-HOME = Path(__file__).resolve().parent.parent       # la cartella che contiene homelhub_agent
+HOME = Path(__file__).resolve().parent.parent       # the folder that contains homelhub_agent
 PYTHON = [sys.executable, "-X", "utf8", "-m", "homelhub_agent"]
 
 
@@ -42,9 +44,9 @@ def _run(*cmd, timeout=30, **kw):
         return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
                               **{"text": True, "errors": "replace", **QUIET, **kw})
     except FileNotFoundError:
-        raise Fail(f"Manca il programma {cmd[0]}")
+        raise Fail(t("The program {cmd} is missing", cmd=cmd[0]))
     except subprocess.TimeoutExpired:
-        raise Fail(f"{cmd[0]} non risponde")
+        raise Fail(t("{cmd} does not answer", cmd=cmd[0]))
 
 
 def _must(r, what):
@@ -54,7 +56,7 @@ def _must(r, what):
 
 
 class Service:
-    """Cio' che non dipende dal sistema. on = l'utente lo vuole acceso, auto = anche dopo un riavvio."""
+    """What does not depend on the system. on = the user wants it running, auto = after a reboot too."""
     def __init__(self, config=None):
         self.config = Path(config or default_path())
         self.folder = self.config.parent
@@ -116,28 +118,29 @@ class Linux(Service):
 
     def start(self):
         if not os.path.isdir("/run/systemd/system"):
-            raise Fail("Questo sistema non usa systemd. Fai partire l'agent dal tuo gestore dei servizi, con: homelhub-agent run")
+            raise Fail(t("This system does not use systemd. Start the agent from your own service manager, with: "
+                         "homelhub-agent run"))
         super().start()
 
     def _ctl(self, *args):
         return _run("systemctl", *([] if self.root else ["--user"]), *args, env=session_env())
 
     def _admin(self, *cmd):
-        """Da amministratore. La password si chiede nel terminale, se c'e', altrimenti sullo schermo."""
+        """As administrator. The password is asked in the terminal, if there is one, otherwise on the screen."""
         if self.root:
             return _run(*cmd)
-        by_hand = f"Si puo' fare anche da terminale, e poi riprovare qui: sudo {shlex.join(cmd)}"
+        by_hand = t("It can also be done from a terminal, and then tried again here: sudo {cmd}", cmd=shlex.join(cmd))
         if sys.stdin and sys.stdin.isatty():
             if not shutil.which("sudo"):
-                raise Fail(f"Serve l'amministratore. Come root esegui: {shlex.join(cmd)}")
-            print(f"Serve l'amministratore per: {shlex.join(cmd)}", flush=True)
+                raise Fail(t("The administrator is needed. As root run: {cmd}", cmd=shlex.join(cmd)))
+            print(t("The administrator is needed for: {cmd}", cmd=shlex.join(cmd)), flush=True)
             r = subprocess.run(["sudo", *cmd])
             if r.returncode:
-                raise Fail(f"Autorizzazione non concessa. {by_hand}")
+                raise Fail(t("Permission not granted. {by_hand}", by_hand=by_hand))
             return r
         r = _run("pkexec", *cmd, timeout=180)
         if r.returncode in (126, 127):
-            raise Fail(f"Autorizzazione non concessa. {by_hand}")
+            raise Fail(t("Permission not granted. {by_hand}", by_hand=by_hand))
         return r
 
     @property
@@ -151,15 +154,23 @@ class Linux(Service):
         def quote(s):
             return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$") + '"'
         home = str(HOME).replace("%", "%%")
-        return ("# Creato da HomeLhub: si gestisce dall'app (\"Questo dispositivo\") o con il comando homelhub-agent.\n"
-                "[Unit]\nDescription=HomeLhub agent\n"
-                f"ConditionPathIsDirectory={home}/homelhub_agent\n\n"
-                f"[Service]\nWorkingDirectory={home}\nExecStart={' '.join(map(quote, self.command))}\n"
-                "Restart=always\nRestartSec=5\n\n[Install]\n"
+        return ("# Created by HomeLhub: it is managed from the app (\"This device\") or with the homelhub-agent "
+                "command.\n"
+                "[Unit]\n"
+                "Description=HomeLhub agent\n"
+                f"ConditionPathIsDirectory={home}/homelhub_agent\n"
+                "\n"
+                "[Service]\n"
+                f"WorkingDirectory={home}\n"
+                f"ExecStart={' '.join(map(quote, self.command))}\n"
+                "Restart=always\n"
+                "RestartSec=5\n"
+                "\n"
+                "[Install]\n"
                 f"WantedBy={'multi-user' if self.root else 'default'}.target\n")
 
     def owner(self):
-        """La cartella dell'agent che questo servizio avvia, se c'e' ancora: puo' essere quello dell'app."""
+        """The folder of the agent this service starts, if it is still there: it can be the one of the app."""
         try:
             m = re.search(r"^WorkingDirectory=(.+)$", self._unit_file.read_text(encoding="utf-8"), re.M)
         except OSError:
@@ -172,23 +183,23 @@ class Linux(Service):
         if not self._unit_file.exists() or self._unit_file.read_text(encoding="utf-8") != text:
             self._unit_file.parent.mkdir(parents=True, exist_ok=True)
             self._unit_file.write_text(text, encoding="utf-8")
-            _must(self._ctl("daemon-reload"), "systemd non ha accettato il servizio")
+            _must(self._ctl("daemon-reload"), t("systemd did not accept the service"))
 
     def autostart(self):
         w = self.wanted
         if w["on"] and w["auto"]:
             self._install()
-            _must(self._ctl("enable", self.unit), "Avvio automatico non attivato")
+            _must(self._ctl("enable", self.unit), t("Automatic start not turned on"))
         elif self._unit_file.exists():
             self._ctl("disable", self.unit)
 
     def launch(self):
         self._install()
-        _must(self._ctl("restart", self.unit), "Servizio non avviato")
+        _must(self._ctl("restart", self.unit), t("Service not started"))
 
     def halt(self):
         if self._unit_file.exists():
-            _must(self._ctl("stop", self.unit), "Servizio non fermato")
+            _must(self._ctl("stop", self.unit), t("Service not stopped"))
 
     def uninstall(self):
         super().uninstall()
@@ -198,7 +209,7 @@ class Linux(Service):
 
     def extra(self):
         if self.root:
-            return {}           # un servizio di sistema non aspetta nessuno
+            return {}           # a system service does not wait for anyone
         try:
             return {"linger": _run("loginctl", "show-user", str(os.getuid()), "-p", "Linger", "--value").stdout.strip() == "yes"}
         except Fail:
@@ -207,8 +218,8 @@ class Linux(Service):
     def linger(self, on):
         cmd = ["loginctl", "enable-linger" if on else "disable-linger"]
         if _run(*cmd, timeout=120).returncode:
-            _must(self._admin(*cmd, getpass.getuser()), "Non riuscito")
-        end = time.monotonic() + 5      # il gestore dei servizi dell'utente puo' star partendo adesso
+            _must(self._admin(*cmd, getpass.getuser()), t("Failed"))
+        end = time.monotonic() + 5      # the service manager of the user may be starting right now
         while on and time.monotonic() < end and not os.path.exists(f"/run/user/{os.getuid()}/systemd/private"):
             time.sleep(.1)
 
@@ -220,11 +231,11 @@ class Windows(Service):
 
     @property
     def command(self):
-        # --supervise: qui non c'e' systemd a rilanciarlo se si ferma
+        # --supervise: here there is no systemd to start it again if it stops
         return [*super().command, "--supervise"]
 
     def _processes(self):
-        """Quello che sorveglia per primo: altrimenti rilancerebbe l'altro."""
+        """The one that watches first: otherwise it would start the other again."""
         import psutil
         found = []
         for p in psutil.process_iter(["cmdline"]):
@@ -259,7 +270,7 @@ class Windows(Service):
                 pass
         _, alive = psutil.wait_procs(found, timeout=10)
         if alive:
-            raise Fail("L'agent non si ferma")
+            raise Fail(t("The agent does not stop"))
 
     def extra(self):
         r = _run("netsh", "advfirewall", "firewall", "show", "rule", f"name={self.RULE}")
@@ -268,10 +279,10 @@ class Windows(Service):
     def firewall(self):
         exe = sys.executable
         netsh = "netsh advfirewall firewall"
-        # Se l'avviso di Windows e' stato rifiutato, ha creato regole che bloccano: prima si tolgono quelle.
+        # If the Windows notice was refused, it created rules that block: those are removed first.
         elevate("cmd.exe", f'/s /c "{netsh} delete rule name=all dir=in program="{exe}" & {netsh} add rule '
                            f'name="{self.RULE}" dir=in action=allow program="{exe}" profile=any"')
-        self._until(lambda: self.extra()["firewall"], "La regola del firewall non e' stata creata")
+        self._until(lambda: self.extra()["firewall"], t("The firewall rule was not created"))
 
     def _until(self, done, otherwise, seconds=60):
         end = time.monotonic() + seconds
@@ -282,14 +293,14 @@ class Windows(Service):
 
 
 def spawn(command):
-    """Un processo che resta quando chi lo lancia si chiude."""
+    """A process that stays when whoever launches it closes."""
     kw = dict(cwd=HOME, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if SYSTEM != "windows":
         return subprocess.Popen(command, start_new_session=True, **kw)
     detached, breakaway = 0x00000008 | 0x00000200, 0x01000000
     try:
         return subprocess.Popen(command, creationflags=detached | breakaway, **kw)
-    except OSError:         # il lavoro di chi ci ha lanciati non permette di uscirne
+    except OSError:         # the job of whoever launched us does not allow leaving it
         return subprocess.Popen(command, creationflags=detached, **kw)
 
 
@@ -298,11 +309,11 @@ def elevate(program, args):
     shell = ctypes.windll.shell32.ShellExecuteW
     shell.restype = ctypes.c_void_p
     if (shell(None, "runas", program, args, str(HOME), 0) or 0) <= 32:
-        raise Fail("Autorizzazione non concessa")
+        raise Fail(t("Permission not granted"))
 
 
 def supervise(command):
-    """Su Windows fa la parte di systemd: rilancia l'agent se si ferma."""
+    """On Windows it plays the part of systemd: starts the agent again if it stops."""
     while True:
         subprocess.call(command, cwd=HOME, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL, **QUIET)
@@ -313,7 +324,7 @@ def main(config, command, value=None):
     kind = {"linux": Linux, "windows": Windows}.get(SYSTEM)
     try:
         if not kind:
-            raise Fail("Su questo sistema l'agent non si installa come servizio")
+            raise Fail(t("On this system the agent is not installed as a service"))
         s = kind(config)
         do = {"start": s.start, "stop": s.stop, "halt": s.halt, "resume": s.resume, "uninstall": s.uninstall,
               "status": lambda: None, "auto": lambda: s.auto(value == "on"),
@@ -322,7 +333,7 @@ def main(config, command, value=None):
             del do["linger"]
             do["firewall"] = s.firewall
         if command not in do:
-            raise Fail(f"Comando non adatto a questo sistema: {command}")
+            raise Fail(t("Command not suitable for this system: {command}", command=command))
         do[command]()
         print(json.dumps(s.status()))
     except (Fail, OSError) as e:

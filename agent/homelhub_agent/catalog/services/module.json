@@ -1,13 +1,13 @@
 {
   "id": "services",
-  "name": "Servizi",
+  "name": "Services",
   "version": "1.1.0",
   "author": "HomeLhub",
-  "category": "Sistema",
-  "description": "I servizi systemd che scegli: stato, avvio, arresto",
-  "details": "Scegli tu quali seguire. Quelli di sistema si vedono sempre, ma per comandarli servono i permessi: come darli è spiegato nella guida di HomeLhub.",
+  "category": "System",
+  "description": "The systemd services you choose: state, start, stop",
+  "details": "You choose which ones to follow. The system ones can always be seen, but controlling them needs permissions: how to give them is explained in the HomeLhub guide.",
   "can": [
-    "Avvia, ferma e riavvia i servizi che aggiungi all'elenco"
+    "Starts, stops and restarts the services you add to the list"
   ],
   "systems": [
     "linux"
@@ -17,5 +17,16 @@
       "program": "systemctl",
       "name": "systemd"
     }
-  ]
+  ],
+  "translations": {
+    "it": {
+      "name": "Servizi",
+      "category": "Sistema",
+      "description": "I servizi systemd che scegli: stato, avvio, arresto",
+      "details": "Scegli tu quali seguire. Quelli di sistema si vedono sempre, ma per comandarli servono i permessi: come darli è spiegato nella guida di HomeLhub.",
+      "can": [
+        "Avvia, ferma e riavvia i servizi che aggiungi all'elenco"
+      ]
+    }
+  }
 }

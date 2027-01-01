@@ -19,7 +19,7 @@ android {
         applicationId = "it.homelhub.app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = 29 // Android 10: Download pubblica senza permessi (MediaStore)
+        minSdk = 29 // Android 10: public Downloads without permissions (MediaStore)
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
@@ -27,11 +27,11 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        // Python 3.14 non esiste per i telefoni a 32 bit (vedi anche disable-abi-filtering in gradle.properties).
+        // Python 3.14 does not exist for 32-bit phones (see also disable-abi-filtering in gradle.properties).
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
-    // Chiave fissa: arriva dai segreti della CI. Senza, si usa quella di debug (solo prove locali).
+    // Fixed key: it comes from the secrets of the CI. Without it the debug one is used (local tests only).
     val keystore = System.getenv("HOMELHUB_KEYSTORE")
     signingConfigs {
         if (!keystore.isNullOrEmpty()) create("release") {
@@ -49,7 +49,7 @@ android {
     }
 }
 
-// L'agent e' lo stesso dei PC. Solo il pacchetto: in agent/ ci sono anche token e ambiente di sviluppo.
+// The agent is the same as on PCs. Only the package: agent/ also has tokens and the development environment.
 val agentSource = tasks.register<Sync>("agentSource") {
     from("../../../agent") {
         include("homelhub_agent/**")
@@ -61,7 +61,7 @@ val agentSource = tasks.register<Sync>("agentSource") {
 chaquopy {
     defaultConfig {
         version = "3.14"
-        // I moduli si installano copiandoli dal catalogo: servono i sorgenti, e come file veri.
+        // Modules are installed by copying them from the catalog: the sources are needed, and as real files.
         pyc { src = false }
         extractPackages("homelhub_agent")
     }

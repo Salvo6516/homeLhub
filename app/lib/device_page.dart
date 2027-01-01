@@ -1,9 +1,10 @@
-// La pagina di un dispositivo: stessa struttura dell'iniziale, ma qui ogni campo e' una misura.
+// The page of a device: same structure as the home page, but here every field is a measure.
 import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import 'device_form.dart';
 import 'devices.dart';
 import 'files_page.dart';
+import 'l10n.dart';
 import 'marketplace.dart';
 import 'module_page.dart';
 import 'palette.dart';
@@ -16,38 +17,38 @@ import 'ui/kit.dart';
 import 'ui/theme.dart';
 import 'vitals.dart';
 
-/// Avviso ed errore prendono il colore della palette, il resto tiene il suo.
+/// Warnings and errors take the palette color, the rest keeps its own.
 Color? vividOf(AppPalette p, Level level) => switch (level) {
       Level.normal => null,
       Level.warn => p.legible(p.warn, from: p.surf, ratio: 2.2),
       Level.bad => p.legible(p.bad, from: p.surf, ratio: 2.2),
     };
 
-/// Core, thread, frequenza e temperatura: solo cio' che il sistema lascia leggere.
+/// Cores, threads, frequency and temperature: only what the system lets us read.
 String cpuDetails(Map cpu) {
   final cores = cpu['cores_physical'], threads = cpu['cores_logical'];
   final mhz = cpu['freq_mhz'], temperature = cpu['temperature_c'];
   return [
-    if (cores is num) '$cores core',
-    if (threads is num) '$threads thread',
-    if (mhz is num) '${(mhz / 1000).toStringAsFixed(2)} GHz',
+    if (cores is num) tr('{n} cores', {'n': cores}),
+    if (threads is num) tr('{n} threads', {'n': threads}),
+    if (mhz is num) '${number(mhz / 1000, 2)} GHz',
     if (temperature is num) '${temperature.round()} °C',
-    if (cpu['estimated'] == true) 'uso stimato',
+    if (cpu['estimated'] == true) tr('estimated usage'),
   ].join(' · ');
 }
 
-/// Un quadrato per ogni thread della CPU: piu' lavora, piu' e' acceso.
+/// One square per CPU thread: the harder it works, the brighter it is.
 class CoreGrid extends StatefulWidget {
   const CoreGrid(this.values, {super.key});
   final List<num> values;
 
   static const _gap = 4.0, _max = 48.0;
 
-  /// Dipende solo da quanti sono, mai dalla larghezza (niente LayoutBuilder: sta dentro un IntrinsicHeight).
+  /// Depends only on how many there are, never on the width (no LayoutBuilder: it lives inside an IntrinsicHeight).
   static int columns(int count) {
     final most = min(count, count > 64 ? 16 : 10);
     for (var c = most; c > 3; c--) {
-      if (count % c == 0) return c; // righe piene, quando si puo'
+      if (count % c == 0) return c; // full rows, when possible
     }
     return most;
   }
@@ -57,7 +58,7 @@ class CoreGrid extends StatefulWidget {
 }
 
 class _CoreGridState extends State<CoreGrid> {
-  int? _picked; // toccato, o sotto il puntatore
+  int? _picked; // tapped, or under the pointer
 
   @override
   Widget build(BuildContext context) {
@@ -96,7 +97,7 @@ class _CoreGridState extends State<CoreGrid> {
             ),
           );
     return Semantics(
-      label: 'Uso di ogni core: ${values.map(percent).join(', ')}',
+      label: tr('Usage of each core: {list}', {'list': values.map(percent).join(', ')}),
       excludeSemantics: true,
       child: Padding(
         padding: const EdgeInsets.only(top: 14),
@@ -109,7 +110,7 @@ class _CoreGridState extends State<CoreGrid> {
             ]),
           ),
           const SizedBox(height: 8),
-          Text('${picked == null ? 'Il più attivo: core' : 'Core'} ${shown + 1}, ${percent(values[shown])}',
+          Text(tr(picked == null ? 'Busiest: core {n}, {percent}' : 'Core {n}, {percent}', {'n': shown + 1, 'percent': percent(values[shown])}),
               style: typed(16, color: p.ink, bold: picked != null)),
         ]),
       ),
@@ -117,7 +118,7 @@ class _CoreGridState extends State<CoreGrid> {
   }
 }
 
-/// Una misura: numero grande, tacche e, se serve, una parola che spiega il colore.
+/// A measure: big number, notches and, if needed, a word that explains the color.
 class MeasureField extends StatelessWidget {
   const MeasureField(this.vital, {super.key, required this.tone});
   final Vital vital;
@@ -126,7 +127,7 @@ class MeasureField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal, narrow = compact(context);
-    final word = switch (vital.level) { Level.normal => '', Level.warn => 'attenzione', Level.bad => vital.kind == Kind.disk ? 'critico' : 'critica' };
+    final word = switch (vital.level) { Level.normal => '', Level.warn => tr('warning'), Level.bad => tr('critical') };
     final vivid = vividOf(p, vital.level);
     return Container(
       constraints: const BoxConstraints(minHeight: 104),
@@ -134,7 +135,7 @@ class MeasureField extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
       child: MergeSemantics(
         child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          // Se non ci stanno sulla stessa riga, il dettaglio va sotto.
+          // If they do not fit on the same line, the detail goes below.
           Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 10, children: [
             Text.rich(
                 TextSpan(text: vital.label, children: [
@@ -182,10 +183,10 @@ class DevicePage extends StatefulWidget {
   State<DevicePage> createState() => _DevicePageState();
 }
 
-/// Si costruisce solo la pagina aperta, quindi solo lei interroga l'agent.
+/// Only the open page is built, so only that one queries the agent.
 class _DevicePageState extends State<DevicePage> {
-  String? _page; // null = quella di partenza
-  static const _modules = '/moduli', _status = '/stato';
+  String? _page; // null = the starting one
+  static const _modules = '/modules', _status = '/status';
 
   void _edit(Device d) => Navigator.of(context)
       .push(MaterialPageRoute<void>(builder: (_) => DeviceForm(store: widget.store, device: d)));
@@ -208,9 +209,9 @@ class _DevicePageState extends State<DevicePage> {
       final next = await establish(context, d);
       if (next == null || !next.secure) return;
       await widget.store.put(next);
-      messenger.showSnackBar(const SnackBar(content: Text('Connessione cifrata attiva')));
+      messenger.showSnackBar(SnackBar(content: Text(tr('Encrypted connection turned on'))));
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Operazione non riuscita: $e')));
+      messenger.showSnackBar(SnackBar(content: Text(tr('Something went wrong: {e}', {'e': e}))));
     }
   }
 
@@ -220,18 +221,18 @@ class _DevicePageState extends State<DevicePage> {
         builder: (context, _) {
           final store = widget.store;
           final d = store.devices.where((x) => x.id == widget.id).firstOrNull;
-          if (d == null) return const Scaffold(); // appena rimosso
+          if (d == null) return const Scaffold(); // just removed
           final s = store.stateOf(d);
           final base = context.pal;
           return Theme(
-            // Da qui in giu' tutto prende il colore del dispositivo.
+            // From here down everything takes the color of the device.
             data: _themed(base, base.device(d.color)),
             child: Builder(builder: (context) {
               final known = d.enabled && d.modules != null, pages = known ? d.pages : const <DeviceModule>[];
-              // Su un telefono in basso ce ne stanno cinque, Moduli compresa: le altre dietro "Altro".
+              // On a phone five fit at the bottom, Modules included: the others go behind "More".
               final room = MediaQuery.sizeOf(context).width < 600 ? 4 : 8;
               final shown = pages.length > room ? pages.sublist(0, room - 1) : pages, more = pages.sublist(shown.length);
-              // Si parte dalle misure. Se non risponde, da li' si vede il perche'.
+              // Start from the measures. If it does not answer, that is where the reason shows.
               final first = pages.where((m) => m.id == d.provider('stats')).firstOrNull ?? (s.live ? pages.firstOrNull : null);
               final one = pages.where((m) => m.id == _page).firstOrNull ?? (_page == _modules ? null : first);
               final page = one?.id ?? (known && (s.live || _page == _modules) ? _modules : _status);
@@ -274,16 +275,16 @@ class _DevicePageState extends State<DevicePage> {
                           DockItem(m.name, () => setState(() => _page = m.id),
                               selected: m.id == page, count: m.id == counter ? s.notifications ?? 0 : 0),
                         if (more.isNotEmpty)
-                          DockItem(more.where((m) => m.id == page).firstOrNull?.name ?? 'Altro', () => _more(more),
+                          DockItem(more.where((m) => m.id == page).firstOrNull?.name ?? tr('More'), () => _more(more),
                               selected: more.any((m) => m.id == page)),
-                      ], first: DockItem('Moduli', () => setState(() => _page = _modules), selected: page == _modules)),
+                      ], first: DockItem(tr('Modules'), () => setState(() => _page = _modules), selected: page == _modules)),
               );
             }),
           );
         },
       );
 
-  // Il tema si ricostruisce solo quando cambiano palette o colore, non a ogni lettura.
+  // The theme is rebuilt only when palette or color change, not at every reading.
   (AppPalette, Color)? _key;
   ThemeData? _theme;
   ThemeData _themed(AppPalette p, Color c) {
@@ -302,7 +303,7 @@ class _Back extends StatelessWidget {
   Widget build(BuildContext context) => TextButton(
       style: TextButton.styleFrom(foregroundColor: color, padding: const EdgeInsets.only(right: 14), alignment: Alignment.centerLeft),
       onPressed: () => Navigator.of(context).maybePop(),
-      child: Text('< casa', style: typed(18, color: color)));
+      child: Text(tr('< home'), style: typed(18, color: color)));
 }
 
 class _Status extends StatelessWidget {
@@ -319,9 +320,9 @@ class _Status extends StatelessWidget {
     final ink = fieldColors(p, device, state).ink;
     final facts = [
       if (v != null) cpuDetails(v.cpu),
-      if (state.watch.strained) 'sotto sforzo',
-      if (v != null && !device.secure) 'non cifrata',
-      // Spazi fissi dentro ogni voce: si va a capo solo tra una e l'altra.
+      if (state.watch.strained) tr('under load'),
+      if (v != null && !device.secure) tr('not encrypted'),
+      // Non-breaking spaces inside each item: lines wrap only between one and the next.
     ].where((x) => x.isNotEmpty).join(' · ').replaceAll(RegExp('(?<!·) (?!·)'), '\u00a0');
     final all = v?.all ?? const <Vital>[];
     final tones = p.tones(p.device(device.color), all.length);
@@ -340,7 +341,7 @@ class _Status extends StatelessWidget {
                 child: TextButton(
                     style: TextButton.styleFrom(foregroundColor: ink, padding: const EdgeInsets.only(left: 14)),
                     onPressed: onEdit,
-                    child: Text('Modifica', style: typed(18, color: ink))),
+                    child: Text(tr('Edit'), style: typed(18, color: ink))),
               ),
             ),
           ]),
@@ -352,7 +353,7 @@ class _Status extends StatelessWidget {
               color: p.surf,
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Semantics(header: true, child: Text('Core', style: typed(19, color: p.ink))),
+                Semantics(header: true, child: Text(tr('Cores'), style: typed(19, color: p.ink))),
                 CoreGrid(v.cores),
               ]),
             )
@@ -365,14 +366,14 @@ class _Status extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
             child: Text(
                 device.outdated
-                    ? 'Aggiorna HomeLhub su ${device.name}: la versione che c\'è lì non si capisce più con questa app.'
-                    : 'Aggiorna questa app: su ${device.name} c\'è una versione più nuova.',
+                    ? tr('Update HomeLhub on {name}: the version there can no longer talk to this app.', {'name': device.name})
+                    : tr('Update this app: {name} has a newer version.', {'name': device.name}),
                 style: typed(18, color: p.ink)),
           ),
-        EventLog('Oggi qui', store: store, device: device),
+        EventLog(tr('Today here'), store: store, device: device),
       ]);
       return ColoredBox(
-        color: fieldColors(p, device, state).back, // dietro la barra di stato del telefono
+        color: fieldColors(p, device, state).back, // behind the status bar of the phone
         child: SafeArea(
           bottom: false,
           child: ColoredBox(
@@ -421,16 +422,16 @@ class _SecureOffer extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
         child: Wrap(spacing: 14, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          Text('Ora questo agent sa cifrare la connessione.', style: typed(16, color: context.pal.ink, bold: false)),
-          OutlinedButton(onPressed: onSecure, child: const Text('Attiva')),
+          Text(tr('This agent can now encrypt the connection.'), style: typed(16, color: context.pal.ink, bold: false)),
+          OutlinedButton(onPressed: onSecure, child: Text(tr('Encrypt now'))),
         ]),
       );
 }
 
-/// Una fascia col nome, poi il contenuto.
+/// A band with the name, then the content.
 class _Panel extends StatelessWidget {
   const _Panel({required this.device, required this.state, required this.child, this.scroll = true, this.onEdit});
-  final bool scroll; // falso se il contenuto scorre da se'
+  final bool scroll; // false if the content scrolls by itself
   final VoidCallback? onEdit;
   final Device device;
   final DeviceState state;
@@ -457,7 +458,7 @@ class _Panel extends StatelessWidget {
                 TextButton(
                     style: TextButton.styleFrom(foregroundColor: ink),
                     onPressed: onEdit,
-                    child: Text('Modifica', style: typed(18, color: ink)))
+                    child: Text(tr('Edit'), style: typed(18, color: ink)))
               else
                 Face(moodOf(device, state), size: 34, color: ink),
             ]),

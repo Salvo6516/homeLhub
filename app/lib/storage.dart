@@ -1,11 +1,11 @@
-// Dove vive l'elenco dei dispositivi, token compresi.
+// Where the device list lives, tokens included.
 import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 abstract interface class DeviceStorage {
-  /// Android e Windows cifrano senza chiedere nulla all'utente. Su Linux servirebbe un
-  /// portachiavi con la sua password: si usa un file leggibile solo dall'utente (come ~/.ssh).
-  /// [name]: una voce per cosa diversa, i dispositivi e gli accessi SSH.
+  /// Android and Windows encrypt without asking the user anything. On Linux it would take a
+  /// keyring with its own password: a file readable only by the user is used instead (like ~/.ssh).
+  /// [name]: one entry per kind of thing, the devices and the SSH logins.
   factory DeviceStorage.forPlatform([String name = 'devices']) =>
       Platform.isLinux ? FileStorage(FileStorage.defaultPath(name)) : SecureStorage(name);
 
@@ -40,14 +40,14 @@ class FileStorage implements DeviceStorage {
     return await f.exists() ? f.readAsString() : null;
   }
 
-  /// Permessi stretti prima di scrivere i token, poi rename: mai un file a meta'.
+  /// Strict permissions before writing the tokens, then rename: never half a file.
   @override
   Future<void> write(String value) async {
     final tmp = File('$path.tmp');
     await tmp.parent.create(recursive: true);
     await tmp.writeAsString('');
     final r = await Process.run('chmod', ['600', tmp.path]);
-    if (r.exitCode != 0) throw FileSystemException('chmod non riuscito: ${r.stderr}', tmp.path);
+    if (r.exitCode != 0) throw FileSystemException('chmod failed: ${r.stderr}', tmp.path);
     await tmp.writeAsString(value, flush: true);
     await tmp.rename(path);
   }

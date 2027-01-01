@@ -2,9 +2,9 @@
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.CAMERA"/>
-    <!-- Per aprire gli APK scaricati: al primo, Android chiede di autorizzare HomeLhub come fonte. -->
+    <!-- To open the downloaded APKs: at the first one Android asks to allow HomeLhub as a source. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
-    <!-- Per l'agent di questo telefono: sempre acceso, anche dopo un riavvio, con le cartelle scelte. -->
+    <!-- For the agent of this phone: always on, after a reboot too, with the chosen folders. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
@@ -52,7 +52,7 @@
         <service android:name=".AgentService" android:exported="false" android:process=":agent"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Risponde agli altri dispositivi dell'utente finche' lui non lo spegne"/>
+                android:value="Answers the other devices of the user until they turn it off"/>
         </service>
         <receiver android:name=".AgentBoot" android:exported="false">
             <intent-filter>
@@ -73,7 +73,7 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
-        <!-- Per leggere il nome delle app che mandano notifiche. -->
+        <!-- To read the name of the apps that send notifications. -->
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

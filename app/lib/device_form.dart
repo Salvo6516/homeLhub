@@ -4,6 +4,7 @@ import 'appearance.dart';
 import 'connection.dart';
 import 'devices.dart';
 import 'file_tools.dart' show confirm;
+import 'l10n.dart';
 import 'marketplace.dart' show ShownPage;
 import 'phone.dart';
 import 'qr.dart';
@@ -15,17 +16,17 @@ String? validateHost(String? v) =>
     RegExp(r'^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$').hasMatch(v?.trim() ?? '') ||
             InternetAddress.tryParse(v?.trim() ?? '')?.type == InternetAddressType.IPv6
         ? null
-        : 'Solo IP o nome, senza http:// né porta';
+        : tr('Only an IP or a name, without http:// or port');
 
 String? validatePort(String? v) {
   final p = int.tryParse(v?.trim() ?? '');
-  return p != null && p > 0 && p < 65536 ? null : 'Porta non valida';
+  return p != null && p > 0 && p < 65536 ? null : tr('Invalid port');
 }
 
-String? validateRequired(String? v) => (v?.trim() ?? '').isEmpty ? 'Obbligatorio' : null;
+String? validateRequired(String? v) => (v?.trim() ?? '').isEmpty ? tr('Required') : null;
 
 Future<bool> confirmRemoval(BuildContext context, Device d) =>
-    confirm(context, 'Togliere ${d.name}?', 'Per aggiungerlo di nuovo servirà il token.', 'Togli');
+    confirm(context, tr('Remove {name}?', {'name': d.name}), tr('To add it again you will need the token.'), tr('Remove'));
 
 Future<void> removeDevice(DeviceStore store, Device d) async {
   await store.remove(d);
@@ -68,7 +69,7 @@ class _DeviceFormState extends State<DeviceForm> {
       toHome ? nav.popUntil((r) => r.isFirst) : nav.pop();
       return true;
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Operazione non riuscita: $e')));
+      messenger.showSnackBar(SnackBar(content: Text(tr('Something went wrong: {e}', {'e': e}))));
       if (mounted) setState(() => _busy = false);
       return false;
     }
@@ -104,7 +105,7 @@ class _DeviceFormState extends State<DeviceForm> {
       secure: old?.secure ?? true,
       fingerprint: old?.fingerprint,
     );
-    // Indirizzo nuovo, o connessione da migliorare o da riconfermare: prima si guarda chi c'e'.
+    // New address, or a connection to upgrade or confirm again: first look at who is there.
     final same = old != null && old.host == d.host && old.port == d.port;
     if (d.enabled && (!same || !old.secure || widget.store.stateOf(old).status == Status.identity || _scanned != null)) {
       final s = _scanned;
@@ -114,7 +115,7 @@ class _DeviceFormState extends State<DeviceForm> {
         checked = await establish(context, d,
             expected: s != null && s.host == d.host && s.port == d.port ? s.fingerprint : null);
       } catch (e) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Controllo non riuscito: $e')));
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Check failed: {e}', {'e': e}))));
       }
       if (!mounted) return;
       setState(() => _busy = false);
@@ -123,7 +124,7 @@ class _DeviceFormState extends State<DeviceForm> {
     }
     final nav = Navigator.of(context);
     if (!await _run(() => widget.store.put(d))) return;
-    // Appena aggiunto, e ha risposto: si sceglie cosa vederne.
+    // Just added, and it answered: choose what to see of it.
     final now = widget.store.devices.where((x) => x.id == d.id).firstOrNull;
     if (old == null && now != null && now.ordered.length > 1) {
       nav.push(MaterialPageRoute<void>(builder: (_) => ShownPage(store: widget.store, id: d.id))).ignore();
@@ -154,11 +155,11 @@ class _DeviceFormState extends State<DeviceForm> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-          title: Tape(widget.device == null ? 'Nuovo dispositivo' : 'Modifica'),
+          title: Tape(widget.device == null ? tr('New device') : tr('Edit')),
           actions: [
             if (widget.device != null)
               IconButton(
-                  tooltip: 'Togli',
+                  tooltip: tr('Remove'),
                   onPressed: _busy ? null : _remove,
                   icon: const Px('trash')),
           ],
@@ -172,33 +173,33 @@ class _DeviceFormState extends State<DeviceForm> {
                 child: OutlinedButton.icon(
                     onPressed: _busy ? null : _scan,
                     icon: const Icon(Icons.qr_code_scanner),
-                    label: const Text('Inquadra il codice QR')),
+                    label: Text(tr('Scan the QR code'))),
               ),
-            _field('Nome', _name, validateRequired),
-            _field('Indirizzo IP o nome', _host, validateHost),
-            _field('Porta', _port, validatePort, keyboard: TextInputType.number),
-            _field('Token', _token, validateRequired, secret: true),
+            _field(tr('Name'), _name, validateRequired),
+            _field(tr('IP address or name'), _host, validateHost),
+            _field(tr('Port'), _port, validatePort, keyboard: TextInputType.number),
+            _field(tr('Token'), _token, validateRequired, secret: true),
             if (widget.device case final d?)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Text(
                     !d.secure
-                        ? 'Connessione non cifrata. Premi Salva per controllare se si può attivare.'
+                        ? tr('Connection not encrypted. Press Save to check whether it can be turned on.')
                         : d.fingerprint == null
-                            ? 'Connessione cifrata, con un certificato riconosciuto.'
-                            : 'Connessione cifrata. Impronta:\n${prettyFingerprint(d.fingerprint!)}'),
+                            ? tr('Encrypted connection, with a recognized certificate.')
+                            : tr('Encrypted connection. Fingerprint:\n{fingerprint}', {'fingerprint': prettyFingerprint(d.fingerprint!)})),
               ),
             ToggleRow(
-              title: 'Attivo',
-              detail: "Se spento, l'app non lo interroga",
+              title: tr('Active'),
+              detail: tr('When off, the app does not contact it'),
               value: _enabled,
               onChanged: (v) => setState(() => _enabled = v),
             ),
             if (widget.device case final d? when d.ordered.isNotEmpty)
-              NavRow('Cosa vuoi vedere', 'Quali moduli mostrare qui, e in che ordine',
+              NavRow(tr('What you want to see'), tr('Which modules to show here, and in what order'),
                   () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ShownPage(store: widget.store, id: d.id)))),
             ColorPicker(selected: _color, onSelected: (c) => setState(() => _color = c)),
-            FilledButton(onPressed: _busy ? null : _save, child: const Text('Salva')),
+            FilledButton(onPressed: _busy ? null : _save, child: Text(tr('Save'))),
           ]),
         ),
       );

@@ -1,35 +1,36 @@
-// Connessione agli agent: cifrata, con il certificato riconosciuto dall'impronta salvata.
+// Connection to the agents: encrypted, with the certificate recognized by its saved fingerprint.
 import 'dart:async';
 import 'dart:io';
 import 'package:cryptography/dart.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
+import 'l10n.dart';
 
-/// Chi risponde a quell'indirizzo non e' il dispositivo salvato (o il suo certificato e' stato rifatto).
+/// Whoever answers at that address is not the saved device (or its certificate was made again).
 class IdentityException implements Exception {
   const IdentityException([this.found]);
-  final String? found; // l'impronta trovata, se c'e'
+  final String? found; // the fingerprint found, if any
   @override
-  String toString() => "L'identità del dispositivo non corrisponde a quella salvata";
+  String toString() => tr('The identity of the device does not match the saved one');
 }
 
 String fingerprintOf(X509Certificate c) =>
     [for (final b in const DartSha256().hashSync(c.der).bytes) b.toRadixString(16).padLeft(2, '0')].join();
 
-/// Solo cifre esadecimali minuscole, o null se non e' un'impronta.
+/// Lowercase hex digits only, or null if it is not a fingerprint.
 String? cleanFingerprint(String? text) {
   final t = (text ?? '').replaceAll(RegExp(r'[\s:]'), '').toLowerCase();
   return RegExp(r'^[0-9a-f]{64}$').hasMatch(t) ? t : null;
 }
 
-/// Come la stampa l'agent: gruppi di quattro, quattro per riga.
+/// As the agent prints it: groups of four, four per line.
 String prettyFingerprint(String fp) => [
       for (var i = 0; i < fp.length; i += 16)
         [for (var j = i; j < i + 16 && j < fp.length; j += 4) fp.substring(j, j + 4)].join(' ')
     ].join('\n').toUpperCase();
 
-/// Un certificato conosciuto deve avere l'impronta giusta, anche se il sistema lo riterrebbe valido;
-/// senza impronta salvata vale il giudizio del sistema. Il controllo avviene prima di mandare qualsiasi cosa.
+/// A known certificate must have the right fingerprint, even if the system would consider it valid;
+/// without a saved fingerprint the system decides. The check happens before sending anything.
 ConnectionTask<SecureSocket> _secure(ConnectionTask<SecureSocket> task, Iterable<String> pins) =>
     ConnectionTask.fromSocket(task.socket.then((s) {
       final cert = s.peerCertificate;
@@ -39,7 +40,7 @@ ConnectionTask<SecureSocket> _secure(ConnectionTask<SecureSocket> task, Iterable
       throw IdentityException(found);
     }), task.cancel);
 
-/// [pinsOf] da' le impronte salvate per un indirizzo.
+/// [pinsOf] gives the saved fingerprints for an address.
 http.Client agentClient(Iterable<String> Function(String host, int port) pinsOf) {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
   client.connectionFactory = (uri, _, _) async {
@@ -54,21 +55,21 @@ http.Client agentClient(Iterable<String> Function(String host, int port) pinsOf)
   return IOClient(client);
 }
 
-/// Cosa c'e' a un indirizzo, scoperto senza mandare il token.
+/// What is at an address, found out without sending the token.
 class Probe {
   const Probe({required this.secure, this.fingerprint});
   final bool secure;
-  final String? fingerprint; // null se il certificato e' gia' riconosciuto dal sistema
+  final String? fingerprint; // null if the system already recognizes the certificate
 
   static const _wait = Duration(seconds: 6);
 
-  /// Lancia [SocketException] o [TimeoutException] se non risponde nessuno.
+  /// Throws [SocketException] or [TimeoutException] if nobody answers.
   static Future<Probe> at(String host, int port) async {
     try {
       (await SecureSocket.connect(host, port, timeout: _wait)).destroy();
       return const Probe(secure: true);
     } on TlsException {
-      // certificato non riconosciuto, oppure non parla TLS
+      // unrecognized certificate, or it does not speak TLS
     }
     try {
       final s = await SecureSocket.connect(host, port,
@@ -77,7 +78,7 @@ class Probe {
       s.destroy();
       if (cert != null) return Probe(secure: true, fingerprint: fingerprintOf(cert));
     } on TlsException {
-      // non parla TLS
+      // it does not speak TLS
     }
     return const Probe(secure: false);
   }

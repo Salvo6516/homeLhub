@@ -32,7 +32,7 @@ class Listener : NotificationListenerService() {
 
     private var media: MediaBridge? = null
 
-    /** Da androidos.py, che gira in un altro processo di questa app: nessun altro puo' mandarlo. */
+    /** From androidos.py, which runs in another process of this app: nobody else can send it. */
     private val dismissals = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val ids = JSONArray(intent.getStringExtra("ids") ?: return)
@@ -76,7 +76,7 @@ class Listener : NotificationListenerService() {
         packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
     } catch (e: Exception) { pkg }
 
-    /** Con l'ora: se nel frattempo e' stata aggiornata con un messaggio nuovo, resta. */
+    /** With the time: if it was updated with a new message in the meantime, it stays. */
     private fun id(sbn: StatusBarNotification) = "${sbn.key}|${sbn.postTime}"
 
     private fun summary(sbn: StatusBarNotification) = sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0
@@ -85,7 +85,7 @@ class Listener : NotificationListenerService() {
         val all = try { activeNotifications } catch (e: Exception) { return } ?: return
         val (gone, left) = all.partition { !summary(it) && it.isClearable && id(it) in ids }
         gone.forEach { cancelNotification(it.key) }
-        // L'intestazione di un gruppo rimasto vuoto: nell'elenco non si vede, sul telefono si'.
+        // The header of a group left empty: it is not in the list, but it is on the phone.
         left.filter { s -> summary(s) && s.isClearable && gone.any { it.groupKey == s.groupKey } &&
                 left.none { !summary(it) && it.groupKey == s.groupKey } }
             .forEach { cancelNotification(it.key) }
@@ -109,7 +109,7 @@ class Listener : NotificationListenerService() {
             }
         val body = JSONObject().put("items", items)
         io.execute {
-            try { agent.request("/m/notifications/list", body) } catch (e: Exception) { /* riprova al prossimo invio */ }
+            try { agent.request("/m/notifications/list", body) } catch (e: Exception) { /* tries again at the next sending */ }
         }
     }
 }

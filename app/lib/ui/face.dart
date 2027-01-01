@@ -1,26 +1,27 @@
-// Le faccine: occhi e bocca battuti a macchina, piu' un segno accanto che dice il perche'.
+// The faces: typewritten eyes and mouth, plus a sign on the side that tells why.
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 import 'icons.dart';
 import 'kit.dart';
+import '../l10n.dart';
 import 'theme.dart';
 
 enum Mood {
-  awake('attivo'),
-  music('suona musica'),
-  video('riproduce un video'),
-  charging('in carica'),
-  sleepy('batteria bassa'),
-  weak('batteria quasi scarica'),
-  strained('sotto sforzo'),
-  hot('troppo caldo'),
-  surprise('novità'),
-  laugh('ride'),
-  asleep('non raggiungibile'),
-  waiting('connessione in corso'),
-  unsure('da controllare');
+  awake('awake'),
+  music('playing music'),
+  video('playing a video'),
+  charging('charging'),
+  sleepy('low battery'),
+  weak('battery almost empty'),
+  strained('under load'),
+  hot('too hot'),
+  surprise('something new'),
+  laugh('laughing'),
+  asleep('unreachable'),
+  waiting('connecting'),
+  unsure('to be checked');
 
   const Mood(this.label);
   final String label;
@@ -28,7 +29,7 @@ enum Mood {
 
 enum _Move { blink, twice, look, wink, only }
 
-/// Un gesto: quanto dura e quanto sta ferma dopo, in millisecondi.
+/// A gesture: how long it lasts and how long it rests afterwards, in milliseconds.
 typedef _Gesture = (_Move, int, int);
 
 List<_Gesture> _gestures(Mood m) => switch (m) {
@@ -50,7 +51,7 @@ List<_Gesture> _gestures(Mood m) => switch (m) {
       Mood.unsure => const [(_Move.only, 1300, 2200)],
     };
 
-/// Con "riduci movimento" si vede il momento che spiega meglio l'umore.
+/// With "reduce motion" it shows the moment that best explains the mood.
 double _still(Mood m) => m == Mood.weak || m == Mood.charging ? .5 : 0;
 
 class Face extends StatefulWidget {
@@ -58,17 +59,17 @@ class Face extends StatefulWidget {
   final Mood mood;
   final double size;
   final Color? color;
-  final bool ticklish; // ride se la tocchi
+  final bool ticklish; // laughs if you tap it
   @override
   State<Face> createState() => _FaceState();
 }
 
 class _FaceState extends State<Face> {
-  // Trenta scatti al secondo, solo durante un gesto e senza ricostruire nulla: su uno schermo a 120 Hz
-  // un'animazione normale ne farebbe quattro volte tanti, per una faccina che sta sempre li'.
+  // Thirty frames per second, only during a gesture and without rebuilding anything: on a 120 Hz screen
+  // a normal animation would make four times as many, for a face that is always there.
   static const _frame = Duration(milliseconds: 33);
 
-  final _v = ValueNotifier(0.0); // da 0 a 1 nel gesto; agli estremi e' la posa di riposo
+  final _v = ValueNotifier(0.0); // from 0 to 1 within the gesture; at the ends it is the resting pose
   final _random = Random();
   Timer? _timer;
   int _step = 0, _laughs = 0;
@@ -81,7 +82,7 @@ class _FaceState extends State<Face> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _calm = still(context);
-    // Ognuna parte quando vuole: non battono tutte le ciglia insieme.
+    // Each one starts when it likes: they do not all blink together.
     _start(_random.nextInt(1500));
   }
 
@@ -104,7 +105,7 @@ class _FaceState extends State<Face> {
     final (_, length, rest) = _gesture;
     var at = 0;
     _timer = Timer.periodic(_frame, (t) {
-      // App in secondo piano o pagina coperta: si resta fermi dove si e'.
+      // App in the background or page covered: stay still where we are.
       if (!SchedulerBinding.instance.framesEnabled || !TickerMode.getValuesNotifier(context).value.enabled) return;
       at += _frame.inMilliseconds;
       if (at < length) {
@@ -112,7 +113,7 @@ class _FaceState extends State<Face> {
         return;
       }
       t.cancel();
-      setState(() => _step = _laughs > 0 && --_laughs == 0 ? 0 : _step + 1); // il gesto dopo puo' essere un altro
+      setState(() => _step = _laughs > 0 && --_laughs == 0 ? 0 : _step + 1); // the next gesture can be another one
       _v.value = 0;
       _timer = Timer(Duration(milliseconds: rest), _play);
     });
@@ -143,7 +144,7 @@ class _FaceState extends State<Face> {
   Widget build(BuildContext context) {
     final color = widget.color ?? DefaultTextStyle.of(context).style.color ?? Colors.black;
     final face = Semantics(
-      label: widget.mood.label,
+      label: tr(widget.mood.label),
       child: RepaintBoundary(
         child: CustomPaint(
           size: Size(widget.size * (_width + _slot(_mood)), widget.size),
@@ -155,9 +156,9 @@ class _FaceState extends State<Face> {
   }
 }
 
-const _advance = .56, _width = _advance * 3; // in parti della grandezza, come tutte le misure qui sotto
+const _advance = .56, _width = _advance * 3; // in parts of the size, like all the measures below
 
-/// Posto accanto alla faccia per la nota, la pellicola, le z…
+/// Room next to the face for the note, the film, the z…
 double _slot(Mood m) => switch (m) {
       Mood.music || Mood.video => .96,
       Mood.charging || Mood.hot => .88,
@@ -176,7 +177,7 @@ class _Part {
 
 typedef _Extra = ({String? px, double size, double x, double y, double alpha, double fill, int shift});
 
-/// La posa di un umore in un istante.
+/// The pose of a mood at a given instant.
 class _Pose {
   _Pose(Mood mood, _Move move, this.v) {
     switch (mood) {
@@ -196,7 +197,7 @@ class _Pose {
         mouth.sx = .8;
         _add('film', .66, shift: (v * 12).floor() % 12);
       case Mood.sleepy:
-        // Le palpebre scendono piano, poi si riprende di scatto.
+        // The eyelids come down slowly, then it wakes with a start.
         final lid = v < .68 ? 1 - _ease(_seg(0, .68)) : v < .76 ? _ease(_seg(.68, .76)) * 1.7 : 1.7 - .7 * _ease(_seg(.82, 1));
         final drop = 1 - min(1, lid);
         _eyes('•', (e) => e
@@ -228,7 +229,7 @@ class _Pose {
         _eyes('>');
         right.char = '<';
         dx = sin(v * 8 * pi) * .03 * (1 - v * .5);
-        // La goccia scende e sparisce, poi ne spunta un'altra in cima.
+        // The drop runs down and disappears, then another one comes out at the top.
         v < .8
             ? _add('drop', .34, y: -.3 + .5 * _ease(_seg(.1, .75)), alpha: 1 - _seg(.6, .8))
             : _add('drop', .34, y: -.3, alpha: _seg(.8, 1));
@@ -252,7 +253,7 @@ class _Pose {
           ..sy = .62
           ..dy = .04;
         dy = -.2 * _bump(0, .6);
-        _add(null, .9, x: -.1, y: -.1 * _bump(.1, .7)); // il punto esclamativo
+        _add(null, .9, x: -.1, y: -.1 * _bump(.1, .7)); // the exclamation mark
       case Mood.laugh:
         final ha = sin(v * 3 * pi);
         _eyes('>');
@@ -290,7 +291,7 @@ class _Pose {
   double _bump(double a, double b) => max(0, sin(_seg(a, b) * pi));
   static double _ease(double x) => x * x * (3 - 2 * x);
 
-  /// Da una parte e poi dall'altra, fermandosi un po'.
+  /// To one side and then the other, pausing a little.
   double _sides(double hold) => v < .5 ? -pow(_bump(0, .5), hold).toDouble() : pow(_bump(.5, 1), hold).toDouble();
 
   void _eyes(String char, [void Function(_Part)? also]) {
@@ -303,7 +304,7 @@ class _Pose {
   void _add(String? px, double size, {double x = 0, double y = 0, double alpha = 1, double fill = 1, int shift = 0}) =>
       extras.add((px: px, size: size, x: x, y: y, alpha: alpha.clamp(0, 1).toDouble(), fill: fill, shift: shift));
 
-  /// Sale sfumando, poi ne compare uno nuovo in basso.
+  /// Rises fading out, then a new one appears at the bottom.
   void _rise(String px, double height) => _add(px, .58,
       y: v < .8 ? -height * _ease(v / .8) : 0, alpha: v < .8 ? 1 - _ease(_seg(.35, .8)) : _seg(.8, 1));
 
@@ -335,13 +336,13 @@ class _FacePainter extends CustomPainter {
   final Color color;
   final _glyphs = <String, TextPainter>{};
 
-  /// Un carattere con la riga di base in [at], centrato in orizzontale o che parte da li'.
+  /// A character with its baseline at [at], centered horizontally or starting there.
   void _type(Canvas canvas, String char, double size, Offset at, {bool centered = true, double alpha = 1}) {
     TextPainter make() => TextPainter(
         text: TextSpan(text: char, style: typed(size, color: color.withValues(alpha: color.a * alpha), height: 1)),
         textDirection: TextDirection.ltr)
       ..layout();
-    // Le z cambiano grandezza di continuo: tenerle da parte non servirebbe.
+    // The z change size all the time: keeping them aside would not help.
     final glyph = centered ? _glyphs[char] ??= make() : make();
     glyph.paint(canvas,
         at - Offset(centered ? glyph.width / 2 : 0, glyph.computeDistanceToActualBaseline(TextBaseline.alphabetic)));

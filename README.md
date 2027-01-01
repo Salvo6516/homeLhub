@@ -1,186 +1,190 @@
 # HomeLhub
 
-Un'app per vedere e controllare i propri dispositivi (Android, Windows e Linux) su qualsiasi rete in cui siano raggiungibili: quella di casa, una VPN come [Tailscale](https://tailscale.com) o WireGuard, un server con IP pubblico.
+*[Leggi in italiano](README.it.md)*
 
-![La casa su un PC: quattro dispositivi, ognuno con il suo colore e la sua faccina](immagini/casa.png)
+An app to see and control your own devices (Android, Windows and Linux) on any network where they can be reached: the one at home, a VPN such as [Tailscale](https://tailscale.com) or WireGuard, a server with a public IP.
+
+![The home on a PC: four devices, each with its own color and face](images/en/home.png)
 
 <p>
-<img src="immagini/telefono.png" width="24%" alt="La casa su un telefono">
-<img src="immagini/stato.png" width="24%" alt="Le misure di un dispositivo e i core della CPU">
-<img src="immagini/file.png" width="24%" alt="I file di una cartella condivisa">
-<img src="immagini/media.png" width="24%" alt="I comandi della musica">
+<img src="images/en/phone.png" width="24%" alt="The home on a phone">
+<img src="images/en/status.png" width="24%" alt="The readings of a device and the cores of its CPU">
+<img src="images/en/files.png" width="24%" alt="The files of a shared folder">
+<img src="images/en/media.png" width="24%" alt="The music controls">
 </p>
 
-- **Stato:** CPU, RAM, GPU, dischi, temperatura e batteria, con una faccina che dice come sta
-- **File:** sfogliare, cercare, vedere in anteprima, caricare e scaricare, anche trascinando; rinominare, spostare, copiare (anche tra dispositivi) ed eliminare con cestino, solo nelle cartelle in cui lo permetti
-- **Multimedia:** ciò che è in riproduzione, play/pausa, avanti, indietro e volume
-- **Notifiche:** quelle in arrivo su telefoni e PC
-- **Comandi e terminale:** spegnere, riavviare, lanciare i tuoi comandi, aprire un terminale via SSH
-- **Moduli:** le funzioni si aggiungono e si tolgono da un marketplace, e si possono scrivere le proprie
-- **Aspetto:** dieci palette pronte, ogni colore modificabile
+- **Status:** CPU, RAM, GPU, disks, temperature and battery, with a face that tells how the device is doing
+- **Files:** browse, search, preview, upload and download, by dragging too; rename, move, copy (between devices too) and delete with a trash, only in the folders where you allow it
+- **Media:** what is playing, play/pause, next, previous and volume
+- **Notifications:** the ones arriving on phones and PCs
+- **Commands and terminal:** shut down, restart, start your own commands, open a terminal over SSH
+- **Modules:** features are added and removed from a marketplace, and you can write your own
+- **Look:** ten ready-made palettes, every color can be changed
+- **Language:** English and Italian
 
-## Come funziona
+## How it works
 
-Su ogni dispositivo gira un **agent** Python (`agent/`), che risponde solo sugli indirizzi scelti da te, con connessione cifrata e protetta da un token. L'**app** (`app/`, Flutter) si collega agli agent. Nessun server di mezzo, nessun account.
+Every device runs a Python **agent** (`agent/`), which answers only on the addresses you choose, over an encrypted connection protected by a token. The **app** (`app/`, Flutter) connects to the agents. No server in between, no account.
 
-L'agent è già dentro l'app: la stessa installazione può fare da schermo, da dispositivo condiviso o da entrambi.
+The agent is already inside the app: the same installation can be the screen, a shared device or both.
 
-## Installare
+## Install
 
-| Sistema | Come |
+| System | How |
 |---|---|
-| Android 10 o successivo | `HomeLhub.apk` dalla pagina Releases |
-| Windows | `HomeLhub-Setup.exe` dalla pagina Releases |
-| Arch Linux | `cd app/linux/arch && makepkg -si` (serve [Flutter](https://docs.flutter.dev/get-started/install)) |
-| Server Linux | `homelhub-agent.pyz` dalla pagina Releases: un file solo, con un menu nel terminale |
+| Android 10 or later | `HomeLhub.apk` from the Releases page |
+| Windows | `HomeLhub-Setup.exe` from the Releases page |
+| Arch Linux | `cd app/linux/arch && makepkg -si` (needs [Flutter](https://docs.flutter.dev/get-started/install)) |
+| Linux servers | `homelhub-agent.pyz` from the Releases page: a single file, with a menu in the terminal |
 
-1. Fai in modo che il dispositivo sia raggiungibile: stessa rete, VPN o IP pubblico.
-2. Alla prima apertura scegli **Completa** o **Solo agent**, poi accendi **Condividi** in **Questo dispositivo**. Lì si scelgono anche le cartelle.
-3. Sugli altri dispositivi apri **Impostazioni** > **Modifica lista** > **Aggiungi un dispositivo** e inquadra il codice QR, o inserisci i dati a mano.
+1. Make sure the device can be reached: same network, VPN or public IP.
+2. When you first open the app choose **Full** or **Agent only**, then turn on **Share** in **This device**. The folders are chosen there too.
+3. On the other devices open **Settings** > **Edit list** > **Add a device** and scan the QR code, or type the details by hand.
 
-**Il token e il codice QR danno accesso a file e notifiche del dispositivo:** non condividerli, non fotografarli, non metterli su Git.
+**The token and the QR code give access to the files and notifications of the device:** do not share them, do not take pictures of them, do not put them on Git.
 
-La home intera, il disco intero e le cartelle con chiavi e password (`.ssh`, `.gnupg`, la configurazione di HomeLhub) non si possono condividere: scegli cartelle più piccole, come Documenti.
+The whole home folder, the whole disk and the folders with keys and passwords (`.ssh`, `.gnupg`, the configuration of HomeLhub) cannot be shared: choose smaller folders, such as Documents.
 
-## Guida
+## Guide
 
 <details>
-<summary><b>Windows e Linux</b></summary>
+<summary><b>Windows and Linux</b></summary>
 
-1. Installa l'app: `HomeLhub-Setup.exe` su Windows, `cd app/linux/arch && makepkg -si` su Arch.
-2. Alla prima apertura scegli **Completa** o **Solo agent**. Chi ha già l'app lo trova in **Impostazioni** > **Questo dispositivo**.
-3. Accendi **Condividi**. Resta attivo anche a finestra chiusa.
-4. In **Cartelle** scegli cosa condividere e cosa si può modificare.
-5. In **Collegamento** trovi codice QR, indirizzo, porta, token e impronta per gli altri dispositivi.
+1. Install the app: `HomeLhub-Setup.exe` on Windows, `cd app/linux/arch && makepkg -si` on Arch.
+2. When you first open it choose **Full** or **Agent only**. If you already have the app, it is in **Settings** > **This device**.
+3. Turn on **Share**. It stays on even with the window closed.
+4. In **Folders** choose what to share and what can be modified.
+5. In **Connection** you find the QR code, address, port, token and fingerprint for the other devices.
 
-- **Windows, dispositivo offline:** in **Permessi** apri il firewall. Se le notifiche risultano negate: Impostazioni > Privacy e sicurezza > Notifiche.
-- **Windows, temperatura CPU:** serve LibreHardwareMonitor avviato come amministratore, con il Remote Web Server attivo.
-- **Linux:** per comandare la musica serve `playerctl`. Con **Anche prima di entrare** parte insieme al computer.
-- **Configurazione:** `~/.config/homelhub-agent` su Linux, `%APPDATA%\homelhub-agent` su Windows.
+- **Windows, device offline:** open the firewall in **Permissions**. If notifications are denied: Settings > Privacy & security > Notifications.
+- **Windows, CPU temperature:** it needs LibreHardwareMonitor running as administrator, with the Remote Web Server on.
+- **Linux:** controlling the music needs `playerctl`. With **Even before login** it starts together with the computer.
+- **Configuration:** `~/.config/homelhub-agent` on Linux, `%APPDATA%\homelhub-agent` on Windows.
 
 </details>
 
 <details>
 <summary><b>Android</b></summary>
 
-1. Installa `HomeLhub.apk` e alla prima apertura scegli **Completa** o **Solo agent**. Chi ha già l'app lo trova in **Impostazioni** > **Questo dispositivo**.
-2. Accendi **Condividi** e concedi le voci sotto **Permessi**.
-3. In **Cartelle** aggiungi quelle da condividere e scegli quali si possono modificare.
-4. Apri **Collegamento** e inquadra il codice QR dall'altro dispositivo.
+1. Install `HomeLhub.apk` and when you first open it choose **Full** or **Agent only**. If you already have the app, it is in **Settings** > **This device**.
+2. Turn on **Share** and grant the entries under **Permissions**.
+3. In **Folders** add the ones to share and choose which can be modified.
+4. Open **Connection** and scan the QR code from the other device.
 
-- Se Android nega l'accesso alle notifiche con «impostazione con limitazioni»: Impostazioni > App > HomeLhub > menu in alto > **Consenti impostazioni con limitazioni**.
-- Su alcuni telefoni (Xiaomi, Oppo e simili) abilita anche l'avvio automatico dell'app nelle impostazioni della batteria.
-- Log: **Registro**.
+- If Android denies access to notifications with "restricted setting": Settings > Apps > HomeLhub > menu at the top > **Allow restricted settings**.
+- On some phones (Xiaomi, Oppo and similar) also allow the app to start automatically, in the battery settings.
+- Log: **Log**.
 
 </details>
 
 <details>
-<summary><b>Server Linux</b></summary>
+<summary><b>Linux servers</b></summary>
 
-Un file solo, `homelhub-agent.pyz`, con il menu nel terminale. Serve Python 3.10 o successivo e, per l'avvio automatico, systemd.
+A single file, `homelhub-agent.pyz`, with the menu in the terminal. It needs Python 3.10 or later and, for the automatic start, systemd.
 
 ```sh
 curl -fLO https://github.com/Salvo6516/homeLhub/releases/latest/download/homelhub-agent.pyz && python3 homelhub-agent.pyz
 ```
 
-Oppure dal codice: `python3 agent/package.py` crea `app/build/dist/homelhub-agent.pyz`, da copiare sul server.
+Or from the code: `python3 agent/package.py` creates `app/build/dist/homelhub-agent.pyz`, to copy to the server.
 
-- Usa un utente normale, non root. L'agent vede solo ciò che può leggere quell'utente.
-- Il menu si riapre con `homelhub-agent`. Se il comando non si trova, esci e rientra, oppure usa `~/.local/bin/homelhub-agent`.
-- **Aggiornare:** voce **Aggiorna**, oppure copia il file nuovo e lancialo come la prima volta.
-- **Non si collega?** Il menu mostra il comando per aprire la porta se trova `ufw` o `firewalld`. Sui server in affitto controlla anche il firewall del fornitore.
-- **ARM a 32 bit:** per lo stato serve `python3-psutil`, dal gestore dei pacchetti.
-- **Senza systemd** (es. Alpine): fai partire `homelhub-agent run` dal gestore dei servizi.
+- Use a normal user, not root. The agent sees only what that user can read.
+- The menu opens again with `homelhub-agent`. If the command is not found, log out and back in, or use `~/.local/bin/homelhub-agent`.
+- **Updating:** the **Update** entry, or copy the new file and run it like the first time.
+- **It does not connect?** The menu shows the command to open the port if it finds `ufw` or `firewalld`. On rented servers also check the firewall of the provider.
+- **32-bit ARM:** the status needs `python3-psutil`, from the package manager.
+- **Without systemd** (for example Alpine): start `homelhub-agent run` from the service manager.
+- **Language:** the one of the terminal, or the one you ask for: `homelhub-agent --lang en`.
 
-**Comandi, senza menu**
+**Commands, without the menu**
 
 ```sh
-homelhub-agent service status              # acceso? all'avvio?
-homelhub-agent service start               # anche: stop, auto on|off, linger on|off
-homelhub-agent qr                          # indirizzo, token, impronta e codice QR
-homelhub-agent config                      # mostra la configurazione
+homelhub-agent service status              # is it on? does it start by itself?
+homelhub-agent service start               # also: stop, auto on|off, linger on|off
+homelhub-agent qr                          # address, token, fingerprint and QR code
+homelhub-agent config                      # shows the configuration
 homelhub-agent config listen 192.168.1.10 127.0.0.1
-homelhub-agent config tls required         # rifiuta le connessioni in chiaro
-homelhub-agent config new-token            # cambia il token
-homelhub-agent modules                     # moduli installati e disponibili
-homelhub-agent install wake                # installa un modulo; remove lo toglie, con --data anche i suoi dati
-homelhub-agent disable media               # lo spegne senza toglierlo; enable lo riaccende
-homelhub-agent add CARTELLA|FILE.zip       # aggiunge un modulo tuo; new ne crea uno di esempio
-homelhub-agent settings commands           # i comandi tuoi; per aggiungerne uno: add name=Backup run=/percorso/script
-homelhub-agent config remote-install on    # permette di installare moduli dall'app, a distanza
+homelhub-agent config tls required         # refuses unencrypted connections
+homelhub-agent config new-token            # changes the token
+homelhub-agent modules                     # modules installed and available
+homelhub-agent install wake                # installs a module; remove takes it away, with --data its data too
+homelhub-agent disable media               # turns it off without removing it; enable turns it on again
+homelhub-agent add FOLDER|FILE.zip         # adds a module of yours; new creates an example one
+homelhub-agent settings commands           # your own commands; to add one: add name=Backup run=/path/to/script
+homelhub-agent config remote-install on    # lets the app install modules remotely
 homelhub-agent update [FILE]
-homelhub-agent uninstall                   # con --purge toglie anche configurazione e token
+homelhub-agent uninstall                   # with --purge also removes configuration and token
 ```
 
-Dopo `config`, `enable` e `disable` applica con `homelhub-agent service resume`.
+After `config`, `enable` and `disable` apply with `homelhub-agent service resume`.
 
 </details>
 
 <details>
-<summary><b>Aggiungere un dispositivo all'app</b></summary>
+<summary><b>Adding a device to the app</b></summary>
 
-1. Apri **Impostazioni** > **Modifica lista** > **Aggiungi un dispositivo**.
-2. Su Android tocca **Inquadra il codice QR**. Su PC inserisci indirizzo, porta (8000) e token a mano, poi confronta l'impronta mostrata dall'app con quella in **Collegamento** (o del comando `qr`). Il token è in **Collegamento** sul dispositivo da aggiungere, o in **Collega un dispositivo** nel menu di un server.
-3. Salva. Il dispositivo deve risultare online.
+1. Open **Settings** > **Edit list** > **Add a device**.
+2. On Android tap **Scan the QR code**. On a PC type address, port (8000) and token by hand, then compare the fingerprint shown by the app with the one in **Connection** (or from the `qr` command). The token is in **Connection** on the device to add, or in **Connect a device** in the menu of a server.
+3. Save. The device should show up as online.
 
 </details>
 
 <details>
-<summary><b>Connessione cifrata</b></summary>
+<summary><b>Encrypted connection</b></summary>
 
-L'agent crea al primo avvio un certificato (`cert.pem` e `key.pem`, accanto alla configurazione) e l'app lo riconosce dall'**impronta**. Se l'impronta cambia, l'app si ferma prima di inviare il token.
+On its first start the agent creates a certificate (`cert.pem` and `key.pem`, next to the configuration) and the app recognises it by its **fingerprint**. If the fingerprint changes, the app stops before sending the token.
 
-| `tls` nella configurazione | Significato |
+| `tls` in the configuration | Meaning |
 |---|---|
-| `required` | Solo connessioni cifrate. È il valore delle configurazioni nuove. |
-| `optional` | Anche in chiaro, per le app non aggiornate. È ciò che vale per le configurazioni di prima, dove la voce manca. |
-| `off` | Mai cifrate: solo dietro un proxy che cifra. |
+| `required` | Encrypted connections only. It is the value of new configurations. |
+| `optional` | Unencrypted too, for apps not updated yet. It is what applies to older configurations, where the entry is missing. |
+| `off` | Never encrypted: only behind a proxy that encrypts. |
 
-**Dispositivi già installati:** aggiorna l'agent e riavvialo, poi nell'app apri il dispositivo e premi **Attiva**. Quando tutte le app sono passate, chiudi l'accesso in chiaro.
+**Devices already installed:** update the agent and restart it, then open the device in the app and press **Encrypt now**. Once every app has switched, close unencrypted access.
 
 </details>
 
 <details>
-<summary><b>Cartelle condivise e permesso di scrittura</b></summary>
+<summary><b>Shared folders and write permission</b></summary>
 
-Si scelgono in **Cartelle**, nell'app o nel menu del server. Nel file di configurazione sono:
+They are chosen in **Folders**, in the app or in the menu of the server. In the configuration file they are:
 
 ```json
-"shared_dirs": {"Download": "/home/nome/Downloads", "Foto": "/home/nome/Immagini"},
-"writable_dirs": ["Download"]
+"shared_dirs": {"Downloads": "/home/name/Downloads", "Photos": "/home/name/Pictures"},
+"writable_dirs": ["Downloads"]
 ```
 
-- **`shared_dirs`:** le cartelle visibili dall'app.
-- **`writable_dirs`:** i nomi di quelle modificabili. Le altre sono in sola lettura: niente caricamenti, nuove cartelle, rinomina, spostamento o eliminazione. Se la voce manca, sono tutte in sola lettura.
-- Il permesso vale per tutto il contenuto, comprese eventuali cartelle condivise a parte che si trovano al suo interno.
-- I file eliminati finiscono in `.homelhub-trash`, dentro la cartella condivisa, e occupano spazio finché non svuoti il cestino dall'app.
+- **`shared_dirs`:** the folders the app can see.
+- **`writable_dirs`:** the names of the ones that can be modified. The others are read-only: no uploads, new folders, renaming, moving or deleting. If the entry is missing, they are all read-only.
+- The permission applies to everything inside, including any separately shared folder found in there.
+- Deleted files end up in `.homelhub-trash`, inside the shared folder, and take up space until you empty the trash from the app.
 
 </details>
 
 <details>
-<summary><b>Comandare i servizi di sistema</b></summary>
+<summary><b>Controlling system services</b></summary>
 
-Il modulo **Servizi** comanda subito i servizi del tuo utente. Quelli di sistema si vedono sempre, ma per comandarli serve il permesso. Con polkit, per esempio solo per `nginx`, crea `/etc/polkit-1/rules.d/50-homelhub.rules` (al posto di `UTENTE` il tuo):
+The **Services** module controls the services of your user right away. The system ones are always shown, but controlling them needs permission. With polkit, for example for `nginx` only, create `/etc/polkit-1/rules.d/50-homelhub.rules` (with your user in place of `USER`):
 
 ```js
 polkit.addRule(function (action, subject) {
-  if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "UTENTE" &&
+  if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "USER" &&
       action.lookup("unit") == "nginx.service") return polkit.Result.YES;
 });
 ```
 
-Chi ha il token dell'agent potrà usare questi pulsanti: concedi solo i servizi che ti servono.
+Whoever has the token of the agent can use these buttons: allow only the services you need.
 
 </details>
 
 <details>
-<summary><b>Spegnere e riavviare dall'app</b></summary>
+<summary><b>Shutting down and restarting from the app</b></summary>
 
-Il modulo **Comandi** mostra solo i pulsanti che il sistema permette. Su un PC con una sessione aperta di solito ci sono già. Su un server può servire il permesso, in `/etc/polkit-1/rules.d/51-homelhub-power.rules` (al posto di `UTENTE` il tuo):
+The **Commands** module shows only the buttons the system allows. On a PC with an open session they are usually there already. A server may need the permission, in `/etc/polkit-1/rules.d/51-homelhub-power.rules` (with your user in place of `USER`):
 
 ```js
 polkit.addRule(function (action, subject) {
-  if (subject.user == "UTENTE" && ["org.freedesktop.login1.power-off", "org.freedesktop.login1.reboot",
+  if (subject.user == "USER" && ["org.freedesktop.login1.power-off", "org.freedesktop.login1.reboot",
       "org.freedesktop.login1.power-off-multiple-sessions", "org.freedesktop.login1.reboot-multiple-sessions",
       "org.freedesktop.login1.suspend", "org.freedesktop.login1.suspend-multiple-sessions"].indexOf(action.id) >= 0)
     return polkit.Result.YES;
@@ -190,183 +194,187 @@ polkit.addRule(function (action, subject) {
 </details>
 
 <details>
-<summary><b>Terminale</b></summary>
+<summary><b>Terminal</b></summary>
 
-Il modulo **Terminale** usa il server SSH del dispositivo, che va acceso a parte:
+The **Terminal** module uses the SSH server of the device, which has to be turned on separately:
 
-- **Linux:** `sudo systemctl enable --now sshd`. Su Debian e Ubuntu: `sudo apt install openssh-server`, poi il servizio si chiama `ssh`.
-- **Windows:** aggiungi **Server OpenSSH** dalle funzionalità facoltative. Poi, in PowerShell come amministratore: `Start-Service sshd; Set-Service sshd -StartupType Automatic`.
+- **Linux:** `sudo systemctl enable --now sshd`. On Debian and Ubuntu: `sudo apt install openssh-server`, and the service is then called `ssh`.
+- **Windows:** add **OpenSSH Server** from the optional features. Then, in PowerShell as administrator: `Start-Service sshd; Set-Service sshd -StartupType Automatic`.
 
-Un server SSH si può raggiungere da tutta la rete, non solo dall'app. Usa una password robusta o, meglio, una chiave, e non aprire la porta verso Internet.
+An SSH server can be reached from the whole network, not only from the app. Use a strong password or, better, a key, and do not open the port to the Internet.
 
 </details>
 
 <details>
-<summary><b>Creare un modulo</b></summary>
+<summary><b>Creating a module</b></summary>
 
-Un modulo aggiunge una pagina a un dispositivo: tu scrivi in Python cosa mostrare e cosa fare, l'app lo disegna. Anche Stato, File, Media e Notifiche sono fatti così. I tuoi si aggiungono su Linux e Windows.
+A module adds a page to a device: you write in Python what to show and what to do, the app draws it. Status, Files, Media and Notifications are made this way too. Your own can be added on Linux and Windows.
 
-**Un modulo è un programma:** può fare tutto ciò che può fare l'utente dell'agent, e chi ha il token può usarne i pulsanti. Per questo si aggiunge e si accende solo dal dispositivo.
+**A module is a program:** it can do everything the user of the agent can do, and whoever has the token can use its buttons. That is why it is added and turned on only from the device.
 
-#### Il primo in un minuto
+#### The first one in a minute
 
 ```sh
-homelhub-agent new mio_modulo          # crea un esempio funzionante e dice dove
-homelhub-agent enable mio_modulo
-homelhub-agent service resume          # riavvia l'agent: serve dopo ogni modifica
+homelhub-agent new my_module           # creates a working example and tells where
+homelhub-agent enable my_module
+homelhub-agent service resume          # restarts the agent: needed after every change
 ```
 
-La pagina compare nell'app entro un minuto. Se non parte, il motivo è in **Moduli** e nel **Registro**.
+The page shows up in the app within a minute. If it does not start, the reason is in **Modules** and in the **Log**.
 
-Il comando `homelhub-agent` c'è sui server e con il pacchetto Arch. Su Windows crea la cartella a mano e aggiungila da **Questo dispositivo** > **Moduli**.
+The `homelhub-agent` command is there on servers and with the Arch package. On Windows create the folder by hand and add it from **This device** > **Modules**.
 
-#### I due file
+#### The two files
 
 `module.json`:
 
 ```json
 {
-  "id": "mio_modulo",
-  "name": "Il mio modulo",
+  "id": "my_module",
+  "name": "My module",
   "version": "1.0.0",
-  "description": "Cosa fa, in una riga",
+  "description": "What it does, in one line",
   "systems": ["linux", "windows"]
 }
 ```
 
-`id` ha solo lettere minuscole, numeri e `_`, e dà il nome alla cartella.
+`id` has only lowercase letters, numbers and `_`, and gives its name to the folder.
 
-Facoltativi, per la scheda del modulo nell'app:
+Optional, for the card of the module in the app:
 
-| Voce | A cosa serve |
+| Entry | What it is for |
 |---|---|
-| `author`, `category`, `details` | Autore, categoria (Sistema, File, Multimedia, Rete) e spiegazione |
-| `can` | Cosa può fare, un elenco di frasi |
-| `needs` | Cosa serve: `[{"program": "docker", "name": "Docker"}]` o `[{"library": "psutil"}]` |
-| `provides` | Cosa dà alla pagina iniziale: `stats`, `media`, `notifications` |
+| `author`, `category`, `details` | Author, category (System, Files, Media, Network) and explanation |
+| `can` | What it can do, a list of sentences |
+| `needs` | What it needs: `[{"program": "docker", "name": "Docker"}]` or `[{"library": "psutil"}]` |
+| `provides` | What it gives to the home page: `stats`, `media`, `notifications` |
+| `translations` | The same texts in other languages: `{"it": {"name": "Il mio modulo", "description": "…"}}` |
 
-Se il sistema non è in `systems`, o manca qualcosa di `needs`, il modulo risulta non adatto e l'app dice perché.
+If the system is not in `systems`, or something in `needs` is missing, the module is marked as not suitable and the app says why.
 
 `module.py`:
 
 ```python
 from homelhub_agent import ui
 
-lights = {"sala": False}
+lights = {"living room": False}
 
 
 def page():
     return [
-        ui.value("Accese", sum(lights.values())),
+        ui.value("On", sum(lights.values())),
         *(ui.switch(name, "light_" + name, on) for name, on in lights.items()),
-        ui.button("Spegni tutto", "off", confirm="Spegnere tutte le luci?"),
+        ui.button("Turn everything off", "off", confirm="Turn off all the lights?"),
     ]
 
 
 def off(value, fields):
     for name in lights:
         lights[name] = False
-    return "Tutto spento"               # l'app lo mostra
+    return "Everything is off"          # the app shows it
 
 
 def setup(ctx):
-    ctx.page(page, refresh=5)           # secondi tra una lettura e l'altra
+    ctx.page(page, refresh=5)           # seconds between one reading and the next
     ctx.action("off", off)
     for name in lights:
         ctx.action("light_" + name, lambda value, fields, name=name: lights.update({name: value}))
 ```
 
-#### I blocchi
+#### The blocks
 
-| Blocco | Cosa mostra |
+| Block | What it shows |
 |---|---|
-| `ui.title(testo)`, `ui.text(testo, mono)` | Un titolo, un paragrafo; `mono=True` tiene le colonne |
-| `ui.value(etichetta, valore, unit, detail, level)` | Un numero o una parola in grande |
-| `ui.bar(etichetta, percento, detail, level)` | Una barra da 0 a 100 |
-| `ui.items([ui.item(titolo, detail, level, buttons)], empty)` | Un elenco, con pulsanti su ogni riga |
-| `ui.button(etichetta, azione, value, confirm)` | Un pulsante; `confirm` è la domanda da fare prima |
-| `ui.field(id, etichetta, value, hint, secret)` | Un campo di testo |
-| `ui.switch(etichetta, azione, on, detail)` | Un interruttore |
-| `ui.choice(etichetta, azione, value, options)` | Una scelta tra più valori |
+| `ui.title(text)`, `ui.text(text, mono)` | A title, a paragraph; `mono=True` keeps the columns |
+| `ui.value(label, value, unit, detail, level)` | A large number or word |
+| `ui.bar(label, percent, detail, level)` | A bar from 0 to 100 |
+| `ui.items([ui.item(title, detail, level, buttons)], empty)` | A list, with buttons on every row |
+| `ui.button(label, action, value, confirm)` | A button; `confirm` is the question to ask first |
+| `ui.field(id, label, value, hint, secret)` | A text field |
+| `ui.switch(label, action, on, detail)` | A switch |
+| `ui.choice(label, action, value, options)` | A choice between several values |
 
-Cinque blocchi più ricchi chiedono i dati ai percorsi del modulo, che stanno sotto `/m/<id>`:
+Five richer blocks ask for their data at the paths of the module, which are under `/m/<id>`:
 
-| Blocco | Percorsi da offrire con `ctx.get` e `ctx.post` |
+| Block | Paths to offer with `ctx.get` and `ctx.post` |
 |---|---|
 | `ui.stats()` | `GET /stats` |
 | `ui.media()` | `GET /status`, `GET /art`, `POST /command` |
-| `ui.notifications()` | `GET /list`, e `POST /dismiss` per eliminarle |
+| `ui.notifications()` | `GET /list`, and `POST /dismiss` to delete them |
 | `ui.terminal()` | `GET /ssh` |
-| `ui.files()` | Gli stessi del modulo File |
+| `ui.files()` | The same as the Files module |
 
-Il formato delle risposte si vede nei moduli del catalogo. Se la pagina non cambia mai, a `ctx.page` si può dare direttamente l'elenco dei blocchi.
+The format of the answers can be seen in the modules of the catalog. If the page never changes, `ctx.page` can be given the list of blocks directly.
 
-`level` può essere `"warn"` o `"bad"`. I blocchi che l'app non conosce vengono ignorati.
+`level` can be `"warn"` or `"bad"`. Blocks the app does not know are ignored.
 
-#### Le azioni
+#### The actions
 
-Un'azione è `funzione(value, fields)`:
+An action is `function(value, fields)`:
 
-- **`value`:** quello del pulsante, `True`/`False` per un interruttore, il valore scelto per una scelta.
-- **`fields`:** il testo dei campi della pagina, per id.
-- **Risultato:** un testo da mostrare, oppure niente. Poi la pagina si aggiorna da sola.
-- **Errore:** `raise ui.Problem("Cosa non va")`.
+- **`value`:** the one of the button, `True`/`False` for a switch, the chosen value for a choice.
+- **`fields`:** the text of the fields of the page, by id.
+- **Result:** a text to show, or nothing. Then the page refreshes by itself.
+- **Error:** `raise ui.Problem("What is wrong")`.
 
-`value` e `fields` arrivano dalla rete: controllali prima di usarli, e non passarli mai a una shell.
+`value` and `fields` come from the network: check them before using them, and never pass them to a shell.
 
-#### Impostazioni solo dal dispositivo
+#### Settings only from the device
 
-Ciò che non deve poter cambiare chi è collegato va in una pagina a parte:
+What those who connect must not be able to change goes in a separate page:
 
 ```python
 def setup(ctx):
     ctx.page(page)
-    ctx.settings(settings, add=add, remove=remove)    # una pagina come l'altra, con le sue azioni
+    ctx.settings(settings, add=add, remove=remove)    # a page like the other, with its own actions
 ```
 
-In `module.json` serve `"settings": true`. Si apre con **Imposta**, in **Questo dispositivo** > **Moduli**, dal menu dei server o con `homelhub-agent settings mio_modulo`. Dalla rete non si raggiunge.
+`module.json` needs `"settings": true`. It opens with **Set up**, in **This device** > **Modules**, from the menu of servers or with `homelhub-agent settings my_module`. It cannot be reached from the network.
 
-Gira in un processo a parte: salva le scelte in `ctx.data` e rileggile dalla pagina normale. L'esempio è il modulo `commands`.
+It runs in a separate process: save the choices in `ctx.data` and read them again from the normal page. The example is the `commands` module.
 
-#### Altro
+#### More
 
-- **File:** `ctx.data` è una cartella solo tua, che resta quando il modulo si aggiorna.
-- **Lavori continui:** `ctx.background(funzione)` la fa girare finché l'agent è acceso.
-- **Più file:** `from . import altro` importa `altro.py` dalla stessa cartella.
-- **Tempi:** la pagina deve rispondere entro 10 secondi, un'azione entro 30. Più richieste possono arrivare insieme.
-- **Librerie:** l'agent usa solo quelle già presenti. Se ne manca una, il modulo risulta in errore e gli altri continuano.
+- **Files:** `ctx.data` is a folder of your own, which stays when the module is updated.
+- **Continuous work:** `ctx.background(function)` keeps it running as long as the agent is on.
+- **More files:** `from . import other` imports `other.py` from the same folder.
+- **Times:** the page must answer within 10 seconds, an action within 30. Several requests can arrive together.
+- **Libraries:** the agent uses only the ones already there. If one is missing, the module is marked as failed and the others go on.
+- **Languages:** `language()` from `homelhub_agent.i18n` tells the one of whoever is asking, for example `"it"`.
 
-Gli esempi completi sono i moduli del [catalogo](agent/homelhub_agent/catalog): `wake` è il più semplice, `services` e `processes` hanno elenchi con pulsanti.
+The complete examples are the modules of the [catalog](agent/homelhub_agent/catalog): `wake` is the simplest, `services` and `processes` have lists with buttons.
 
-#### Darlo ad altri
+#### Giving it to others
 
-Comprimi la cartella in uno zip. Chi lo riceve lo aggiunge da **Questo dispositivo** > **Moduli** > **Da un file zip**, oppure con `homelhub-agent add file.zip`. Aggiungerlo di nuovo lo aggiorna.
+Compress the folder into a zip. Whoever receives it adds it from **This device** > **Modules** > **From a zip file**, or with `homelhub-agent add file.zip`. Adding it again updates it.
 
-#### Metterlo nel marketplace
+#### Putting it in the marketplace
 
-Copia la cartella in `agent/homelhub_agent/catalog/` e compila anche le voci facoltative. Per consigliarlo a telefoni, PC o server aggiungi l'id in `profiles.json`. Arriva con la versione successiva dell'app; chi l'ha installato dal marketplace riceve da solo anche gli aggiornamenti.
+Copy the folder to `agent/homelhub_agent/catalog/` and fill in the optional entries too. To recommend it for phones, PCs or servers add its id to `profiles.json`. It arrives with the next version of the app; whoever installed it from the marketplace also gets its updates automatically.
 
 </details>
 
-## Sviluppo
+## Development
 
 ```sh
-cd app && flutter run -d linux                               # l'app, in prova
-cd app && flutter analyze && flutter test                    # controlli dell'app
+cd app && flutter run -d linux                               # try the app
+cd app && flutter analyze && flutter test                    # checks of the app
 python3 -m venv agent/.venv && agent/.venv/bin/pip install -r agent/requirements.txt
-agent/.venv/bin/python -m unittest discover -s agent         # test dell'agent
-cd app && flutter test tool/immagini_readme.dart             # rifà le immagini di questa pagina
-WIN=utente@indirizzo bash build.sh                           # APK, installer e pacchetto per i server
+agent/.venv/bin/python -m unittest discover -s agent         # tests of the agent
+cd app && flutter test tool/readme_images.dart               # makes the images of this page again
+WIN=user@address bash build.sh                               # APK, installer and package for servers
 ```
 
-L'installer di Windows si compila su un PC Windows raggiunto via SSH: vedi i commenti in `build.sh`.
+The Windows installer is built on a Windows PC reached over SSH: see the comments in `build.sh`.
 
-## Licenza
+Texts are written in English in the code, inside `tr('...')` in the app and `t("...")` in the agent. The Italian ones are in `app/lib/l10n_it.dart`, `agent/homelhub_agent/lang_it.py` and in the `translations` of every `module.json`. The tests fail if one is missing.
+
+## License
 
 Copyright (C) 2026-2027 Salvo6516
 
-HomeLhub è software libero, con licenza [GNU GPL](LICENSE) versione 3 o, a tua scelta, successiva. Puoi usarlo, modificarlo e ridistribuirlo; se ne distribuisci una versione modificata, devi darne anche il codice con la stessa licenza. È fornito senza alcuna garanzia.
+HomeLhub is free software, under the [GNU GPL](LICENSE) version 3 or, at your option, any later version. You can use it, modify it and redistribute it; if you distribute a modified version, you must also provide its code under the same license. It comes without any warranty.
 
-Permesso aggiuntivo (articolo 7 della GPL): puoi combinare HomeLhub con ML Kit di Google, usata su Android per leggere i codici QR, e distribuire il risultato.
+Additional permission (section 7 of the GPL): you may combine HomeLhub with Google's ML Kit, used on Android to read QR codes, and distribute the result.
 
-I caratteri in `app/fonts/` hanno la loro licenza, la SIL Open Font License. Quelle delle librerie dell'app sono in **Impostazioni** > **Licenze**.
+The fonts in `app/fonts/` have their own license, the SIL Open Font License. Those of the libraries of the app are in **Settings** > **Licenses**.

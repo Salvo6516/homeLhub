@@ -1,4 +1,4 @@
-"""I programmi che usano piu' processore o memoria. Si chiudono solo quelli dello stesso utente dell'agent."""
+"""The programs that use the most processor or memory. Only those of the same user as the agent can be closed."""
 import getpass
 import os
 import time
@@ -6,16 +6,17 @@ import time
 import psutil
 
 from homelhub_agent import ui
+from homelhub_agent.i18n import t
 
 SHOWN = 15
 CORES = psutil.cpu_count() or 1
 _by = "cpu"
-_seen = {}          # (pid, avvio) -> Process: la CPU si misura tra una lettura e l'altra
+_seen = {}          # (pid, start) -> Process: the CPU is measured between one reading and the next
 _read = (0.0, [])
 
 
 def _mine():
-    """Il nome del proprio utente come lo scrive psutil."""
+    """The name of our own user as psutil writes it."""
     try:
         return psutil.Process().username()
     except psutil.Error:
@@ -26,7 +27,7 @@ ME = _mine()
 
 
 def untouchable():
-    """L'agent e chi lo ha avviato: chiudendoli da qui non si potrebbe piu' tornare indietro."""
+    """The agent and whoever started it: closing them from here there would be no way back."""
     try:
         return {os.getpid(), *(p.pid for p in psutil.Process().parents())}
     except psutil.Error:
@@ -34,7 +35,7 @@ def untouchable():
 
 
 def read():
-    """[(processo, nome, utente, cpu, memoria)]. Piu' app aperte fanno una sola lettura."""
+    """[(process, name, user, cpu, memory)]. Several open apps do a single reading."""
     global _seen, _read
     if time.monotonic() - _read[0] < 1.5:
         return _read[1]
@@ -44,10 +45,10 @@ def read():
             key = (p.pid, p.create_time())
             p = _seen.get(key, p)
             with p.oneshot():
-                cpu = p.cpu_percent() / CORES       # la prima volta e' 0
+                cpu = p.cpu_percent() / CORES       # the first time it is 0
                 rows.append((p, p.name(), p.username(), cpu, p.memory_info().rss))
             now[key] = p
-        except (psutil.Error, OSError):             # finito nel frattempo, o protetto
+        except (psutil.Error, OSError):             # ended in the meantime, or protected
             continue
     if not _seen and rows:
         _seen = now
@@ -69,9 +70,9 @@ def page():
         can = user == ME and p.pid not in keep
         found.append(ui.item(
             name, f"{cpu:.1f}% CPU · {size(memory)}".replace(".", ",") + ("" if user == ME else f" · {user.rpartition(chr(92))[2]}"),
-            buttons=[ui.button("Chiudi", "close", [p.pid, p.create_time()],
-                               confirm=f"Chiudere {name}? Ciò che non è salvato va perso.")] if can else ()))
-    return [ui.choice("In ordine di", "sort", _by, {"cpu": "Processore", "memory": "Memoria"}), ui.items(found)]
+            buttons=[ui.button(t("Close"), "close", [p.pid, p.create_time()],
+                               confirm=t("Close {name}? What is not saved gets lost.", name=name))] if can else ()))
+    return [ui.choice(t("Sorted by"), "sort", _by, {"cpu": t("Processor"), "memory": t("Memory")}), ui.items(found)]
 
 
 def sort(value, fields):
@@ -81,7 +82,7 @@ def sort(value, fields):
 
 
 def close(value, fields):
-    """value: numero e ora di avvio. Il numero da solo non basta: puo' essere gia' di un altro programma."""
+    """value: number and start time. The number alone is not enough: it may already belong to another program."""
     global _read
     try:
         pid, born = int(value[0]), float(value[1])
@@ -90,21 +91,21 @@ def close(value, fields):
             raise psutil.NoSuchProcess(pid)
         name = p.name()
         if p.username() != ME or pid in untouchable():
-            raise ui.Problem(f"{name} non si può chiudere da qui")
+            raise ui.Problem(t("{name} cannot be closed from here", name=name))
         p.terminate()
         try:
             p.wait(3)
         except psutil.TimeoutExpired:
-            return f"{name} non si è ancora chiuso: forse chiede di salvare"
+            return t("{name} has not closed yet: maybe it is asking to save", name=name)
     except (TypeError, ValueError, IndexError):
-        raise ui.Problem("Programma non valido")
+        raise ui.Problem(t("Invalid program"))
     except psutil.NoSuchProcess:
-        raise ui.Problem("Questo programma è già chiuso")
+        raise ui.Problem(t("This program is already closed"))
     except psutil.AccessDenied:
-        raise ui.Problem("Il sistema non permette di chiuderlo")
+        raise ui.Problem(t("The system does not allow closing it"))
     finally:
         _read = (0.0, [])
-    return f"{name} chiuso"
+    return t("{name} closed", name=name)
 
 
 def setup(ctx):

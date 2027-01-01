@@ -1,4 +1,4 @@
-"""Cose che dipendono dal sistema, usate da piu' moduli."""
+"""Things that depend on the system, used by more than one module."""
 import asyncio
 import functools
 import hashlib
@@ -9,13 +9,13 @@ from pathlib import Path
 
 SYSTEM = "android" if hasattr(sys, "getandroidapilevel") else platform.system().lower()
 
-# Senza una console propria (pythonw), ogni programma lanciato ne aprirebbe una sullo schermo.
+# Without a console of its own (pythonw), every program launched would open one on the screen.
 QUIET = {"creationflags": 0x08000000} if SYSTEM == "windows" else {}
 
 
 @functools.cache
 def build():
-    """Cambia con ogni modifica al codice: l'app riconosce un agent rimasto alla versione di prima."""
+    """Changes with every change to the code: the app recognizes an agent left at the earlier version."""
     here = Path(__file__).parent
     h = hashlib.sha256()
     for f in sorted(p for p in here.rglob("*") if p.suffix in (".py", ".json")):
@@ -23,17 +23,17 @@ def build():
     return h.hexdigest()[:12]
 
 
-# Le librerie di Windows sono asincrone e vogliono sempre lo stesso ciclo: gira nel thread principale (core.serve).
+# The Windows libraries are asynchronous and always want the same loop: it runs in the main thread (core.serve).
 loop = asyncio.new_event_loop()
 
 
 def wait(coro, timeout=20):
-    """Esegue una coroutine da un thread del server e ne aspetta il risultato."""
+    """Runs a coroutine from a thread of the server and waits for its result."""
     return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout)
 
 
 def session_env():
-    """Il servizio systemd non ha la sessione utente: servono bus D-Bus e socket audio dell'utente."""
+    """The systemd service does not have the session of the user: it needs the user's D-Bus bus and audio socket."""
     env = dict(os.environ)
     env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
     env.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path={env['XDG_RUNTIME_DIR']}/bus")

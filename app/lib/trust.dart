@@ -1,9 +1,10 @@
-// Prima di mandare il token a un indirizzo nuovo: chi c'e' dall'altra parte?
+// Before sending the token to a new address: who is on the other side?
 import 'dart:async';
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'connection.dart';
 import 'devices.dart';
+import 'l10n.dart';
 import 'palette.dart';
 import 'ui/theme.dart';
 
@@ -14,15 +15,15 @@ Future<bool> _ask(BuildContext context, String title, Widget content, String yes
         title: Text(title),
         content: SingleChildScrollView(child: content),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annulla')),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Cancel'))),
           TextButton(onPressed: () => Navigator.pop(c, true), child: Text(yes)),
         ],
       ),
     ) ??
     false;
 
-/// Il dispositivo con la connessione verificata, o null se l'utente rinuncia.
-/// [expected] e' l'impronta letta dal codice QR, [probe] si sostituisce nei test.
+/// The device with its connection verified, or null if the user gives up.
+/// [expected] is the fingerprint read from the QR code, [probe] is replaced in the tests.
 Future<Device?> establish(BuildContext context, Device d,
     {String? expected, Future<Probe> Function(String, int) probe = Probe.at}) async {
   final Probe found;
@@ -33,10 +34,11 @@ Future<Device?> establish(BuildContext context, Device d,
     if (!context.mounted) return null;
     final ok = await _ask(
         context,
-        'Non risponde',
-        Text('A ${d.host}, porta ${d.port}, non risponde nessuno. Controlla che l\'agent sia acceso e che '
-            'questo dispositivo sia sulla stessa rete.\n\nPuoi salvarlo comunque: quando risponderà dovrai confermarlo.'),
-        'Salva comunque');
+        tr('No answer'),
+        Text(tr(
+            'Nobody answers at {host}, port {port}. Check that the agent is on and that this device is on the '
+            'same network.\n\nYou can save it anyway: when it answers you will have to confirm it.', {'host': d.host, 'port': d.port})),
+        tr('Save anyway'));
     if (!ok) return null;
     return expected != null
         ? d.withConnection(secure: true, fingerprint: expected)
@@ -48,49 +50,55 @@ Future<Device?> establish(BuildContext context, Device d,
   final known = expected ?? d.fingerprint;
   if (!found.secure) {
     if (known != null) {
-      await _refuse(context, 'Questo dispositivo dovrebbe avere una connessione cifrata, ma a '
-          '${d.host} risponde qualcosa che non la usa. Il token non è stato inviato.');
+      await _refuse(context, tr(
+          'This device should have an encrypted connection, but what answers at {host} does not use one. The '
+          'token was not sent.', {'host': d.host}));
       return null;
     }
     final ok = await _ask(
         context,
-        'Connessione non cifrata',
-        const Text("Questo agent non cifra: token, file e notifiche viaggiano in chiaro.\n\nVa bene solo se la rete "
-            "è già cifrata, per esempio con Tailscale o WireGuard. Altrimenti aggiorna l'agent."),
-        'Continua');
+        tr('Connection not encrypted'),
+        Text(tr(
+            'This agent does not encrypt: token, files and notifications travel in the clear.\n\nThat is fine '
+            'only if the network is already encrypted, for example with Tailscale or WireGuard. Otherwise update '
+            'the agent.')),
+        tr('Continue'));
     return ok ? d.withConnection(secure: false) : null;
   }
   final fp = found.fingerprint;
   if (fp == null || fp == known) return d.withConnection(secure: true, fingerprint: fp);
   if (expected != null) {
-    await _refuse(context, "L'impronta non è quella del codice QR: a ${d.host} risponde un altro dispositivo, "
-        'oppure il codice è vecchio. Il token non è stato inviato.');
+    await _refuse(context, tr(
+        'The fingerprint is not the one in the QR code: another device answers at {host}, or the code is old. '
+        'The token was not sent.', {'host': d.host}));
     return null;
   }
   final changed = d.fingerprint != null, p = context.pal;
   final ok = await _ask(
       context,
-      changed ? 'Identità cambiata' : 'È il tuo dispositivo?',
+      changed ? tr('Identity changed') : tr('Is it your device?'),
       Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(changed
-            ? "L'impronta non è più quella salvata. È normale solo se hai reinstallato l'agent o rifatto il certificato."
-            : 'La connessione è cifrata. Confronta questa impronta con quella che vedi sul dispositivo:'),
+            ? tr(
+                'The fingerprint is no longer the saved one. This is normal only if you reinstalled the agent or '
+                'made the certificate again.')
+            : tr('The connection is encrypted. Compare this fingerprint with the one you see on the device:')),
         const SizedBox(height: 14),
         FittedBox(
             fit: BoxFit.scaleDown,
             child: SelectableText(prettyFingerprint(fp), style: typed(18, color: p.ink))),
         const SizedBox(height: 14),
-        const Text("Sul dispositivo la mostra il comando «qr» dell'agent. Se è diversa, annulla."),
+        Text(tr('On the device the “qr” command of the agent shows it. If it is different, cancel.')),
       ]),
-      'È uguale');
+      tr('It matches'));
   return ok ? d.withConnection(secure: true, fingerprint: fp) : null;
 }
 
 Future<void> _refuse(BuildContext context, String text) => showDialog<void>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('Non mi collego'),
+        title: Text(tr('Do not connect')),
         content: Text(text),
-        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Chiudi'))],
+        actions: [TextButton(onPressed: () => Navigator.pop(c), child: Text(tr('Close')))],
       ),
     );

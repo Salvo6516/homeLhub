@@ -1,4 +1,4 @@
-"""Statistiche di un telefono Android. Alcune letture le nega Android: restano nulle."""
+"""Statistics of an Android phone. Some readings are denied by Android: they stay null."""
 import glob
 import os
 import re
@@ -9,7 +9,7 @@ from homelhub_agent import androidos, ui
 from .cpuidle import Reader
 
 
-# ---------------------------------------------------------------- utilita'
+# ---------------------------------------------------------------- utilities
 def read(path):
     try:
         with open(path) as f:
@@ -33,7 +33,7 @@ def _cpu_sampler():
         time.sleep(1.5 if cores else 5)
 
 
-# ---------------------------------------------------------------- batteria / temperatura
+# ---------------------------------------------------------------- battery / temperature
 def battery_info():
     b = androidos.battery()
     if not b:
@@ -69,7 +69,7 @@ def cpu_temp():
     if best is not None:
         return best
     b = androidos.battery()
-    return b.get("temperature") if b else None   # ripiego: temperatura batteria
+    return b.get("temperature") if b else None   # fallback: battery temperature
 
 
 def cpu_freq_mhz():
@@ -82,7 +82,7 @@ def cpu_freq_mhz():
     return round(max(vals)) or None if vals else None
 
 
-# ---------------------------------------------------------------- sezioni del JSON
+# ---------------------------------------------------------------- sections of the JSON
 def cpu_info():
     with _cpu_lock:
         total, cores, estimated = _cpu["total"], list(_cpu["cores"]), _cpu["estimated"]

@@ -1,9 +1,10 @@
-// Moduli installati e Marketplace: la stessa pagina per questo dispositivo e per gli altri.
+// Installed modules and Marketplace: the same page for this device and for the others.
 import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'devices.dart';
 import 'file_tools.dart' show confirm;
+import 'l10n.dart';
 import 'local_agent.dart';
 import 'module_page.dart';
 import 'palette.dart';
@@ -11,7 +12,7 @@ import 'ui/icons.dart';
 import 'ui/kit.dart';
 import 'ui/theme.dart';
 
-/// Un modulo come lo racconta l'agent (Module.describe in loader.py).
+/// A module as the agent describes it (Module.describe in loader.py).
 class ModuleInfo {
   ModuleInfo(this.j);
   final Map j;
@@ -23,24 +24,24 @@ class ModuleInfo {
   String get description => _s('description');
   String get details => _s('details');
   String get version => _s('version');
-  String get category => _s('category').isEmpty ? 'Altro' : _s('category');
-  String get author => _s('author').isNotEmpty ? _s('author') : custom ? 'autore sconosciuto' : 'HomeLhub';
+  String get category => _s('category').isEmpty ? tr('Other') : _s('category');
+  String get author => _s('author').isNotEmpty ? _s('author') : custom ? tr('unknown author') : 'HomeLhub';
   List<String> get can => _l('can');
   List<String> get needs => _l('needs');
   List<String> get systems => _l('systems');
   bool get installed => j['installed'] == true;
-  bool get custom => j['custom'] == true; // non viene dal catalogo, o e' stato modificato
-  bool get settings => j['settings'] == true; // ha qualcosa che si decide solo dal dispositivo
+  bool get custom => j['custom'] == true; // it does not come from the catalog, or it was modified
+  bool get settings => j['settings'] == true; // it has something that is decided only on the device
   bool get hasData => j['data'] == true;
   bool get hasPage => j['page'] is List || j['page'] == true;
   String get state => _s('state');
-  bool get on => state == 'on' || state == 'error'; // in errore: acceso, ma non parte
+  bool get on => state == 'on' || state == 'error'; // in error: on, but it does not start
   String? get error => j['error'] as String?;
-  String? get why => j['why'] as String?; // perche' qui non funziona
+  String? get why => j['why'] as String?; // why it does not work here
 
   String get word => !installed
       ? ''
-      : switch (state) { 'on' => 'acceso', 'error' => 'errore', 'unsupported' => 'non adatto', _ => 'spento' };
+      : switch (state) { 'on' => tr('on'), 'error' => tr('error'), 'unsupported' => tr('not suitable'), _ => tr('off') };
 
   bool matches(String query) {
     final text = '$name $description $details $category'.toLowerCase();
@@ -50,7 +51,7 @@ class ModuleInfo {
 
 typedef Listing = ({List<ModuleInfo> modules, bool remoteInstall});
 
-/// Chi elenca i moduli ed esegue i comandi: on, off, install, uninstall.
+/// Lists the modules and runs the commands: on, off, install, uninstall.
 abstract interface class ModuleSource {
   String get name;
   bool get local;
@@ -63,7 +64,7 @@ Listing _listing(Map<String, dynamic> r, {bool? remote}) => (
       remoteInstall: remote ?? r['remote_install'] == true
     );
 
-/// Un altro dispositivo, o questo visto dalla sua casa.
+/// Another device, or this one seen from its own home.
 class RemoteModules implements ModuleSource {
   RemoteModules(this.store, this.device);
   final DeviceStore store;
@@ -107,16 +108,17 @@ class LocalModules implements ModuleSource {
   }
 }
 
-const _warning = 'È un programma: può leggere e modificare tutto ciò che puoi tu su questo dispositivo. '
-    'Accendilo solo se sai da dove viene.';
+String get _warning => tr(
+    'It is a program: it can read and change everything you can on this device. Turn it on only if you know '
+    'where it comes from.');
 
 class ModulesView extends StatefulWidget {
   const ModulesView({super.key, required this.source, this.onOpen, this.onSettings, this.top, this.bottom});
   final ModuleSource source;
   final void Function(String id)? onOpen;
   final void Function(ModuleInfo m)? onSettings;
-  final Widget? top; // sopra le due schede
-  final Widget? bottom; // in fondo agli installati
+  final Widget? top; // above the two tabs
+  final Widget? bottom; // below the installed ones
   @override
   State<ModulesView> createState() => ModulesViewState();
 }
@@ -143,7 +145,7 @@ class ModulesViewState extends State<ModulesView> {
 
   Future<void> reload() => _ask(widget.source.list);
 
-  /// Un comando non riuscito si racconta in basso e lascia l'elenco com'e'.
+  /// A failed command is reported at the bottom and leaves the list as it is.
   Future<bool> _ask(Future<Listing> Function() request) async {
     if (_busy) return false;
     setState(() => _busy = true);
@@ -170,10 +172,10 @@ class ModulesViewState extends State<ModulesView> {
   Future<void> _act(ModuleInfo m, String action) async {
     final name = widget.source.name;
     var data = false;
-    if (action == 'on' && m.custom && !await confirm(context, 'Accendere ${m.name}?', _warning, 'Accendi')) return;
+    if (action == 'on' && m.custom && !await confirm(context, tr('Turn on {name}?', {'name': m.name}), _warning, tr('Turn on'))) return;
     if (!mounted) return;
     if (action == 'off' && !widget.source.local &&
-        !await confirm(context, 'Spegnere ${m.name}?', 'Sparisce per tutti quelli che usano $name.', 'Spegni')) {
+        !await confirm(context, tr('Turn off {name}?', {'name': m.name}), tr('It disappears for everyone who uses {name}.', {'name': name}), tr('Turn off'))) {
       return;
     }
     if (action == 'uninstall') {
@@ -181,14 +183,17 @@ class ModulesViewState extends State<ModulesView> {
       final answer = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
-          title: Text('Disinstallare ${m.name}?'),
-          content: Text('Sparisce per tutti quelli che usano $name.'
-              '${m.hasData ? ' I dati che ha salvato possono restare, se pensi di reinstallarlo.' : ''}'
-              '${m.custom ? ' Non è nel marketplace: per riaverlo servirà la cartella o il file zip.' : ''}'),
+          title: Text(tr('Uninstall {name}?', {'name': m.name})),
+          content: Text([
+            tr('It disappears for everyone who uses {name}.', {'name': name}),
+            if (m.hasData) tr('The data it saved can stay, if you think you will reinstall it.'),
+            if (m.custom)
+              tr('It is not in the marketplace: to have it back you will need the folder or the zip file.'),
+          ].join(' ')),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(c), child: const Text('Annulla')),
-            if (m.hasData) TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Cancella anche i dati')),
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Disinstalla')),
+            TextButton(onPressed: () => Navigator.pop(c), child: Text(tr('Cancel'))),
+            if (m.hasData) TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('Delete its data too'))),
+            TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Uninstall'))),
           ],
         ),
       );
@@ -198,7 +203,7 @@ class ModulesViewState extends State<ModulesView> {
     if (!mounted) return;
     final done = await _ask(() => widget.source.act(m.id, action, data: data));
     if (!done || !mounted) return;
-    // La scheda resta aperta: un modulo appena installato si vede li', acceso.
+    // The sheet stays open: a module just installed is seen there, turned on.
     if (action == 'install') setState(() => _market = false);
     if (action == 'uninstall') setState(() => _picked = null);
   }
@@ -215,7 +220,7 @@ class ModulesViewState extends State<ModulesView> {
       for (final m in all)
         if ((_category == null || m.category == _category) && m.matches(_query.trim())) m
     ];
-    // Prima cio' che si puo' installare, poi cio' che c'e' gia', in fondo cio' che qui non funziona.
+    // First what can be installed, then what is already here, at the bottom what does not work here.
     int rank(ModuleInfo m) => m.installed ? 1 : m.why != null ? 2 : 0;
     return [for (var r = 0; r < 3; r++) ...found.where((m) => rank(m) == r)];
   }
@@ -231,10 +236,10 @@ class ModulesViewState extends State<ModulesView> {
       TextField(
           controller: _search,
           onChanged: (v) => setState(() => _query = v),
-          decoration: const InputDecoration(labelText: 'Cerca un modulo')),
+          decoration: InputDecoration(labelText: tr('Search a module'))),
       const SizedBox(height: 10),
       Wrap(spacing: 8, runSpacing: 6, children: [
-        ChoiceChip(label: const Text('Tutti'), selected: _category == null, onSelected: (_) => setState(() => _category = null)),
+        ChoiceChip(label: Text(tr('All')), selected: _category == null, onSelected: (_) => setState(() => _category = null)),
         for (final c in categories)
           ChoiceChip(label: Text(c), selected: _category == c, onSelected: (_) => setState(() => _category = _category == c ? null : c)),
       ]),
@@ -243,7 +248,7 @@ class ModulesViewState extends State<ModulesView> {
 
   Widget _row(ModuleInfo m, {required bool selected}) {
     final p = context.pal, back = selected ? p.high : p.bg, ink = p.legible(p.ink, from: back), dim = p.legible(p.dim, from: back);
-    final word = m.why != null ? 'non adatto' : _market && m.installed ? 'installato' : m.word;
+    final word = m.why != null ? tr('not suitable') : _market && m.installed ? tr('installed') : m.word;
     return Semantics(
       button: true,
       selected: selected,
@@ -277,8 +282,8 @@ class ModulesViewState extends State<ModulesView> {
         padding: const EdgeInsets.fromLTRB(14, 16, 14, 14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Wrap(spacing: 10, runSpacing: 8, children: [
-            _tab('Installati', !_market, () => _show(false)),
-            _tab('Marketplace', _market, () => _show(true)),
+            _tab(tr('Installed'), !_market, () => _show(false)),
+            _tab(tr('Marketplace'), _market, () => _show(true)),
           ]),
           if (_market && _all != null) ..._filters(),
         ]),
@@ -289,7 +294,7 @@ class ModulesViewState extends State<ModulesView> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(_error!, style: TextStyle(color: p.legible(p.bad))),
             const SizedBox(height: 10),
-            OutlinedButton(onPressed: _busy ? null : reload, child: const Text('Riprova')),
+            OutlinedButton(onPressed: _busy ? null : reload, child: Text(tr('Try again'))),
           ]),
         ),
       if (_busy) const LinearProgressIndicator() else const SizedBox(height: 4),
@@ -298,7 +303,7 @@ class ModulesViewState extends State<ModulesView> {
       if (_all != null && shown.isEmpty)
         Padding(
             padding: const EdgeInsets.all(14),
-            child: Text(_market ? 'Nessun modulo trovato.' : 'Ancora nessun modulo. Li trovi nel marketplace.')),
+            child: Text(_market ? tr('No module found.') : tr('No modules yet. You will find them in the marketplace.'))),
       if (!_market && _all != null) ?widget.bottom,
     ];
   }
@@ -319,7 +324,7 @@ class ModulesViewState extends State<ModulesView> {
       color: p.bg,
       child: LayoutBuilder(builder: (context, box) {
         if (box.maxWidth >= 760) {
-          // Largo: elenco da una parte, il modulo scelto dall'altra.
+          // Wide: list on one side, the chosen module on the other.
           final shown = _shown, one = shown.where((m) => m.id == _picked).firstOrNull ?? shown.firstOrNull;
           return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             SizedBox(
@@ -348,14 +353,14 @@ class ModulesViewState extends State<ModulesView> {
             if (!done) setState(() => _picked = null);
           },
           child: one == null
-              ? ListView(key: const ValueKey('elenco'), primary: false, padding: EdgeInsets.only(bottom: end), children: _list(null))
+              ? ListView(key: const ValueKey('list'), primary: false, padding: EdgeInsets.only(bottom: end), children: _list(null))
               : ListView(key: ValueKey(one.id), primary: false, padding: EdgeInsets.fromLTRB(18, 8, 18, end), children: [
                   Align(
                       alignment: Alignment.centerLeft,
                       child: TextButton(
                           style: TextButton.styleFrom(padding: const EdgeInsets.only(right: 14)),
                           onPressed: () => setState(() => _picked = null),
-                          child: Text(_market ? '< marketplace' : '< installati', style: typed(18, color: p.ink)))),
+                          child: Text(_market ? tr('< marketplace') : tr('< installed'), style: typed(18, color: p.ink)))),
                   const SizedBox(height: 8),
                   if (_busy) const LinearProgressIndicator() else const SizedBox(height: 4),
                   _detail(one),
@@ -366,7 +371,7 @@ class ModulesViewState extends State<ModulesView> {
   }
 }
 
-/// La scheda di un modulo.
+/// The sheet of a module.
 class _Detail extends StatelessWidget {
   const _Detail(
       {required this.module, required this.source, required this.canInstall, required this.busy, this.onOpen, this.onSettings,
@@ -380,51 +385,54 @@ class _Detail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal, m = module;
-    final mine = source.local || !m.custom; // si puo' comandare da qui?
+    final mine = source.local || !m.custom; // can it be controlled from here?
     Widget heading(String t) => Padding(
         padding: const EdgeInsets.only(top: 22, bottom: 6),
         child: Semantics(header: true, child: Text(t, style: typed(19, color: p.ink))));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Semantics(header: true, child: Text(m.name, style: typed(34, color: p.ink))),
       const SizedBox(height: 4),
-      Text([m.category, if (m.version.isNotEmpty) 'versione ${m.version}', 'di ${m.author}'].join(' · '),
+      Text([m.category, if (m.version.isNotEmpty) tr('version {version}', {'version': m.version}), tr('by {author}', {'author': m.author})].join(' · '),
           style: TextStyle(color: p.legible(p.dim))),
       const SizedBox(height: 14),
       Text(m.description, style: typed(18, color: p.ink, bold: false)),
       if (m.details.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text(m.details)),
       const SizedBox(height: 18),
       if (m.why != null)
-        Text('Qui non può funzionare. ${m.why}.', style: TextStyle(color: p.legible(p.bad)))
+        Text(tr('It cannot work here. {why}.', {'why': m.why}), style: TextStyle(color: p.legible(p.bad)))
       else if (m.error != null)
-        Text('Non è partito. ${m.error}', style: TextStyle(color: p.legible(p.bad))),
+        Text(tr('It did not start. {error}', {'error': m.error}), style: TextStyle(color: p.legible(p.bad))),
       if (!m.installed && m.why == null)
         canInstall
             ? Align(
                 alignment: Alignment.centerLeft,
-                child: FilledButton(onPressed: busy ? null : () => onAct('install'), child: const Text('Installa')))
-            : Text('Da qui non puoi installarlo: ${source.name} non lo permette. Per cambiare idea, su quel dispositivo apri Moduli e '
-                'accendi «Installare a distanza».'),
+                child: FilledButton(onPressed: busy ? null : () => onAct('install'), child: Text(tr('Install'))))
+            : Text(tr(
+                'You cannot install it from here: {name} does not allow it. To change that, open Modules on that '
+                'device and turn on “Remote install”.', {'name': source.name})),
       if (m.installed) ...[
         if (m.why == null && mine)
           ToggleRow(
-              title: 'Acceso',
-              detail: 'Da spento sparisce dalle app, ma resta installato',
+              title: tr('On'),
+              detail: tr('When off it disappears from the apps, but stays installed'),
               value: m.on,
               onChanged: busy ? (_) {} : (v) => onAct(v ? 'on' : 'off')),
-        if (!mine) Text('L\'ha aggiunto chi usa ${source.name}: per sicurezza si gestisce solo da lì. Adesso è ${m.word}.'),
+        if (!mine) Text(tr(
+            'It was added by whoever uses {name}: for safety it is managed only from there. Right now it is '
+            '{word}.', {'name': source.name, 'word': m.word})),
         const SizedBox(height: 12),
         Wrap(spacing: 12, runSpacing: 10, children: [
-          if (onOpen != null && m.state == 'on' && m.hasPage) FilledButton(onPressed: onOpen, child: const Text('Apri')),
+          if (onOpen != null && m.state == 'on' && m.hasPage) FilledButton(onPressed: onOpen, child: Text(tr('Open'))),
           if (onSettings != null && m.state == 'on' && m.settings)
-            FilledButton(onPressed: onSettings, child: const Text('Imposta')),
+            FilledButton(onPressed: onSettings, child: Text(tr('Set up'))),
           if (m.error != null && mine && m.state == 'error')
-            FilledButton(onPressed: busy ? null : () => onAct('on'), child: const Text('Riprova')),
+            FilledButton(onPressed: busy ? null : () => onAct('on'), child: Text(tr('Try again'))),
           if (mine && canInstall)
-            OutlinedButton(onPressed: busy ? null : () => onAct('uninstall'), child: const Text('Disinstalla')),
+            OutlinedButton(onPressed: busy ? null : () => onAct('uninstall'), child: Text(tr('Uninstall'))),
         ]),
       ],
       if (m.can.isNotEmpty) ...[
-        heading('Cosa può fare'),
+        heading(tr('What it can do')),
         for (final x in m.can)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 3),
@@ -435,13 +443,13 @@ class _Detail extends StatelessWidget {
             ]),
           ),
       ],
-      heading('Dove funziona'),
-      Text([m.systems.join(', '), if (m.needs.isNotEmpty) 'Serve ${m.needs.join(', ')}'].join('. ')),
+      heading(tr('Where it works')),
+      Text([m.systems.join(', '), if (m.needs.isNotEmpty) tr('Needs {list}', {'list': m.needs.join(', ')})].join('. ')),
     ]);
   }
 }
 
-/// I moduli di questo dispositivo: gli stessi, piu' cio' che si decide solo da qui.
+/// The modules of this device: the same ones, plus what is decided only from here.
 class ModulesPage extends StatefulWidget {
   const ModulesPage({super.key, required this.agent});
   final LocalAgent agent;
@@ -458,7 +466,7 @@ class _ModulesPageState extends State<ModulesPage> {
       await work();
       await _view.currentState?.reload();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Operazione non riuscita: $e')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Something went wrong: {e}', {'e': e}))));
     }
   }
 
@@ -469,9 +477,11 @@ class _ModulesPageState extends State<ModulesPage> {
 
   Future<void> _remote(bool on) async {
     if (on &&
-        !await confirm(context, 'Installare a distanza?',
-            'Chi ha il codice di questo dispositivo potrà installare e togliere i moduli del marketplace, senza passare da qui.',
-            'Permetti')) {
+        !await confirm(context, tr('Allow remote install?'),
+            tr(
+                'Whoever has the code of this device will be able to install and remove the marketplace modules, '
+                'without coming here.'),
+            tr('Allow'))) {
       return;
     }
     await _run(() => widget.agent.change({'remote_install': on}));
@@ -479,7 +489,7 @@ class _ModulesPageState extends State<ModulesPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Tape('Moduli')),
+        appBar: AppBar(title: Tape(tr('Modules'))),
         body: ModulesView(
           key: _view,
           source: _source,
@@ -495,24 +505,24 @@ class _ModulesPageState extends State<ModulesPage> {
                 padding: const EdgeInsets.fromLTRB(14, 20, 14, 0),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   ToggleRow(
-                      title: 'Installare a distanza',
-                      detail: 'Chi ha il codice può installare e togliere i moduli del marketplace',
+                      title: tr('Remote install'),
+                      detail: tr('Whoever has the code can install and remove the marketplace modules'),
                       value: widget.agent.remoteInstall,
                       onChanged: busy ? (_) {} : _remote),
                   if (Platform.isLinux || Platform.isWindows) ...[
                     const SizedBox(height: 18),
-                    Text('Aggiungi un modulo tuo', style: typed(19, color: context.pal.ink)),
+                    Text(tr('Add a module of your own'), style: typed(19, color: context.pal.ink)),
                     const SizedBox(height: 4),
-                    const Text('Scritto da te o da altri. Resta spento finché non lo accendi qui.'),
+                    Text(tr('Written by you or by others. It stays off until you turn it on here.')),
                     const SizedBox(height: 12),
                     Wrap(spacing: 12, runSpacing: 10, children: [
-                      OutlinedButton(onPressed: busy ? null : () => _add(getDirectoryPath), child: const Text('Da una cartella')),
+                      OutlinedButton(onPressed: busy ? null : () => _add(getDirectoryPath), child: Text(tr('From a folder'))),
                       OutlinedButton(
                           onPressed: busy
                               ? null
                               : () => _add(() async =>
                                   (await openFile(acceptedTypeGroups: const [XTypeGroup(label: 'zip', extensions: ['zip'])]))?.path),
-                          child: const Text('Da un file zip')),
+                          child: Text(tr('From a zip file'))),
                     ]),
                   ],
                 ]),
@@ -523,7 +533,7 @@ class _ModulesPageState extends State<ModulesPage> {
       );
 }
 
-/// Prima volta: che dispositivo e' questo, e cosa puo' fare chi si collega. Torna true quando i moduli sono pronti.
+/// First time: what device this is, and what whoever connects can do. Returns true when the modules are ready.
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key, required this.agent});
   final LocalAgent agent;
@@ -573,7 +583,7 @@ class _ProfilePageState extends State<ProfilePage> {
       await widget.agent.manage(['setup', if (_on.isEmpty) '--none', '--', _profile, for (final m in _modules) if (_on.contains(m.id)) m.id]);
       nav.pop(true);
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Operazione non riuscita: $e')));
+      messenger.showSnackBar(SnackBar(content: Text(tr('Something went wrong: {e}', {'e': e}))));
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -582,23 +592,23 @@ class _ProfilePageState extends State<ProfilePage> {
   Widget build(BuildContext context) {
     final p = context.pal, all = _all;
     return Scaffold(
-      appBar: AppBar(title: const Tape('Cosa condividi')),
+      appBar: AppBar(title: Tape(tr('What to share'))),
       body: ListView(padding: const EdgeInsets.fromLTRB(18, 12, 18, 40), children: [
         if (_error != null) ...[
           Text(_error!, style: TextStyle(color: p.legible(p.bad))),
           const SizedBox(height: 10),
-          OutlinedButton(onPressed: _load, child: const Text('Riprova')),
+          OutlinedButton(onPressed: _load, child: Text(tr('Try again'))),
         ] else if (all == null)
           const LinearProgressIndicator()
         else ...[
-          Text('Che dispositivo è?', style: typed(21, color: p.ink)),
+          Text(tr('What device is it?'), style: typed(21, color: p.ink)),
           const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final e in all.profiles.entries)
               ChoiceChip(label: Text(e.value.name), selected: e.key == _profile, onSelected: (_) => _use(e.key)),
           ]),
           const SizedBox(height: 22),
-          const Text('Questi sono i moduli consigliati. Cambiali come vuoi: gli altri restano nel marketplace.'),
+          Text(tr('These are the recommended modules. Change them as you like: the others stay in the marketplace.')),
           const SizedBox(height: 8),
           for (final m in _modules)
             ToggleRow(
@@ -607,14 +617,14 @@ class _ProfilePageState extends State<ProfilePage> {
                 value: _on.contains(m.id),
                 onChanged: (v) => setState(() => v ? _on.add(m.id) : _on.remove(m.id))),
           const SizedBox(height: 18),
-          FilledButton(onPressed: _busy ? null : _done, child: const Text('Installa e condividi')),
+          FilledButton(onPressed: _busy ? null : _done, child: Text(tr('Install and share'))),
         ],
       ]),
     );
   }
 }
 
-/// Cosa mostrare di un dispositivo in questa app, e in che ordine. Sul dispositivo non cambia nulla.
+/// What to show of a device in this app, and in what order. Nothing changes on the device.
 class ShownPage extends StatelessWidget {
   const ShownPage({super.key, required this.store, required this.id});
   final DeviceStore store;
@@ -632,7 +642,7 @@ class ShownPage extends StatelessWidget {
             try {
               await store.arrange(d, order: order ?? d.order, hidden: hidden ?? d.hidden);
             } catch (e) {
-              messenger.showSnackBar(SnackBar(content: Text('Operazione non riuscita: $e')));
+              messenger.showSnackBar(SnackBar(content: Text(tr('Something went wrong: {e}', {'e': e}))));
             }
           }
 
@@ -643,15 +653,17 @@ class ShownPage extends StatelessWidget {
           }
 
           return Scaffold(
-            appBar: AppBar(title: const Tape('Cosa vuoi vedere')),
+            appBar: AppBar(title: Tape(tr('What you want to see'))),
             body: ListView(padding: const EdgeInsets.fromLTRB(18, 12, 18, 40), children: [
-              Text('I moduli installati su ${d.name}. La scelta vale solo in questa app: il dispositivo resta com\'è.'),
+              Text(tr(
+                  'The modules installed on {name}. The choice applies only to this app: the device stays as it '
+                  'is.', {'name': d.name})),
               const SizedBox(height: 10),
               for (final (i, m) in all.indexed)
                 Row(children: [
-                  IconButton(tooltip: '${m.name} su', onPressed: i == 0 ? null : () => move(i, -1), icon: const Px('up')),
+                  IconButton(tooltip: tr('{name} up', {'name': m.name}), onPressed: i == 0 ? null : () => move(i, -1), icon: const Px('up')),
                   IconButton(
-                      tooltip: '${m.name} giù', onPressed: i == all.length - 1 ? null : () => move(i, 1), icon: const Px('down')),
+                      tooltip: tr('{name} down', {'name': m.name}), onPressed: i == all.length - 1 ? null : () => move(i, 1), icon: const Px('down')),
                   const SizedBox(width: 8),
                   Expanded(
                     child: ToggleRow(
@@ -662,9 +674,9 @@ class ShownPage extends StatelessWidget {
                             save(hidden: [for (final x in d.hidden) if (x != m.id) x, if (!v) m.id])),
                   ),
                 ]),
-              if (all.isEmpty) const Text('Nessun modulo acceso.'),
+              if (all.isEmpty) Text(tr('No module turned on.')),
               const SizedBox(height: 18),
-              FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Fatto')),
+              FilledButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('Done'))),
             ]),
           );
         },

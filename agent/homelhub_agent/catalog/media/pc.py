@@ -1,10 +1,10 @@
 """
-Controlli multimediali dei PC.
+Media controls of PCs.
 
-Linux:   playerctl (MPRIS) per il lettore, wpctl o pactl per il volume di sistema.
-Windows: winsdk (Global System Media Transport Controls) per il lettore, pycaw per il volume.
+Linux:   playerctl (MPRIS) for the player, wpctl or pactl for the system volume.
+Windows: winsdk (Global System Media Transport Controls) for the player, pycaw for the volume.
 
-Il campo "can" dello stato dice all'app quali controlli mostrare.
+The "can" field of the state tells the app which controls to show.
 """
 import asyncio
 import hashlib
@@ -19,6 +19,7 @@ import threading
 
 from homelhub_agent import ui
 from homelhub_agent.core import Data, HttpError
+from homelhub_agent.i18n import t
 from homelhub_agent.system import SYSTEM, session_env, wait
 
 ACTIONS = {"play", "pause", "toggle", "next", "previous", "volume", "mute", "seek"}
@@ -26,28 +27,28 @@ ACTIONS = {"play", "pause", "toggle", "next", "previous", "volume", "mute", "see
 
 def empty(reason=None):
     return {
-        "available": False,          # True = c'e' un lettore attivo
+        "available": False,          # True = there is an active player
         "reason": reason,
         "player": None,
         "state": "none",             # playing | paused | stopped | none
-        "kind": None,                # music | video | None = non si sa
+        "kind": None,                # music | video | None = unknown
         "title": None, "artist": None, "album": None, "art": None,
         "position_s": None, "length_s": None,
         "can": {"play_pause": False, "next": False, "previous": False, "volume": False, "mute": False, "seek": False},
-        "volume_percent": None,      # volume di sistema
+        "volume_percent": None,      # system volume
         "muted": None,
     }
 
 
 MAX_ART = 5 * 1024 * 1024
-KEEP_ART = 6                    # piu' lettori e piu' app: ognuno chiede la sua
-_arts = {}                      # chiave -> (immagine, tipo), dalla piu' vecchia; le sole servite da /art
-_art_urls = {}                  # Linux: (indirizzo, data) -> chiave, per non rileggere ogni volta
+KEEP_ART = 6                    # several players and several apps: each one asks for its own
+_arts = {}                      # key -> (image, type), oldest first; the only ones served by /art
+_art_urls = {}                  # Linux: (address, date) -> key, so as not to read again every time
 _art_lock = threading.Lock()
 
 
 def _shrink(data, kind):
-    """Riduce a 768 px. Senza Pillow, o se l'immagine non si apre, resta l'originale."""
+    """Reduces to 768 px. Without Pillow, or if the image does not open, the original stays."""
     try:
         from PIL import Image
         img = Image.open(io.BytesIO(data))
@@ -60,12 +61,12 @@ def _shrink(data, kind):
 
 
 def _set_art(data):
-    """Accetta solo vere immagini entro il limite. Ritorna la chiave, o None."""
+    """Accepts only real images within the limit. Returns the key, or None."""
     kinds = {b"\xff\xd8\xff": "image/jpeg", b"\x89PNG": "image/png", b"GIF8": "image/gif", b"RIFF": "image/webp"}
     kind = next((v for k, v in kinds.items() if data.startswith(k)), None)
     if not kind or len(data) > MAX_ART:
         return None
-    key = hashlib.sha256(data).hexdigest()[:16]   # dell'originale: si riduce una volta sola
+    key = hashlib.sha256(data).hexdigest()[:16]   # of the original: it is reduced only once
     if not _use_art(key):
         small = _shrink(data, kind)
         with _art_lock:
@@ -76,7 +77,7 @@ def _set_art(data):
 
 
 def _use_art(key):
-    """Se c'e' ancora, la segna come la piu' recente."""
+    """If it is still there, marks it as the most recent."""
     with _art_lock:
         if key not in _arts:
             return False
@@ -85,7 +86,7 @@ def _use_art(key):
 
 
 BROWSERS = ("chrom", "firefox", "308046b0af4a39cb", "brave", "edge", "opera", "vivaldi", "librewolf", "zen",
-            "plasma-browser")           # 308046b0af4a39cb e' il nome con cui Windows chiama Firefox
+            "plasma-browser")           # 308046b0af4a39cb is the name Windows calls Firefox with
 AUDIO_APPS = ("spotify", "rhythmbox", "elisa", "amberol", "strawberry", "clementine", "lollypop", "tidal", "deezer",
               "audacious", "foobar", "aimp", "cmus", "mpd", "ncspot", "plexamp", "cider", "zunemusic")
 VIDEO_APPS = ("totem", "celluloid", "haruna", "smplayer", "kodi", "jellyfin", "plex", "netflix", "clapper", "zunevideo",
@@ -99,7 +100,7 @@ VIDEO_FILES = (".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v", ".mpg", ".mpeg",
 
 
 def kind_of(player, url="", album="", told=None):
-    """Musica o video? Nessuno lo dice con certezza: si va dall'indizio piu' sicuro al piu' debole."""
+    """Music or video? Nobody says it for sure: we go from the safest clue to the weakest."""
     name, parts = (player or "").lower(), urlsplit(url or "")
     host, path = (parts.hostname or "").lower(), parts.path.lower()
     on = lambda sites: any(host == s or host.endswith("." + s) for s in sites)
@@ -107,7 +108,7 @@ def kind_of(player, url="", album="", told=None):
         return "music"
     if on(VIDEO_SITES) or path.endswith(VIDEO_FILES) or told == "video":
         return "video"
-    if any(b in name for b in BROWSERS):        # su Windows dicono "musica" per tutto, quindi non fa testo
+    if any(b in name for b in BROWSERS):        # on Windows they say "music" for everything, so it proves nothing
         return "music" if album else "video"
     if told or any(a in name for a in AUDIO_APPS):
         return told or "music"
@@ -120,7 +121,7 @@ def _lin_players():
 
 
 def _lin_pick(players, wanted):
-    """Quello richiesto, altrimenti chi sta suonando, altrimenti il primo."""
+    """The requested one, otherwise whoever is playing, otherwise the first."""
     if wanted in players:
         return wanted
     playing = (p for p in players if _run(["playerctl", "-p", p, "status"])[1] == "Playing")
@@ -128,7 +129,7 @@ def _lin_pick(players, wanted):
 
 
 def _lin_art(player):
-    """Solo l'indirizzo indicato dal lettore, mai uno scelto dal client."""
+    """Only the address given by the player, never one chosen by the client."""
     rc, url = _run(["playerctl", "-p", player, "metadata", "mpris:artUrl"])
     if rc != 0 or not url:
         return None
@@ -230,13 +231,13 @@ def _lin_status(player=None):
     s["volume_percent"], s["muted"] = vol, muted
     s["can"]["volume"] = s["can"]["mute"] = vol is not None
     if not shutil.which("playerctl"):
-        s["reason"] = "playerctl non installato"
+        s["reason"] = t("playerctl is not installed")
         return s
     s["players"] = _lin_players()
     chosen = _lin_pick(s["players"], player)
     rc, state = _run(["playerctl", "-p", chosen, "status"]) if chosen else (1, "")
     if rc != 0:
-        s["reason"] = "Nessun lettore multimediale attivo"
+        s["reason"] = t("No active media player")
         return s
     fmt = "{{playerName}}\t{{title}}\t{{artist}}\t{{album}}\t{{mpris:length}}\t{{xesam:url}}"
     _, meta = _run(["playerctl", "-p", chosen, "metadata", "--format", fmt])
@@ -260,24 +261,24 @@ def _lin_command(action, value, player=None):
         ok = _lin_toggle_mute()
     else:
         if not shutil.which("playerctl"):
-            raise HttpError(501, "playerctl non installato")
+            raise HttpError(501, t("playerctl is not installed"))
         players = _lin_players()
-        if player and player not in players:    # mai passare a playerctl un nome scelto dal client
-            raise HttpError(404, "Lettore non più attivo")
+        if player and player not in players:    # never pass playerctl a name chosen by the client
+            raise HttpError(404, t("Player no longer active"))
         chosen = _lin_pick(players, player)
         if not chosen:
-            raise HttpError(404, "Nessun lettore multimediale attivo")
+            raise HttpError(404, t("No active media player"))
         args = ["position", str(value)] if action == "seek" else [
             {"play": "play", "pause": "pause", "toggle": "play-pause",
              "next": "next", "previous": "previous"}[action]]
         ok = _run(["playerctl", "-p", chosen, *args])[0] == 0
     if not ok:
-        raise HttpError(409, "Comando non riuscito (nessun lettore attivo o volume non regolabile)")
+        raise HttpError(409, t("Command failed (no active player or volume that cannot be set)"))
 
 
 # ------------------------------------------------------------------ Windows
 def _win_endpoint():
-    """Volume principale di Windows. Ogni chiamata gira in un thread diverso: COM va inizializzato."""
+    """Main volume of Windows. Every call runs in a different thread: COM must be initialized."""
     import comtypes
     try:
         comtypes.CoInitialize()
@@ -287,9 +288,9 @@ def _win_endpoint():
     from comtypes import CLSCTX_ALL
     from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
     dev = AudioUtilities.GetSpeakers()
-    if hasattr(dev, "EndpointVolume"):          # pycaw recenti
+    if hasattr(dev, "EndpointVolume"):          # recent pycaw
         return dev.EndpointVolume
-    iface = dev.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)   # pycaw meno recenti
+    iface = dev.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)   # less recent pycaw
     return cast(iface, POINTER(IAudioEndpointVolume))
 
 
@@ -309,7 +310,7 @@ def _win_volume_command(action, value):
         else:
             ep.SetMute(0 if ep.GetMute() else 1, None)
     except Exception as e:
-        raise HttpError(503, f"Volume non regolabile: {e}")
+        raise HttpError(503, t("The volume cannot be set: {e}", e=e))
 
 
 async def _win_session(player=None):
@@ -325,7 +326,7 @@ async def _win_session(player=None):
 def _win_kind(info):
     try:
         return {1: "music", 2: "video"}.get(int(info.playback_type))
-    except TypeError:       # molti lettori non lo dichiarano
+    except TypeError:       # many players do not declare it
         return None
 
 
@@ -337,13 +338,13 @@ async def _win_status(player=None):
     try:
         sess, s["players"] = await _win_session(player)
     except ImportError:
-        s["reason"] = "winsdk non installato"
+        s["reason"] = t("winsdk is not installed")
         return s
-    except OSError as e:        # edizioni di Windows senza i componenti multimediali
-        s["reason"] = f"Lettori non leggibili: {e}"
+    except OSError as e:        # editions of Windows without the media components
+        s["reason"] = t("The players cannot be read: {e}", e=e)
         return s
     if sess is None:
-        s["reason"] = "Nessun lettore multimediale attivo"
+        s["reason"] = t("No active media player")
         return s
     info = sess.get_playback_info()
     props = await sess.try_get_media_properties_async()
@@ -370,22 +371,22 @@ async def _win_command(action, value, player=None):
     try:
         sess, players = await _win_session(player)
     except ImportError:
-        raise HttpError(501, "winsdk non installato")
+        raise HttpError(501, t("winsdk is not installed"))
     except OSError as e:
-        raise HttpError(503, f"Lettori non leggibili: {e}")
+        raise HttpError(503, t("The players cannot be read: {e}", e=e))
     if player and player not in players:
-        raise HttpError(404, "Lettore non più attivo")
+        raise HttpError(404, t("Player no longer active"))
     if sess is None:
-        raise HttpError(404, "Nessun lettore multimediale attivo")
+        raise HttpError(404, t("No active media player"))
     fn = {"play": sess.try_play_async, "pause": sess.try_pause_async,
           "toggle": sess.try_toggle_play_pause_async,
           "next": sess.try_skip_next_async, "previous": sess.try_skip_previous_async,
           "seek": lambda: sess.try_change_playback_position_async(value * 10_000_000)}[action]
     if not await fn():
-        raise HttpError(409, "Il lettore ha rifiutato il comando")
+        raise HttpError(409, t("The player refused the command"))
 
 
-# ------------------------------------------------------------------ richieste
+# ------------------------------------------------------------------ requests
 def status(req):
     player = req.get("player", None)
     return wait(_win_status(player)) if SYSTEM == "windows" else _lin_status(player)
@@ -393,24 +394,24 @@ def status(req):
 
 def art(req):
     with _art_lock:
-        found = _arts.get(req.get("key") or next(reversed(_arts), None))     # app vecchia: l'ultima
+        found = _arts.get(req.get("key") or next(reversed(_arts), None))     # old app: the last one
     if not found:
-        raise HttpError(404, "Nessuna copertina")
+        raise HttpError(404, t("No cover"))
     return Data(*found)
 
 
 def command(req):
     action, player = req.get("action"), req.get("player", None)
     if action not in ACTIONS:
-        raise HttpError(400, "Azione sconosciuta")
+        raise HttpError(400, t("Unknown action"))
     try:
         value = int(req.get("value", "-1"))
     except ValueError:
         value = -1
     if action == "volume" and not 0 <= value <= 100:
-        raise HttpError(400, "Serve value tra 0 e 100")
+        raise HttpError(400, t("value between 0 and 100 is needed"))
     if action == "seek" and value < 0:
-        raise HttpError(400, "Serve value in secondi")
+        raise HttpError(400, t("value in seconds is needed"))
     if SYSTEM == "windows":
         wait(_win_command(action, value, player))
     else:

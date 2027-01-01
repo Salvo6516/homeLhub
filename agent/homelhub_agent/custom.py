@@ -1,17 +1,18 @@
-"""I moduli propri: aggiungerli da una cartella o da uno zip, crearne uno. Quelli del catalogo: market.py."""
+"""Modules of one's own: adding them from a folder or a zip, creating one. Those of the catalog: market.py."""
 import json
 import tempfile
 import zipfile
 from pathlib import Path
 
 from . import market
+from .i18n import local, t
 from .loader import ID, Bad, active, read_info
 
-WARNING = ("È un programma scritto da altri, o da te: può leggere e modificare tutto ciò che puoi tu su questo dispositivo. "
-           "Accendilo solo se sai da dove viene.")
+WARNING = ("It is a program written by others, or by you: it can read and change everything you can on this "
+           "device. Turn it on only if you know where it comes from.")
 MAX_FILES, MAX_SIZE = 500, 20 << 20
 
-EXAMPLE = '''"""{name}: vedi "Creare un modulo" nel README di HomeLhub"""
+EXAMPLE = '''"""{name}: {see}"""
 import shutil
 
 from homelhub_agent import ui
@@ -22,21 +23,21 @@ notes = []
 def page():
     disk = shutil.disk_usage("/")
     return [
-        ui.bar("Disco", disk.used / disk.total * 100, f"{{disk.free >> 30}} GB liberi"),
-        ui.title("Appunti"),
-        ui.items([ui.item(n, buttons=[ui.button("Togli", "remove", i, confirm="Togliere questo appunto?")])
-                  for i, n in enumerate(notes)], empty="Ancora nessuno."),
-        ui.field("text", "Nuovo appunto"),
-        ui.button("Aggiungi", "add"),
+        ui.bar("{disk}", disk.used / disk.total * 100, f"{{disk.free >> 30}} {free}"),
+        ui.title("{notes}"),
+        ui.items([ui.item(n, buttons=[ui.button("{remove}", "remove", i, confirm="{sure}")])
+                  for i, n in enumerate(notes)], empty="{empty}"),
+        ui.field("text", "{new}"),
+        ui.button("{add}", "add"),
     ]
 
 
 def add(value, fields):
     text = fields.get("text", "").strip()
     if not text:
-        raise ui.Problem("Scrivi qualcosa")
+        raise ui.Problem("{write}")
     notes.append(text)
-    return "Aggiunto"
+    return "{added}"
 
 
 def remove(value, fields):
@@ -55,51 +56,56 @@ def _unzip(file, dest):
     with zipfile.ZipFile(file) as z:
         entries = [i for i in z.infolist() if not i.is_dir()]
         if len(entries) > MAX_FILES or sum(i.file_size for i in entries) > MAX_SIZE:
-            raise Bad("Lo zip e' troppo grande per essere un modulo")
-        z.extractall(dest)      # extractall toglie da solo .. e i percorsi assoluti
+            raise Bad(t("The zip is too large to be a module"))
+        z.extractall(dest)      # extractall removes .. and absolute paths by itself
     found = [p.parent for p in dest.rglob("module.json") if "__MACOSX" not in p.parts]
     if not found:
-        raise Bad("Nello zip manca module.json")
+        raise Bad(t("module.json is missing in the zip"))
     top = min(found, key=lambda p: len(p.parts))
     return top
 
 
 def add(config, source):
-    """Copia il modulo. Uno nuovo resta spento; uno gia' acceso resta acceso."""
+    """Copies the module. A new one stays off; one already on stays on."""
     source = Path(source).expanduser()
     if not source.exists():
-        raise Bad(f"Non trovo {source}")
+        raise Bad(t("Cannot find {source}", source=source))
     with tempfile.TemporaryDirectory() as tmp:
         if not source.is_dir():
             if not zipfile.is_zipfile(source):
-                raise Bad("Serve una cartella o un file zip")
+                raise Bad(t("A folder or a zip file is needed"))
             source = _unzip(source, Path(tmp))
         info = read_info(source)
         _free(info["id"])
         before = market.place(source, config, mark=False)[1]
     if info["id"] in active(config):
-        return f"{info['name']} aggiornato. Riavvia l'agent per usarlo."
-    return f"{info['name']} {'aggiornato' if before else 'aggiunto'}, spento. Per accenderlo:  homelhub-agent enable {info['id']}"
+        return t("{name} updated. Restart the agent to use it.", name=local(info, "name"))
+    return t("{name} updated, off. To turn it on:  homelhub-agent enable {id}" if before else
+             "{name} added, off. To turn it on:  homelhub-agent enable {id}", name=local(info, "name"), id=info["id"])
 
 
 def _free(module):
     if module in market.ids():
-        raise Bad(f"\"{module}\" è il nome di un modulo del catalogo: scegline un altro")
+        raise Bad(t("\"{module}\" is the name of a module of the catalog: choose another one", module=module))
 
 
 def new(config, module):
     if not ID.fullmatch(module):
-        raise Bad("L'id deve avere da 2 a 31 lettere minuscole, numeri o _")
+        raise Bad(t("The id must have from 2 to 31 lowercase letters, digits or _"))
     _free(module)
     dest = config.path.parent / "modules" / module
     if dest.exists():
-        raise Bad(f"Esiste già: {dest}")
+        raise Bad(t("Already exists: {dest}", dest=dest))
     dest.mkdir(mode=0o700, parents=True)
     name = module.replace("_", " ").capitalize()
     (dest / "module.json").write_text(json.dumps(
-        {"id": module, "name": name, "version": "1.0.0", "description": "Un esempio da cui partire",
+        {"id": module, "name": name, "version": "1.0.0", "description": t("An example to start from"),
          "systems": ["linux", "windows"]}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    (dest / "module.py").write_text(EXAMPLE.format(name=name), encoding="utf-8")
-    return (f"Creato in {dest}\nModifica module.py, poi accendilo:  homelhub-agent enable {module}\n"
-            "Dopo ogni modifica riavvia l'agent:  homelhub-agent service resume")
+    (dest / "module.py").write_text(EXAMPLE.format(
+        name=name, see=t("see \"Creating a module\" in the HomeLhub README"), disk=t("Disk"), free=t("GB free"), notes=t("Notes"),
+        remove=t("Remove"), sure=t("Remove this note?"), empty=t("None yet."), new=t("New note"), add=t("Add"),
+        write=t("Write something"), added=t("Added")), encoding="utf-8")
+    return (t("Created in {dest}\n"
+              "Edit module.py, then turn it on:  homelhub-agent enable {module}\n"
+              "After every change restart the agent:  homelhub-agent service resume", dest=dest, module=module))
 

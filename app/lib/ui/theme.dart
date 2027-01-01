@@ -1,4 +1,4 @@
-// Tema dell'app a partire dalla palette: spigoli vivi, testi da macchina da scrivere, tasti con spessore.
+// Theme of the app from the palette: sharp corners, typewriter texts, buttons with thickness.
 import 'package:material_ui/material_ui.dart';
 import '../palette.dart';
 
@@ -13,7 +13,7 @@ TextStyle typed(double size, {Color? color, bool bold = true, double height = 1.
 
 const _square = RoundedRectangleBorder();
 
-/// Spessore del tasto: una fascia in basso che sparisce quando lo si preme.
+/// Thickness of the button: a band at the bottom that disappears when pressed.
 Widget _depth(BuildContext context, Set<WidgetState> states, Widget? child) => DecoratedBox(
       position: DecorationPosition.foreground,
       decoration: BoxDecoration(
@@ -125,7 +125,7 @@ ThemeData appTheme(AppPalette p) {
         showCheckmark: false,
         backgroundColor: p.high,
         selectedColor: p.accent,
-        // Dipende dallo stato il colore, non lo stile intero: le Chip risolvono solo quello.
+        // The color depends on the state, not the whole style: Chips resolve only that.
         labelStyle: typed(15,
             color: WidgetStateColor.resolveWith(
                 (s) => s.contains(WidgetState.selected) ? p.on(p.accent) : p.legible(p.ink, from: p.high)))),
@@ -153,7 +153,7 @@ ThemeData appTheme(AppPalette p) {
   );
 }
 
-/// Cursore: un tasto rettangolare.
+/// Slider: a rectangular button.
 class _Block extends SliderComponentShape {
   const _Block();
   @override

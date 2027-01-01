@@ -29,8 +29,8 @@ target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::FUSE3)
 
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
-# libflutter_linux_gtk.so esporta le proprie funzioni _Unwind_*, incompatibili con
-# quelle usate da libstdc++: i catch dei plugin non scattano e l'app va in abort.
-# Con libgcc_s caricata per prima, tutti usano le stesse.
+# libflutter_linux_gtk.so exports its own _Unwind_* functions, incompatible with the
+# ones used by libstdc++: the catches of the plugins do not work and the app aborts.
+# With libgcc_s loaded first, everyone uses the same ones.
 target_link_options(${BINARY_NAME} PRIVATE
   "LINKER:--push-state,--no-as-needed" "-lgcc_s" "LINKER:--pop-state")

@@ -1,20 +1,21 @@
-// Componenti dell'app: etichetta, faccina, barrette, storico, batteria, tasto e barra delle pagine.
+// Components of the app: tag, bars, history, battery, button and page bar.
 import 'dart:math';
 import 'dart:ui' show ImageFilter;
 import 'package:material_ui/material_ui.dart';
+import '../l10n.dart';
 import '../palette.dart';
 import '../vitals.dart';
 import 'icons.dart';
 import 'theme.dart';
 
-/// Una colonna sola: finestra stretta, o testo cosi' grande che due colonne non basterebbero.
+/// A single column: narrow window, or text so large that two columns would not be enough.
 bool compact(BuildContext context) =>
     MediaQuery.sizeOf(context).width < 760 * max(1, MediaQuery.textScalerOf(context).scale(16) / 16);
 
 bool still(BuildContext context) => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 Duration _motion(BuildContext context, int ms) => still(context) ? Duration.zero : Duration(milliseconds: ms);
 
-/// Bordo tagliato di una striscia da etichettatrice.
+/// Cut edge of a label maker strip.
 class _Cut extends CustomClipper<Path> {
   const _Cut();
   @override
@@ -38,7 +39,7 @@ class _Cut extends CustomClipper<Path> {
   bool shouldReclip(_Cut old) => false;
 }
 
-/// Il nome di qualcosa: un dispositivo, una pagina.
+/// The name of something: a device, a page.
 class Tape extends StatelessWidget {
   const Tape(this.text, {super.key, this.size = 20, this.color, this.ink, this.tilt = 0});
   final String text;
@@ -67,7 +68,7 @@ class Tape extends StatelessWidget {
   }
 }
 
-/// Un valore a tacche. Il numero accanto lo dice gia' a parole: per lo screen reader questa e' decorazione.
+/// A value in notches. The number next to it already says it in words: for the screen reader this is decoration.
 class SegBar extends StatelessWidget {
   const SegBar(this.value, {super.key, required this.color, required this.off, this.height = 16, this.segments = 20});
   final num? value;
@@ -93,7 +94,7 @@ class _Segments extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Nei posti stretti meno tacche, mai tacche illeggibili.
+    // In narrow places fewer notches, never unreadable ones.
     final n = min(count, max(4, size.width ~/ 7)), step = (size.width + 3) / n;
     final lit = value * n / 100;
     for (var i = 0; i < n; i++) {
@@ -106,7 +107,7 @@ class _Segments extends CustomPainter {
   bool shouldRepaint(_Segments o) => o.value != value || o.color != color || o.off != off || o.count != count;
 }
 
-/// Gli ultimi due minuti come profilo di una collina: entra da destra e scorre.
+/// The last two minutes as the outline of a hill: it comes in from the right and slides.
 class Skyline extends StatelessWidget {
   const Skyline(this.values, {super.key, required this.color, this.height = 92});
   final List<double> values;
@@ -140,7 +141,7 @@ class _Skyline extends CustomPainter {
       a.length == b.length && Iterable<int>.generate(a.length).every((i) => a[i] == b[i]);
 }
 
-/// Un numero che scorre dal valore di prima a quello nuovo.
+/// A number that rolls from the previous value to the new one.
 class Rolling extends StatelessWidget {
   const Rolling(this.value, {super.key, required this.style, this.suffix = ''});
   final num? value;
@@ -164,7 +165,7 @@ class BatteryMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-        label: 'Batteria ${percent.round()}%${plugged ? ', collegata' : ''}',
+        label: tr(plugged ? 'Battery {percent}%, plugged in' : 'Battery {percent}%', {'percent': percent.round()}),
         excludeSemantics: true,
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           CustomPaint(size: const Size(37, 17), painter: _Battery(percent / 100, color)),
@@ -193,7 +194,7 @@ class _Battery extends CustomPainter {
   bool shouldRepaint(_Battery o) => o.level != level || o.color != color;
 }
 
-/// Tasto con spessore: affonda quando lo si preme.
+/// Button with thickness: it sinks when pressed.
 class PushKey extends StatefulWidget {
   const PushKey(this.icon, {super.key, required this.tooltip, required this.onPressed, this.color, this.width = 52, this.height = 46});
   final String icon, tooltip;
@@ -255,10 +256,10 @@ class DockItem {
   final int count;
 }
 
-/// Barra delle pagine: strisce da etichettatrice, quella aperta e' incollata un po' storta.
+/// Page bar: label maker strips, the open one is stuck on a bit crooked.
 class Dock extends StatelessWidget {
   const Dock(this.items, {super.key, this.first, this.trailing});
-  final DockItem? first; // staccata dalle altre
+  final DockItem? first; // detached from the others
   final List<DockItem> items;
   final Widget? trailing;
 
@@ -277,23 +278,34 @@ class Dock extends StatelessWidget {
               padding: EdgeInsets.symmetric(horizontal: narrow ? 6 : 22, vertical: 8),
               child: Row(children: [
                 Expanded(
-                  child: Row(
-                    mainAxisAlignment: narrow && trailing == null ? MainAxisAlignment.center : MainAxisAlignment.start,
-                    // Una accanto all'altra, quante che siano. Spazio in proporzione al nome: su un telefono stretto si stringono tutte allo stesso modo.
-                    children: [
-                      if (first case final f?) ...[
-                        Flexible(flex: f.label.length + 3, child: _Strip(f, narrow)),
-                        if (items.isNotEmpty)
-                          Container(
-                              width: 2,
-                              height: 30,
-                              margin: EdgeInsets.symmetric(horizontal: narrow ? 4 : 9),
-                              color: p.legible(p.dim, from: p.high, ratio: 2)),
+                  child: LayoutBuilder(builder: (context, box) {
+                    // One next to the other, however many. If they do not fit, first the edges get thinner, then all the
+                    // names shrink the same way: the room of each is in proportion to what it has to show.
+                    final size = MediaQuery.textScalerOf(context).scale(narrow ? 15 : 18);
+                    double text(DockItem i) =>
+                        size * .6 * i.label.length + (i.icon == null ? 0 : 29) + (i.count > 0 ? 16 + size * .5 : 0);
+                    final all = [?first, ...items], names = all.fold(0.0, (sum, i) => sum + text(i));
+                    final room = box.maxWidth - 12;
+                    final wide = narrow ? 12.0 : 25.0, edge = names + 2 * wide * all.length > room ? 7.0 : wide;
+                    final shrink = ((room - 2 * edge * all.length) / names).clamp(.1, 1.0);
+                    Widget strip(DockItem i) =>
+                        Flexible(flex: (10 * (2 * edge + shrink * text(i))).ceil(), child: _Strip(i, narrow, edge));
+                    return Row(
+                      mainAxisAlignment: narrow && trailing == null ? MainAxisAlignment.center : MainAxisAlignment.start,
+                      children: [
+                        if (first case final f?) ...[
+                          strip(f),
+                          if (items.isNotEmpty)
+                            Container(
+                                width: 2,
+                                height: 30,
+                                margin: EdgeInsets.symmetric(horizontal: narrow ? 4 : 9),
+                                color: p.legible(p.dim, from: p.high, ratio: 2)),
+                        ],
+                        for (final i in items) strip(i),
                       ],
-                      for (final i in items)
-                        Flexible(flex: i.label.length + 3 + (i.count > 0 ? 3 : 0), child: _Strip(i, narrow)),
-                    ],
-                  ),
+                    );
+                  }),
                 ),
                 ?trailing,
               ]),
@@ -306,15 +318,16 @@ class Dock extends StatelessWidget {
 }
 
 class _Strip extends StatefulWidget {
-  const _Strip(this.item, this.narrow);
+  const _Strip(this.item, this.narrow, this.edge);
   final DockItem item;
   final bool narrow;
+  final double edge; // empty room on each side, inside and outside the strip
   @override
   State<_Strip> createState() => _StripState();
 }
 
 class _StripState extends State<_Strip> {
-  bool _over = false; // puntatore sopra, oppure tastiera
+  bool _over = false; // pointer above, or keyboard
 
   @override
   Widget build(BuildContext context) {
@@ -330,7 +343,7 @@ class _StripState extends State<_Strip> {
           onFocusChange: (v) => setState(() => _over = v),
           overlayColor: const WidgetStatePropertyAll(Colors.transparent),
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: widget.narrow ? 3 : 7, vertical: 2),
+            padding: EdgeInsets.symmetric(horizontal: widget.edge * .28, vertical: 2),
             child: AnimatedSlide(
               duration: _motion(context, 140),
               offset: Offset(0, _over && !i.selected ? -.08 : 0),
@@ -343,7 +356,7 @@ class _StripState extends State<_Strip> {
                     duration: _motion(context, 180),
                     color: back,
                     height: 46,
-                    padding: EdgeInsets.symmetric(horizontal: widget.narrow ? 9 : 18),
+                    padding: EdgeInsets.symmetric(horizontal: widget.edge * .72),
                     child: Center(
                       widthFactor: 1,
                       child: FittedBox(
@@ -375,7 +388,7 @@ class _StripState extends State<_Strip> {
   }
 }
 
-/// Due fasce che riempiono almeno la finestra: quella sotto si prende lo spazio che avanza.
+/// Two bands that fill at least the window: the lower one takes the space left over.
 class FillView extends StatelessWidget {
   const FillView({super.key, required this.height, required this.top, required this.bottom});
   final double height;
@@ -390,7 +403,7 @@ class FillView extends StatelessWidget {
       );
 }
 
-/// Interruttore: un blocco che scatta da una parte all'altra.
+/// Switch: a block that snaps from one side to the other.
 class ToggleRow extends StatelessWidget {
   const ToggleRow({super.key, required this.title, required this.detail, required this.value, required this.onChanged});
   final String title, detail;
@@ -432,7 +445,7 @@ class ToggleRow extends StatelessWidget {
   }
 }
 
-/// Porta a un'altra pagina: nome e, sotto, come stanno le cose adesso.
+/// Leads to another page: name and, below, how things are now.
 class NavRow extends StatelessWidget {
   const NavRow(this.title, this.detail, this.onTap, {super.key});
   final String title, detail;

@@ -1,12 +1,13 @@
-// Colori dell'app: 10 ruoli piu' 6 colori per i dispositivi, tutti modificabili in esadecimale.
+// Colors of the app: 10 roles plus 6 colors for the devices, all editable in hex.
 import 'dart:convert';
 import 'dart:math';
 import 'package:material_ui/material_ui.dart';
+import 'l10n.dart';
 
 int _rgb(Color c) => c.toARGB32() & 0xFFFFFF;
 String hexOf(Color c) => '#${_rgb(c).toRadixString(16).padLeft(6, '0')}';
 
-/// Accetta #rgb e #rrggbb, con o senza cancelletto.
+/// Accepts #rgb and #rrggbb, with or without the hash.
 Color? parseHex(String text) {
   var t = text.trim().replaceFirst('#', '');
   if (!RegExp(r'^([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$').hasMatch(t)) return null;
@@ -14,7 +15,7 @@ Color? parseHex(String text) {
   return Color(0xFF000000 | int.parse(t, radix: 16));
 }
 
-/// Rapporto di contrasto WCAG: per un testo serve almeno 4,5.
+/// WCAG contrast ratio: a text needs at least 4.5.
 double contrast(Color a, Color b) {
   final x = a.computeLuminance(), y = b.computeLuminance();
   return (max(x, y) + .05) / (min(x, y) + .05);
@@ -28,10 +29,14 @@ class AppPalette extends ThemeExtension<AppPalette> {
   final String name;
   final List<Color> colors;
 
+  /// The name on screen: the saved one never changes, or the chosen palette would be lost.
+  String get shown => _light.containsKey(name) ? tr(_light[name]!) : name;
+  static const _light = {'Gruvbox chiaro': 'Gruvbox light', 'Solarized chiaro': 'Solarized light'};
+
   static const roles = [
-    'Sfondo', 'Superficie', 'Superficie alta', 'Testo', 'Testo tenue', 'Linee', 'Accento', 'Ok',
-    'Avviso', 'Errore', 'Dispositivo 1', 'Dispositivo 2', 'Dispositivo 3', 'Dispositivo 4',
-    'Dispositivo 5', 'Dispositivo 6',
+    'Background', 'Surface', 'High surface', 'Text', 'Dim text', 'Lines', 'Accent', 'Ok',
+    'Warning', 'Error', 'Device 1', 'Device 2', 'Device 3', 'Device 4',
+    'Device 5', 'Device 6',
   ];
 
   Color get bg => colors[0];
@@ -47,12 +52,12 @@ class AppPalette extends ThemeExtension<AppPalette> {
   List<Color> get devices => colors.sublist(10);
   bool get dark => bg.computeLuminance() < ink.computeLuminance();
 
-  /// [value] e' il campo `color` di un dispositivo: posizione nella palette, oppure (da 0xFF000000 in su)
-  /// un colore libero che non cambia con la palette.
+  /// [value] is the `color` field of a device: position in the palette, or (from 0xFF000000 up)
+  /// a free color that does not change with the palette.
   Color device(int? value) =>
       (value ?? 0) >= 0xFF000000 ? Color(value!) : devices[(value ?? 0) % devices.length];
 
-  /// Testo su un campo colorato: il tono scuro o chiaro della palette, spinto solo quanto basta a leggersi.
+  /// Text on a colored field: the dark or light tone of the palette, pushed only as much as needed to be readable.
   Color on(Color field) {
     final (low, up) = dark ? (bg, ink) : (ink, bg);
     for (var i = 0; ; i++) {
@@ -62,7 +67,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     }
   }
 
-  /// [c] avvicinato al colore del testo finche' non si distingue da [from].
+  /// [c] moved toward the text color until it stands out from [from].
   Color legible(Color c, {Color? from, double ratio = 4.5}) {
     final back = from ?? bg;
     for (var i = 0; i < 10; i++) {
@@ -72,7 +77,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     return ink;
   }
 
-  /// Palette della pagina di un dispositivo: fondi appena tinti del suo colore, che fa anche da accento.
+  /// Palette of a device page: backgrounds slightly tinted with its color, which also acts as accent.
   AppPalette around(Color device) {
     final h = _Lch.of(device).h;
     Color tint(Color c, double chroma) => _Lch(_Lch.of(c).l, chroma, h).color;
@@ -81,8 +86,8 @@ class AppPalette extends ThemeExtension<AppPalette> {
     ]);
   }
 
-  /// Tinte vicine a [device], con la stessa luminosita', per distinguere le misure tra loro.
-  /// Quelle simili ad avviso ed errore si usano solo se non ne restano altre.
+  /// Hues near [device], with the same lightness, to tell the measures apart.
+  /// Those similar to warning and error are used only if no others are left.
   List<Color> tones(Color device, int count) {
     final base = _Lch.of(device);
     final alarms = [_Lch.of(warn).h, _Lch.of(bad).h];
@@ -96,16 +101,16 @@ class AppPalette extends ThemeExtension<AppPalette> {
     return [for (var i = 0; i < count; i++) legible(all[i % all.length], from: surf, ratio: 2.2)];
   }
 
-  /// Coppie poco leggibili, con il colore da correggere.
+  /// Hard to read pairs, with the color to fix.
   List<(String, int, double)> get problems => [
-        for (final (text, back, label) in const [
-          (3, 0, 'Testo su sfondo'), (3, 1, 'Testo su superficie'), (3, 2, 'Testo su superficie alta'),
-          (4, 0, 'Testo tenue su sfondo'),
+        for (final (text, back, label) in [
+          (3, 0, tr('Text on background')), (3, 1, tr('Text on surface')), (3, 2, tr('Text on high surface')),
+          (4, 0, tr('Dim text on background')),
         ])
           if (contrast(colors[text], colors[back]) < 4.5) (label, text, contrast(colors[text], colors[back])),
       ];
 
-  /// Sposta i testi verso il bianco o il nero finche' si leggono. Non tocca gli altri colori.
+  /// Moves the texts toward white or black until they can be read. Leaves the other colors alone.
   AppPalette fixed() {
     var out = this;
     for (final (text, backs) in const [(3, [0, 1, 2]), (4, [0])]) {
@@ -128,7 +133,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
   Map<String, dynamic> toJson() => {'name': name, 'colors': [for (final c in colors) hexOf(c)]};
   String get text => const JsonEncoder.withIndent('  ').convert(toJson());
 
-  /// Null se non e' una palette valida: arriva anche dagli appunti.
+  /// Null if it is not a valid palette: it can also come from the clipboard.
   static AppPalette? parse(Object? j) {
     try {
       if (j is String) j = jsonDecode(j);
@@ -150,7 +155,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
       : AppPalette(t < .5 ? name : other.name,
           [for (var i = 0; i < 16; i++) mix(colors[i], other.colors[i], t)]);
 
-  // Confronto per valore: cosi' il tema si anima solo quando cambia davvero.
+  // Compared by value: so the theme animates only when it really changes.
   @override
   bool operator ==(Object other) =>
       other is AppPalette && other.name == name && Iterable<int>.generate(16).every((i) => other.colors[i] == colors[i]);
@@ -159,13 +164,16 @@ class AppPalette extends ThemeExtension<AppPalette> {
 }
 
 extension PaletteOf on BuildContext {
-  AppPalette get pal => Theme.of(this).extension<AppPalette>() ?? presets.first;
+  AppPalette get pal {
+    Localizations.maybeLocaleOf(this); // whoever uses the colors is also drawn again when the language changes
+    return Theme.of(this).extension<AppPalette>() ?? presets.first;
+  }
 }
 
 AppPalette _preset(String name, String hex) =>
     AppPalette(name, [for (final h in hex.split(' ')) Color(0xFF000000 | int.parse(h, radix: 16))]);
 
-/// Valori presi dai repository ufficiali delle palette.
+/// Values taken from the official repositories of the palettes.
 final presets = [
   _preset('Gruvbox', '282828 3c3836 504945 ebdbb2 bdae93 665c54 fe8019 b8bb26 fabd2f fb4934 8ec07c fe8019 d3869b 83a598 b8bb26 a89984'),
   _preset('Catppuccin Mocha', '1e1e2e 313244 45475a cdd6f4 a6adc8 585b70 fab387 a6e3a1 f9e2af f38ba8 94e2d5 fab387 cba6f7 89b4fa a6e3a1 f5c2e7'),
@@ -179,7 +187,7 @@ final presets = [
   _preset('Solarized chiaro', 'fdf6e3 eee8d5 ded8c5 073642 586e75 93a1a1 cb4b16 859900 b58900 dc322f 2aa198 cb4b16 6c71c4 268bd2 859900 d33682'),
 ];
 
-/// OKLCH: luminosita', saturazione e tinta come le vede l'occhio.
+/// OKLCH: lightness, chroma and hue as the eye sees them.
 class _Lch {
   const _Lch(this.l, this.c, this.h);
 
@@ -197,7 +205,7 @@ class _Lch {
 
   final double l, c, h;
 
-  /// Se il colore non esiste su uno schermo si toglie saturazione, senza cambiare luce ne' tinta.
+  /// If the color does not exist on a screen, reduce the chroma without changing lightness or hue.
   Color get color {
     double cube(double x) => x * x * x;
     double gamma(double x) => x <= .0031308 ? 12.92 * x : 1.055 * pow(x, 1 / 2.4) - .055;

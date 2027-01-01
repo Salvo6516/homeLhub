@@ -3,12 +3,12 @@
   "name": "Media",
   "version": "1.2.0",
   "author": "HomeLhub",
-  "category": "Multimedia",
-  "description": "Brano in riproduzione, comandi del lettore e volume",
-  "details": "Funziona con i lettori che si fanno comandare dal sistema: browser, Spotify, VLC e molti altri.",
+  "category": "Media",
+  "description": "Current track, player controls and volume",
+  "details": "Works with the players that can be controlled by the system: browsers, Spotify, VLC and many others.",
   "can": [
-    "Vede cosa stai ascoltando o guardando",
-    "Comanda il lettore e cambia il volume"
+    "Sees what you are listening to or watching",
+    "Controls the player and changes the volume"
   ],
   "systems": [
     "linux",
@@ -17,5 +17,17 @@
   ],
   "provides": [
     "media"
-  ]
+  ],
+  "translations": {
+    "it": {
+      "name": "Media",
+      "category": "Multimedia",
+      "description": "Brano in riproduzione, comandi del lettore e volume",
+      "details": "Funziona con i lettori che si fanno comandare dal sistema: browser, Spotify, VLC e molti altri.",
+      "can": [
+        "Vede cosa stai ascoltando o guardando",
+        "Comanda il lettore e cambia il volume"
+      ]
+    }
+  }
 }

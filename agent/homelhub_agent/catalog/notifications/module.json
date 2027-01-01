@@ -1,14 +1,14 @@
 {
   "id": "notifications",
-  "name": "Notifiche",
+  "name": "Notifications",
   "version": "1.2.0",
   "author": "HomeLhub",
-  "category": "Sistema",
-  "description": "Le notifiche arrivate sul dispositivo",
-  "details": "Restano in memoria finché l'agent è acceso e non vengono salvate. Su Windows e sui telefoni serve un permesso del sistema.",
+  "category": "System",
+  "description": "The notifications that arrived on the device",
+  "details": "They stay in memory as long as the agent is running and are not saved. On Windows and on phones a permission of the system is needed.",
   "can": [
-    "Legge il testo delle notifiche, che può contenere messaggi e codici",
-    "Elimina dal dispositivo le notifiche che togli dall'app"
+    "Reads the text of the notifications, which may contain messages and codes",
+    "Deletes from the device the notifications you remove in the app"
   ],
   "systems": [
     "linux",
@@ -17,5 +17,17 @@
   ],
   "provides": [
     "notifications"
-  ]
+  ],
+  "translations": {
+    "it": {
+      "name": "Notifiche",
+      "category": "Sistema",
+      "description": "Le notifiche arrivate sul dispositivo",
+      "details": "Restano in memoria finché l'agent è acceso e non vengono salvate. Su Windows e sui telefoni serve un permesso del sistema.",
+      "can": [
+        "Legge il testo delle notifiche, che può contenere messaggi e codici",
+        "Elimina dal dispositivo le notifiche che togli dall'app"
+      ]
+    }
+  }
 }

@@ -1,6 +1,7 @@
-// Colore e segno di ogni dispositivo.
+// Color and mark of each device.
 import 'package:material_ui/material_ui.dart';
 import 'devices.dart';
+import 'l10n.dart';
 import 'palette.dart';
 import 'ui/icons.dart';
 import 'ui/theme.dart';
@@ -18,10 +19,10 @@ class DeviceMark extends StatelessWidget {
   }
 }
 
-/// I sei colori della palette, che la seguono quando cambia, oppure uno libero in esadecimale.
+/// The six palette colors, which follow the palette when it changes, or a free one in hex.
 class ColorPicker extends StatefulWidget {
   const ColorPicker({super.key, required this.selected, required this.onSelected});
-  final int? selected; // null = scelto automaticamente
+  final int? selected; // null = chosen automatically
   final ValueChanged<int> onSelected;
   @override
   State<ColorPicker> createState() => _ColorPickerState();
@@ -44,12 +45,12 @@ class _ColorPickerState extends State<ColorPicker> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Colore', style: typed(18, color: p.ink)),
+        Text(tr('Color'), style: typed(18, color: p.ink)),
         const SizedBox(height: 8),
         Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
           for (final (i, c) in p.devices.indexed)
             Tooltip(
-              message: 'Colore ${i + 1} della palette',
+              message: tr('Palette color {i}', {'i': i + 1}),
               child: Semantics(
                 button: true,
                 selected: now != null && !free && now % n == i,
@@ -76,7 +77,7 @@ class _ColorPickerState extends State<ColorPicker> {
               autocorrect: false,
               style: typed(18, color: p.ink),
               decoration: InputDecoration(
-                  labelText: 'Oppure esadecimale',
+                  labelText: tr('Or a hex value'),
                   hintText: '#fe8019',
                   isDense: true,
                   prefixIcon: free

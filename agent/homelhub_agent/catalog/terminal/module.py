@@ -1,4 +1,4 @@
-"""Terminale: l'app parla con il server SSH del dispositivo. Qui si dice solo dove sta e come riconoscerlo."""
+"""Terminal: the app talks to the SSH server of the device. Here we only say where it is and how to recognize it."""
 import base64
 import getpass
 import hashlib
@@ -8,19 +8,20 @@ import socket
 from pathlib import Path
 
 from homelhub_agent import ui
+from homelhub_agent.i18n import t
 from homelhub_agent.system import SYSTEM
 
 FOLDER = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "ssh" if SYSTEM == "windows" else Path("/etc/ssh")
 HELP = {
-    "linux": "Accendi il server SSH con  sudo systemctl enable --now sshd  (su Debian e Ubuntu si chiama ssh, e forse va prima "
-             "installato openssh-server).",
-    "windows": "In Impostazioni > Sistema > Funzionalità facoltative aggiungi Server OpenSSH. Poi, in PowerShell come amministratore:  "
-               "Start-Service sshd; Set-Service sshd -StartupType Automatic",
+    "linux": "Turn on the SSH server with  sudo systemctl enable --now sshd  (on Debian and Ubuntu it is "
+             "called ssh, and openssh-server may have to be installed first).",
+    "windows": "In Settings > System > Optional features add OpenSSH Server. Then, in PowerShell as "
+               "administrator:  Start-Service sshd; Set-Service sshd -StartupType Automatic",
 }
 
 
 def port(folder=None):
-    """La prima porta scritta nella configurazione, o 22. I file che non si possono leggere si saltano."""
+    """The first port written in the configuration, or 22. Files that cannot be read are skipped."""
     folder = folder or FOLDER
     for file in [*sorted((folder / "sshd_config.d").glob("*.conf")), folder / "sshd_config"]:
         try:
@@ -33,7 +34,7 @@ def port(folder=None):
 
 
 def keys(folder=None):
-    """Le impronte come le scrive OpenSSH: SHA256:... Le chiavi pubbliche le possono leggere tutti."""
+    """The fingerprints as OpenSSH writes them: SHA256:... Everyone can read the public keys."""
     found = []
     for file in sorted((folder or FOLDER).glob("ssh_host_*_key.pub")):
         try:
@@ -48,7 +49,7 @@ def running(number):
     try:
         import psutil
         return any(c.status == psutil.CONN_LISTEN and c.laddr.port == number for c in psutil.net_connections("tcp"))
-    except Exception:               # senza psutil, o senza permesso
+    except Exception:               # without psutil, or without permission
         try:
             socket.create_connection(("127.0.0.1", number), 1).close()
             return True
@@ -59,7 +60,7 @@ def running(number):
 def ssh(req):
     number = port()
     on = running(number)
-    return {"port": number, "user": getpass.getuser(), "running": on, "keys": keys(), "help": None if on else HELP[SYSTEM]}
+    return {"port": number, "user": getpass.getuser(), "running": on, "keys": keys(), "help": None if on else t(HELP[SYSTEM])}
 
 
 def setup(ctx):

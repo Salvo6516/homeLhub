@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Genera l'icona di HomeLhub per tutti i sistemi: python3 icon/make_icon.py (serve rsvg-convert).
+"""Makes the HomeLhub icon for every system: python3 icon/make_icon.py (needs rsvg-convert).
 
-La faccina felice dell'app su una striscia da etichettatrice, attaccata un po' storta. Disegno su 100x100.
+The happy face of the app on a label maker strip, stuck on a bit crooked. Drawn on 100x100.
 """
 import math
 import struct
@@ -12,7 +12,7 @@ from pathlib import Path
 APP = Path(__file__).resolve().parent.parent
 RES = APP / "android/app/src/main/res"
 
-ORANGE, DARK = "#fe8019", "#282828"   # Gruvbox, la palette predefinita
+ORANGE, DARK = "#fe8019", "#282828"   # Gruvbox, the default palette
 TILT = math.radians(-6)
 TAPE = [(10, 23), (90, 23), (85, 36.5), (90, 50), (85, 63.5), (90, 77),
         (10, 77), (15, 63.5), (10, 50), (15, 36.5)]
@@ -23,17 +23,17 @@ def outline(points):
 
 
 def eye(x, y, a=9.5, h=12, t=7):
-    """Un accento circonflesso centrato in x: due braccia larghe [a] e alte [h], spesse [t], con la punta smussata."""
+    """A circumflex centered at x: two arms [a] wide and [h] high, [t] thick, with a blunt tip."""
     length = math.hypot(a, h)
     nx, ny, tip = h / length * t / 2, a / length * t / 2, t / 2 * length / a
-    flat = tip * .45   # quanto si taglia della punta
+    flat = tip * .45   # how much of the tip is cut
     right = [(flat * a / h, y - tip + flat), (a + nx, y + h - ny), (a - nx, y + h + ny)]
     return ([(x - dx, dy) for dx, dy in reversed(right)] + [(x + dx, dy) for dx, dy in right]
             + [(x, y + tip)])
 
 
 def mascot(scale=1.0):
-    """(striscia, faccina), storte e rimpicciolite attorno al centro."""
+    """(strip, face), crooked and shrunk around the center."""
     def place(points):
         c, k = math.cos(TILT) * scale, math.sin(TILT) * scale
         return outline([(50 + (x - 50) * c - (y - 50) * k, 50 + (x - 50) * k + (y - 50) * c) for x, y in points])
@@ -48,7 +48,7 @@ def svg(layers, clip):
 
 
 def vector(layers, holes=False):
-    """Vector drawable di Android (108 dp)."""
+    """Android vector drawable (108 dp)."""
     rule = ' android:fillType="evenOdd"' if holes else ""
     paths = "".join(f'    <path android:pathData="{d}" android:fillColor="{c}"{rule} />\n' for d, c in layers)
     return ('<vector xmlns:android="http://schemas.android.com/apk/res/android"\n    android:width="108dp" '
@@ -62,7 +62,7 @@ def png(source, size):
 
 
 def bitmap(data):
-    """PNG RGBA -> immagine per .ico (BGRA dal basso, piu' la maschera vuota)."""
+    """RGBA PNG -> image for .ico (BGRA from the bottom, plus the empty mask)."""
     w, h, depth, kind = struct.unpack(">IIBB", data[16:26])
     assert (depth, kind) == (8, 6)
     pos, raw = 8, b""
@@ -109,11 +109,11 @@ write(APP / "icon/homelhub.svg", full)
 write(APP / "windows/runner/resources/app_icon.ico", ico(full))
 for name, size in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)):
     write(RES / f"mipmap-{name}/ic_launcher.png", png(full, size))
-# Icona adattiva: Android ritaglia la forma, la striscia sta nel cerchio sempre visibile (raggio 30,5).
+# Adaptive icon: Android cuts the shape, the strip fits in the circle that is always visible (radius 30.5).
 tape, face = mascot(.62)
 write(RES / "drawable/ic_launcher_background.xml", vector(back))
 write(RES / "drawable/ic_launcher_foreground.xml", vector([(tape, DARK), (face, ORANGE)]))
-# Icona a tema: un colore solo, quindi la faccina e' un buco nella striscia.
+# Themed icon: a single color, so the face is a hole in the strip.
 write(RES / "drawable/ic_launcher_monochrome.xml", vector([(tape + face, "#ffffff")], holes=True))
 write(RES / "mipmap-anydpi-v26/ic_launcher.xml", """<?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">

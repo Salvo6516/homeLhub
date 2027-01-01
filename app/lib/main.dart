@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'device_form.dart';
 import 'device_page.dart';
 import 'devices.dart';
+import 'l10n.dart';
 import 'local_agent.dart';
 import 'phone.dart';
 import 'settings.dart';
@@ -26,7 +27,7 @@ Future<void> main() async {
       yield LicenseEntryWithLineBreaks([name], await rootBundle.loadString('fonts/$file-OFL.txt'));
     }
   });
-  // Prima le preferenze: cosi' la prima schermata ha gia' i colori giusti.
+  // Preferences first: so the first screen already has the right colors.
   final settings = await Settings.open().catchError((_) => Settings());
   runApp(HomeLhubApp(store: DeviceStore(), settings: settings, agent: LocalAgent.forPlatform()));
 }
@@ -47,11 +48,15 @@ class _HomeLhubAppState extends State<HomeLhubApp> {
   @override
   void initState() {
     super.initState();
-    // In secondo piano non si interroga nessuno: risparmia batteria sui telefoni.
+    _settings.addListener(_speak);
+    // In the background nobody is queried: it saves battery on phones.
     _lifecycle = AppLifecycleListener(
         onShow: () {
           _poll();
           Updates.check();
+          // The language of the system may have changed in the meantime.
+          if (_settings.language == null) setState(() => useLanguage(null));
+          _speak();
         },
         onHide: () {
           widget.store.stop();
@@ -59,9 +64,9 @@ class _HomeLhubAppState extends State<HomeLhubApp> {
         });
     Updates.check();
     widget.store.load().then((_) => _poll());
-    Phone.forgetOthers(LocalAgent.deviceId).catchError((Object e) => debugPrint('Telefono: $e'));
+    Phone.forgetOthers(LocalAgent.deviceId).catchError((Object e) => debugPrint('Phone: $e'));
     widget.agent?.addListener(_follow);
-    // Aperta l'app, un agent che doveva essere acceso e non lo e' piu' riparte.
+    // When the app opens, an agent that should be on and no longer is starts again.
     widget.agent?.load().then((_) {
       final a = widget.agent!;
       if (!mounted || _settings.mode == Mode.hub) return null;
@@ -70,7 +75,7 @@ class _HomeLhubAppState extends State<HomeLhubApp> {
     }).catchError((Object e) => debugPrint('Agent: $e'));
   }
 
-  /// Porta o codice cambiati in "Questo dispositivo": in casa valgono subito.
+  /// Port or code changed in "This device": at home they apply right away.
   void _follow() {
     final a = widget.agent!;
     final d = widget.store.devices.where((x) => x.id == LocalAgent.deviceId).firstOrNull;
@@ -78,10 +83,10 @@ class _HomeLhubAppState extends State<HomeLhubApp> {
     if (d.port == a.port && d.token == a.token && d.fingerprint == a.fingerprint) return;
     widget.store
         .put(Device.fromJson({...d.toJson(), 'port': a.port, 'token': a.token, 'fingerprint': a.fingerprint}))
-        .catchError((Object e) => debugPrint('Casa: $e'));
+        .catchError((Object e) => debugPrint('Home: $e'));
   }
 
-  /// "Solo agent" non interroga gli altri dispositivi.
+  /// "Agent only" does not query the other devices.
   void _poll() {
     if (!mounted) return;
     _settings.mode == Mode.agent ? widget.store.stop() : widget.store.start();
@@ -94,6 +99,15 @@ class _HomeLhubAppState extends State<HomeLhubApp> {
       _nav.currentState?.push(MaterialPageRoute<void>(
           builder: (_) => ThisDevicePage(agent: widget.agent!, settings: _settings, store: widget.store)));
     }
+  }
+
+  String _spoken = language;
+
+  /// Another language: the names of the modules come from the devices.
+  void _speak() {
+    if (_spoken == language) return;
+    _spoken = language;
+    widget.store.askAgain();
   }
 
   final _nav = GlobalKey<NavigatorState>();
@@ -132,6 +146,9 @@ class _HomeLhubAppState extends State<HomeLhubApp> {
           theme: appTheme(_settings.palette(_settings.slotFor(dark: false))),
           darkTheme: appTheme(_settings.palette(_settings.slotFor(dark: true))),
           navigatorKey: _nav,
+          locale: Locale(language),
+          supportedLocales: [for (final l in languages.keys) Locale(l)],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           home: _home(),
         ),
       );
@@ -146,7 +163,7 @@ class UpdateBanner extends StatelessWidget {
     try {
       opened = await launchUrl(u.url, mode: LaunchMode.externalApplication);
     } catch (_) {}
-    if (!opened) messenger.showSnackBar(SnackBar(content: Text('Non riesco ad aprire ${u.url}')));
+    if (!opened) messenger.showSnackBar(SnackBar(content: Text(tr('Cannot open {url}', {'url': u.url}))));
   }
 
   @override
@@ -156,18 +173,20 @@ class UpdateBanner extends StatelessWidget {
             ? const SizedBox.shrink()
             : MaterialBanner(
                 leading: const Px('down'),
-                content: Text("È disponibile HomeLhub ${u.version}."
-                    "${Platform.isLinux ? ' Aggiorna il repository e rilancia makepkg -si.' : ''}"),
+                content: Text([
+                  tr('HomeLhub {version} is available.', {'version': u.version}),
+                  if (Platform.isLinux) tr('Update the repository and run makepkg -si again.'),
+                ].join(' ')),
                 actions: [
-                  TextButton(onPressed: () => Updates.available.value = null, child: const Text('Più tardi')),
+                  TextButton(onPressed: () => Updates.available.value = null, child: Text(tr('Later'))),
                   TextButton(
                       onPressed: () => _download(context, u),
-                      child: Text(Platform.isLinux ? 'Novità' : 'Scarica')),
+                      child: Text(Platform.isLinux ? tr("What's new") : tr('Download'))),
                 ]),
       );
 }
 
-/// Saluto, dispositivi accesi e orologio.
+/// Greeting, devices that are on and clock.
 class Welcome extends StatelessWidget {
   const Welcome({super.key, required this.store});
   final DeviceStore store;
@@ -179,10 +198,10 @@ class Welcome extends StatelessWidget {
           final now = DateTime.now(), p = context.pal;
           String two(int x) => x.toString().padLeft(2, '0');
           final greeting = now.hour >= 5 && now.hour < 13
-              ? 'Buongiorno'
+              ? tr('Good morning')
               : now.hour >= 13 && now.hour < 18
-                  ? 'Buon pomeriggio'
-                  : 'Buonasera';
+                  ? tr('Good afternoon')
+                  : tr('Good evening');
           final online = store.devices.where((d) => d.enabled && store.stateOf(d).status == Status.online).length;
           return Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
@@ -190,7 +209,7 @@ class Welcome extends StatelessWidget {
               Expanded(
                 child: Wrap(spacing: 16, crossAxisAlignment: WrapCrossAlignment.end, children: [
                   Text(greeting, style: typed(25, color: p.ink)),
-                  if (store.devices.isNotEmpty) Text('$online ${online == 1 ? 'acceso' : 'accesi'} su ${store.devices.length}'),
+                  if (store.devices.isNotEmpty) Text(tr(online == 1 ? '{n} of {total} is on' : '{n} of {total} are on', {'n': online, 'total': store.devices.length})),
                 ]),
               ),
               Text('${two(now.hour)}:${two(now.minute)}', style: typed(30, color: p.ink)),
@@ -200,7 +219,7 @@ class Welcome extends StatelessWidget {
       );
 }
 
-/// Chi sta nel campo grande: quello fissato, poi chi e' sotto sforzo, poi l'ultimo aperto.
+/// Who goes in the big field: the pinned one, then whoever is under load, then the last one opened.
 Device featured(DeviceStore store, Settings settings) {
   final all = store.devices;
   bool online(Device d) => d.enabled && store.stateOf(d).live;
@@ -231,7 +250,7 @@ class HomePage extends StatelessWidget {
         builder: (context, _) => Scaffold(
           extendBody: true,
           bottomNavigationBar: Dock([
-            DockItem('Impostazioni', () => _open(context, SettingsPage(store: store, settings: settings, agent: agent)),
+            DockItem(tr('Settings'), () => _open(context, SettingsPage(store: store, settings: settings, agent: agent)),
                 icon: 'gear'),
           ]),
           body: SafeArea(
@@ -250,11 +269,11 @@ class HomePage extends StatelessWidget {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const Face(Mood.unsure, size: 64),
             const SizedBox(height: 20),
-            const Text("Non riesco a leggere l'elenco dei dispositivi salvato."),
+            Text(tr('The saved device list cannot be read.')),
             const SizedBox(height: 8),
             Text(store.storageError!, style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 16),
-            FilledButton(onPressed: store.load, child: const Text('Riprova')),
+            FilledButton(onPressed: store.load, child: Text(tr('Try again'))),
           ]),
         ),
       );
@@ -266,10 +285,10 @@ class HomePage extends StatelessWidget {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const Face(Mood.waiting, size: 72),
             const SizedBox(height: 24),
-            const Text('Qui non abita ancora nessuno.', textAlign: TextAlign.center),
+            Text(tr('Nobody lives here yet.'), textAlign: TextAlign.center),
             const SizedBox(height: 16),
             FilledButton(
-                onPressed: () => _open(context, DeviceForm(store: store)), child: const Text('Aggiungi il primo dispositivo')),
+                onPressed: () => _open(context, DeviceForm(store: store)), child: Text(tr('Add the first device'))),
           ]),
         ),
       );
@@ -287,7 +306,7 @@ class HomePage extends StatelessWidget {
           device: first, state: store.stateOf(first), big: true, minHeight: tall, onTap: () => _device(context, first));
       Widget small(Device d) => DeviceField(
           key: ValueKey(d.id), device: d, state: store.stateOf(d), onTap: () => _device(context, d));
-      final log = EventLog('È successo oggi', store: store);
+      final log = EventLog(tr('What happened today'), store: store);
       final music = playing.isEmpty
           ? null
           : ColoredBox(
@@ -311,7 +330,7 @@ class HomePage extends StatelessWidget {
                       Expanded(
                         flex: 100,
                         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                          // Chi dorme occupa meno spazio di chi ha qualcosa da dire.
+                          // Whoever sleeps takes less room than whoever has something to say.
                           for (final d in others)
                             Expanded(flex: store.stateOf(d).live && d.enabled ? 2 : 1, child: small(d)),
                         ]),

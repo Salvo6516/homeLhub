@@ -1,11 +1,11 @@
-# --- Segreti: agent_config.json contiene il token dell'agent (uno per dispositivo) ---
+# --- Secrets: agent_config.json contains the token of the agent (one per device) ---
 agent_config.json
 agent/agent_config.json
-# Certificato e chiave dell'agent
+# Certificate and key of the agent
 agent/*.pem
 agent/.tls-*/
 
-# --- File temporanei degli upload (restano solo se un caricamento si interrompe) ---
+# --- Temporary files of the uploads (they stay only if an upload is interrupted) ---
 *.part
 
 # --- Python ---
@@ -18,7 +18,7 @@ venv/
 # --- Log ---
 *.log
 
-# --- Editor e sistema operativo ---
+# --- Editor and operating system ---
 .vscode/
 .idea/
 .DS_Store

@@ -1,4 +1,4 @@
-"""Dalla radice del repository: python -m unittest discover -s agent"""
+"""From the root of the repository: python -m unittest discover -s agent"""
 import contextlib
 import http.client
 import io
@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import psutil      # noqa: F401  prima del test che simula un modulo mancante, o resterebbe importato a meta'
+import psutil      # noqa: F401  before the test that simulates a missing module, or it would stay half imported
 
 from homelhub_agent import cli, core, loader, market, tls
 from homelhub_agent.catalog.dashboard import cpuidle
@@ -33,9 +33,9 @@ class Base(unittest.TestCase):
         self.dir = Path(tmp.name).resolve()
         (self.dir / "a").mkdir()
         (self.dir / "ro").mkdir()
-        (self.dir / "a" / "uno.txt").write_text("uno")
+        (self.dir / "a" / "one.txt").write_text("one")
         self.config = Config(self.dir / "config.json", {
-            "token": TOKEN, "tls": self.mode, "name": "prova", "modules": ["files"],
+            "token": TOKEN, "tls": self.mode, "name": "test", "modules": ["files"],
             "shared_dirs": {"A": str(self.dir / "a"), "RO": str(self.dir / "ro")}, "writable_dirs": ["A"],
             "max_upload_mb": 3})
         self.agent = core.Agent(self.config, loader.load(self.config))
@@ -64,17 +64,17 @@ class Base(unittest.TestCase):
 
 
 class Https(Base):
-    def test_richieste(self):
+    def test_requests(self):
         code, info = self.ask("GET", "/info")
-        self.assertEqual((code, info["name"], info["api"]), (200, "prova", 2))
+        self.assertEqual((code, info["name"], info["api"]), (200, "test", 2))
         self.assertEqual(info["tls"]["fingerprint"], self.agent.fingerprint)
         self.assertEqual({m["id"]: m["state"] for m in info["modules"]}["media"], "off")
-        self.assertEqual(self.ask("GET", "/m/media/status")[0], 404)      # spento: non esiste
-        self.assertEqual(self.ask("GET", "/m/files/download?root=A&path=uno.txt"), (200, b"uno"))
+        self.assertEqual(self.ask("GET", "/m/media/status")[0], 404)      # off: it does not exist
+        self.assertEqual(self.ask("GET", "/m/files/download?root=A&path=one.txt"), (200, b"one"))
         self.assertEqual(self.ask("GET", "/m/files/download?root=A&path=../config.json")[0], 403)
-        self.assertEqual(self.ask("GET", "/m/files/list?root=A&path=")[1]["items"][0]["name"], "uno.txt")
+        self.assertEqual(self.ask("GET", "/m/files/list?root=A&path=")[1]["items"][0]["name"], "one.txt")
 
-    def test_impronta(self):
+    def test_fingerprint(self):
         c = self.connect()
         c.connect()
         import hashlib
@@ -82,38 +82,38 @@ class Https(Base):
         if os.name != "nt":
             self.assertEqual(stat.S_IMODE((self.dir / "key.pem").stat().st_mode), 0o600)
         again = core.Agent(self.config, [])
-        self.assertEqual(again.fingerprint, self.agent.fingerprint)     # non cambia a ogni avvio
+        self.assertEqual(again.fingerprint, self.agent.fingerprint)     # does not change at every start
 
-    def test_in_chiaro_rifiutato(self):
+    def test_in_the_clear_refused(self):
         self.assertEqual(self.ask("GET", "/info", secure=False)[0], 426)
         self.assertEqual(self.ask("GET", "/health", secure=False)[0], 426)
 
     def test_token(self):
         with mock.patch.object(core.time, "sleep") as wait:
             for _ in range(30):
-                self.assertEqual(self.ask("GET", "/info", token="sbagliato")[0], 401)
+                self.assertEqual(self.ask("GET", "/info", token="wrong")[0], 401)
             self.assertEqual(wait.call_args[0][0], 2.0)
         self.assertEqual(self.ask("GET", "/info", token="")[0], 401)
-        self.assertEqual(self.ask("GET", "/info")[0], 200)              # il proprietario passa sempre
+        self.assertEqual(self.ask("GET", "/info")[0], 200)              # the owner always gets through
         self.assertEqual(self.ask("GET", "/health", token="")[0], 200)
 
-    def test_connessione_riusata(self):
+    def test_connection_reused(self):
         c = self.connect()
         c.connect()
         sock = c.sock
         up = "/m/files/upload?root={}&path=&name={}"
         big = b"x" * (2 << 20)
-        self.assertEqual(self.ask("PUT", up.format("A", "due"), big, conn=c), (200, {"name": "due", "size": len(big)}))
-        # Errori col corpo ancora in arrivo: arriva la risposta e la connessione resta buona
-        self.assertEqual(self.ask("PUT", up.format("A", "due"), big, conn=c)[0], 409)
-        self.assertEqual(self.ask("PUT", up.format("RO", "due"), big, conn=c)[0], 403)
-        self.assertEqual(self.ask("GET", "/niente", conn=c)[0], 404)
+        self.assertEqual(self.ask("PUT", up.format("A", "two"), big, conn=c), (200, {"name": "two", "size": len(big)}))
+        # Errors with the body still coming in: the answer arrives and the connection stays good
+        self.assertEqual(self.ask("PUT", up.format("A", "two"), big, conn=c)[0], 409)
+        self.assertEqual(self.ask("PUT", up.format("RO", "two"), big, conn=c)[0], 403)
+        self.assertEqual(self.ask("GET", "/nothing", conn=c)[0], 404)
         self.assertEqual(self.ask("POST", "/m/files/mkdir?root=A&name=n", b"corpo inutile", conn=c)[0], 200)
         self.assertEqual(self.ask("GET", "/info", conn=c)[0], 200)
         self.assertIs(c.sock, sock)
-        self.assertEqual((self.dir / "a" / "due").read_bytes(), big)
+        self.assertEqual((self.dir / "a" / "two").read_bytes(), big)
 
-    def test_caricamento_troppo_grande_o_interrotto(self):
+    def test_upload_too_large_or_interrupted(self):
         c = self.connect()
         c.putrequest("PUT", "/m/files/upload?root=A&name=x")
         c.putheader("Authorization", f"Bearer {TOKEN}")
@@ -124,26 +124,26 @@ class Https(Base):
         c.putrequest("PUT", "/m/files/upload?root=A&name=x")
         c.putheader("Authorization", f"Bearer {TOKEN}")
         c.putheader("Content-Length", "1000")
-        c.endheaders(b"solo un pezzo")
+        c.endheaders(b"only a piece")
         c.close()
         for _ in range(50):
             time.sleep(.05)
             left = sorted(p.name for p in (self.dir / "a").iterdir())
-            if left == ["uno.txt"]:
+            if left == ["one.txt"]:
                 break
-        self.assertEqual(left, ["uno.txt"])         # ne' file a meta' ne' .part
+        self.assertEqual(left, ["one.txt"])         # neither half files nor .part
 
-    def test_client_fermi(self):
+    def test_stuck_clients(self):
         stuck = [socket.create_connection(("127.0.0.1", self.port)) for _ in range(20)]
         for i, s in enumerate(stuck):
             self.addCleanup(s.close)
             if i % 2:
-                s.sendall(b"\x16\x03\x01")          # handshake lasciato a meta'
+                s.sendall(b"\x16\x03\x01")          # handshake left halfway
         t = time.monotonic()
         self.assertEqual(self.ask("GET", "/info")[0], 200)
         self.assertLess(time.monotonic() - t, 2)
 
-    def test_troppe_connessioni(self):
+    def test_too_many_connections(self):
         with mock.patch.object(core, "MAX_PER_CLIENT", 3):
             stuck = [socket.create_connection(("127.0.0.1", self.port)) for _ in range(3)]
             time.sleep(.3)
@@ -155,17 +155,17 @@ class Https(Base):
             self.assertEqual(self.ask("GET", "/info")[0], 200)
         time.sleep(.3)
 
-    def test_errore_di_un_modulo(self):
-        self.agent.routes["GET", "/rotto"] = lambda req: 1 / 0
+    def test_error_of_a_module(self):
+        self.agent.routes["GET", "/broken"] = lambda req: 1 / 0
         with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(self.ask("GET", "/rotto"), (500, {"detail": "Errore interno dell'agent"}))
+            self.assertEqual(self.ask("GET", "/broken"), (500, {"detail": "Internal error of the agent"}))
         self.assertEqual(self.ask("GET", "/info")[0], 200)
 
 
 class Both(Base):
     mode = "optional"
 
-    def test_stessa_porta(self):
+    def test_same_port(self):
         self.assertEqual(self.ask("GET", "/info", secure=False)[1], self.ask("GET", "/info")[1])
 
 
@@ -180,7 +180,7 @@ class Setup(unittest.TestCase):
             cli.main(["--config", str(self.path), *args])
         return out.getvalue()
 
-    def test_nuova(self):
+    def test_new(self):
         cfg = Config.load(self.path)
         self.assertEqual((cfg.tls, cfg.listen), ("required", ["127.0.0.1"]))
         self.assertGreater(len(cfg["token"]), 40)
@@ -188,14 +188,14 @@ class Setup(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
         self.assertEqual(Config.load(self.path), cfg)
 
-    def test_precedente(self):
+    def test_earlier(self):
         self.path.parent.mkdir()
         old = {"token": TOKEN, "shared_dirs": {"D": "/tmp"}, "max_upload_mb": 5}
         self.path.write_text(json.dumps(old))
         self.assertEqual(Config.load(self.path).tls, "optional")
-        self.assertEqual(json.loads(self.path.read_text()), old)        # avviarlo non la cambia
+        self.assertEqual(json.loads(self.path.read_text()), old)        # starting it does not change it
 
-    def test_comandi(self):
+    def test_commands(self):
         self.run_cli("config", "listen", "0.0.0.0")
         self.run_cli("config", "tls", "optional")
         self.run_cli("setup", "pc")
@@ -207,8 +207,8 @@ class Setup(unittest.TestCase):
         token = cfg["token"]
         self.assertNotIn(token, self.run_cli("config") + self.run_cli("config", "new-token"))
         self.assertNotEqual(Config.load(self.path)["token"], token)
-        self.assertIn("pubblico", self.run_cli("config", "listen", "8.8.8.8"))
-        for bad in (("enable", "boh"), ("config", "listen", "ciao"), ("config", "port", "0"), ("config", "tls", "x")):
+        self.assertIn("public", self.run_cli("config", "listen", "8.8.8.8"))
+        for bad in (("enable", "dunno"), ("config", "listen", "hello"), ("config", "port", "0"), ("config", "tls", "x")):
             with self.assertRaises(SystemExit):
                 self.run_cli(*bad)
 
@@ -217,16 +217,16 @@ class Setup(unittest.TestCase):
         self.assertIn("10.0.0.5", out)
         self.assertIn(tls.fingerprint(self.path.parent / "cert.pem")[:4].upper(), out)
 
-    def test_modulo_che_non_parte(self):
+    def test_module_that_does_not_start(self):
         cfg = Config.load(self.path)
         with contextlib.redirect_stdout(io.StringIO()):
             market.prepare(cfg)
-            (self.path.parent / "modules/media/module.py").write_text("import manca_proprio")
+            (self.path.parent / "modules/media/module.py").write_text("import really_missing")
             mods = {m.id: m for m in loader.load(cfg)}
         self.assertEqual((mods["media"].state, mods["files"].state), ("error", "on"))
         self.assertFalse(mods["media"].routes)
 
-    def test_certificato_in_ogni_modo(self):
+    def test_certificate_in_every_way(self):
         fail = mock.Mock(side_effect=tls.NoTls)
         for i, make in enumerate((tls._native, tls._openssl, tls._library)):
             d = self.path.parent / str(i)
@@ -235,7 +235,7 @@ class Setup(unittest.TestCase):
             with mock.patch.multiple(tls, **others):
                 try:
                     cert, key = tls.ensure(d)
-                except tls.NoTls:       # qui manca quel mezzo: non deve lasciare niente a meta'
+                except tls.NoTls:       # that tool is missing here: it must leave nothing half done
                     self.assertNotEqual(make, tls._native)
                     self.assertEqual(list(d.iterdir()), [])
                     continue
@@ -263,28 +263,28 @@ class CpuIdle(unittest.TestCase):
                 mock.patch.object(cpuidle.os, "sched_setaffinity", mock.Mock(side_effect=OSError), create=True):
             return reader.read()
 
-    def test_uso(self):
+    def test_usage(self):
         self.core(0, 0)
         self.core(1, 0)
         self.core(2, 0, speed=300)
         r = cpuidle.Reader(str(self.root))
         self.assertEqual(self.read(r, 0), (None, False))
         self.core(0, 750)
-        # Nessun aggiornamento: il core 1 corre, quindi lavora; il 2 e' lento, quindi dorme
+        # No update: core 1 is fast, so it is working; 2 is slow, so it is sleeping
         self.assertEqual(self.read(r, 1000), ([25.0, 100.0, 0.0], False))
 
-    def test_stima(self):
+    def test_estimate(self):
         self.core(0, speed=500)
         r = cpuidle.Reader(str(self.root))
         for _ in range(5):
-            self.assertEqual(self.read(r, 0), (None, False))        # frequenza fissa: non dice nulla
+            self.assertEqual(self.read(r, 0), (None, False))        # fixed frequency: it says nothing
         self.core(0, speed=700)
         self.read(r, 0)
         self.core(0, speed=1000)
         self.assertEqual(self.read(r, 0), ([80.0], True))
 
-    def test_illeggibile(self):
-        self.assertEqual(self.read(cpuidle.Reader(str(self.root / "boh")), 0), (None, False))
+    def test_unreadable(self):
+        self.assertEqual(self.read(cpuidle.Reader(str(self.root / "dunno")), 0), (None, False))
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Dalla radice del repository: agent/.venv/bin/python -m unittest discover -s agent"""
+"""From the root of the repository: agent/.venv/bin/python -m unittest discover -s agent"""
 import json
 import time
 import unittest
@@ -18,7 +18,7 @@ class Body:
 
 def notify(cookie, title, sender=":1.8"):
     return json.dumps({"type": "method_call", "cookie": cookie, "sender": sender, "member": "Notify",
-                       "payload": {"data": ["Posta", 0, "", title, "testo", [], {}, -1]}})
+                       "payload": {"data": ["Mail", 0, "", title, "text", [], {}, -1]}})
 
 
 def reply(cookie, number, to=":1.8"):
@@ -51,14 +51,14 @@ class Linux(unittest.TestCase):
         return sorted(self.closed)
 
     def test_dismiss(self):
-        self.hear(notify(2, "uno"), notify(2, "due", ":1.9"), reply(2, 8, ":1.9"), reply(2, 7), notify(3, "tre"), reply(99, 5), "rotta")
+        self.hear(notify(2, "one"), notify(2, "two", ":1.9"), reply(2, 8, ":1.9"), reply(2, 7), notify(3, "three"), reply(99, 5), "broken")
         items = pc.status()["items"]
-        self.assertEqual([i["title"] for i in items], ["tre", "due", "uno"])
+        self.assertEqual([i["title"] for i in items], ["three", "two", "one"])
         self.assertEqual(len({i["id"] for i in items}), 3)
-        left = module.dismiss(Body({"ids": [items[2]["id"], "sconosciuto"]}))["items"]
-        self.assertEqual([i["title"] for i in left], ["tre", "due"])
+        left = module.dismiss(Body({"ids": [items[2]["id"], "unknown"]}))["items"]
+        self.assertEqual([i["title"] for i in left], ["three", "two"])
         self.assertEqual(self.wait(1), [(":1.0", 7)])
-        # di "tre" il numero non e' mai arrivato: sparisce solo dall'elenco
+        # the number of "three" never arrived: it disappears only from the list
         self.assertEqual(module.dismiss(Body({"ids": [i["id"] for i in left]}))["items"], [])
         self.assertEqual(self.wait(2), [(":1.0", 7), (":1.0", 8)])
 
@@ -71,7 +71,7 @@ class Linux(unittest.TestCase):
 
 class Android(unittest.TestCase):
     def test_dismiss(self):
-        items = [{"id": "a|1", "title": "A"}, {"id": "b|1", "title": "B"}, {"title": "fissa"}]
+        items = [{"id": "a|1", "title": "A"}, {"id": "b|1", "title": "B"}, {"title": "fixed"}]
         with mock.patch.object(module, "here", android), mock.patch.object(android.androidos, "dismiss") as phone:
             android.receive(Body({"items": items}))
             left = module.dismiss(Body({"ids": ["a|1", "a|0"]}))

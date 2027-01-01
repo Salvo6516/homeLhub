@@ -1,4 +1,4 @@
-# Librerie dell'agent su Windows, per Python 3.14: vedi runtime.py
+# Libraries of the agent on Windows, for Python 3.14: see runtime.py
 cffi==2.1.1 --hash=sha256:3222ba5d678f80a030e6afbcc33dc1ae5cb45facabb61cee2c7016b8432fde48
 comtypes==1.5.1 --hash=sha256:364728c248bab2e5306739b008cebd203fc4d8293c5e3fc70d418e72a6c51be7
 cryptography==51.0.1 --hash=sha256:4cff43c6fde29acf0466adca952a9be5832e08fc4486d2e2bc500578b15c4854

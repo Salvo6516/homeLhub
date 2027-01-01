@@ -1,10 +1,11 @@
-// Il terminale di un dispositivo: prima come entrare, poi la riga di comando.
+// The terminal of a device: first how to log in, then the command line.
 import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:xterm/xterm.dart';
 import 'file_tools.dart' show askText;
+import 'l10n.dart';
 import 'palette.dart';
 import 'panels.dart';
 import 'ssh.dart';
@@ -32,7 +33,7 @@ class _TerminalPanelState extends State<TerminalPanel> {
   final _user = TextEditingController(), _password = TextEditingController(), _port = TextEditingController();
   final _passphrase = TextEditingController(), _focus = FocusNode();
   SshLogin _login = const SshLogin();
-  Map<String, dynamic>? _server; // cosa dice l'agent: porta, utente, impronte
+  Map<String, dynamic>? _server; // what the agent says: port, user, fingerprints
   String _key = '';
   bool _ready = false, _remember = false;
   String? _wrong;
@@ -56,7 +57,7 @@ class _TerminalPanelState extends State<TerminalPanel> {
     SshLogin? saved;
     try {
       saved = await widget.store.terminals.login(widget.device.id);
-    } catch (_) {} // illeggibile: si riscrive a mano
+    } catch (_) {} // unreadable: it must be typed again
     if (!mounted) return;
     setState(() {
       _login = saved ?? const SshLogin();
@@ -76,7 +77,7 @@ class _TerminalPanelState extends State<TerminalPanel> {
     try {
       r = await widget.store.request(widget.device, widget.device.at('terminal', 'ssh'));
     } catch (e) {
-      wrong = '$e'; // ci si puo' collegare lo stesso
+      wrong = '$e'; // it is possible to connect all the same
     }
     if (!mounted) return;
     setState(() {
@@ -98,13 +99,13 @@ class _TerminalPanelState extends State<TerminalPanel> {
       if (!text.contains('PRIVATE KEY')) throw const FormatException();
       if (mounted) setState(() => _key = text);
     } on FormatException {
-      messenger.showSnackBar(const SnackBar(content: Text('Non è una chiave privata. Di solito si chiama id_ed25519, senza .pub')));
+      messenger.showSnackBar(SnackBar(content: Text(tr('Not a private key. It is usually called id_ed25519, without .pub'))));
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Il file non si legge: $e')));
+      messenger.showSnackBar(SnackBar(content: Text(tr('The file cannot be read: {e}', {'e': e}))));
     }
   }
 
-  /// Chi risponde e' il server di questo dispositivo? Prima si chiede all'agent, che e' gia' verificato.
+  /// Is whoever answers the server of this device? First ask the agent, which is already verified.
   Future<bool> _trust(String fingerprint) async {
     final known = _login.hostKey;
     final told = [for (final k in _server?['keys'] is List ? _server!['keys'] as List : const []) '$k'];
@@ -117,22 +118,26 @@ class _TerminalPanelState extends State<TerminalPanel> {
     final ok = await showDialog<bool>(
           context: context,
           builder: (c) => AlertDialog(
-            title: Text(alarm ? 'Il server SSH non è quello previsto' : 'È il tuo dispositivo?'),
+            title: Text(alarm ? tr('This is not the expected SSH server') : tr('Is it your device?')),
             content: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(alarm
-                    ? 'L\'impronta non corrisponde. È normale solo se hai reinstallato il sistema o il server SSH, o se questa porta '
-                        'porta a un\'altra macchina. Altrimenti annulla: qualcuno potrebbe leggere la tua password.'
-                    : 'È la prima volta che questa app vede il server SSH. Confronta l\'impronta con quella che mostra il dispositivo:'),
+                    ? tr(
+                        'The fingerprint does not match. This is normal only if you reinstalled the system or '
+                        'the SSH server, or if this port leads to another machine. Otherwise cancel: someone '
+                        'could read your password.')
+                    : tr(
+                        'This is the first time this app sees the SSH server. Compare the fingerprint with the '
+                        'one the device shows:')),
                 const SizedBox(height: 14),
                 SelectableText(fingerprint, style: typed(16, color: p.ink)),
                 const SizedBox(height: 14),
-                const SelectableText('Sul dispositivo:  ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub'),
+                SelectableText(tr('On the device:  ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub')),
               ]),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annulla')),
-              TextButton(onPressed: () => Navigator.pop(c, true), child: Text(alarm ? 'Mi fido lo stesso' : 'È uguale')),
+              TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Cancel'))),
+              TextButton(onPressed: () => Navigator.pop(c, true), child: Text(alarm ? tr('I trust it anyway') : tr('It matches'))),
             ],
           ),
         ) ??
@@ -142,13 +147,13 @@ class _TerminalPanelState extends State<TerminalPanel> {
   }
 
   Future<String?> _question(String prompt, bool visible) async =>
-      mounted ? askText(context, prompt.isEmpty ? 'Il server chiede' : prompt, 'Invia', secret: !visible) : null;
+      mounted ? askText(context, prompt.isEmpty ? tr('The server asks') : prompt, tr('Send'), secret: !visible) : null;
 
   Future<void> _enter() async {
     final port = int.tryParse(_port.text.trim());
     if (_user.text.trim().isEmpty || port == null || port < 1 || port > 65535) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Scrivi il nome utente e una porta tra 1 e 65535')));
+          .showSnackBar(SnackBar(content: Text(tr('Type the user name and a port between 1 and 65535'))));
       return;
     }
     FocusScope.of(context).unfocus();
@@ -161,7 +166,7 @@ class _TerminalPanelState extends State<TerminalPanel> {
     try {
       await store.terminals.save(id, _login);
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Accesso non salvato: $e')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Login not saved: {e}', {'e': e}))));
     }
     if (!mounted) return;
     if (!_remember) {
@@ -185,7 +190,7 @@ class _TerminalPanelState extends State<TerminalPanel> {
         _passphrase.clear();
       });
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Operazione non riuscita: $e')));
+      messenger.showSnackBar(SnackBar(content: Text(tr('Something went wrong: {e}', {'e': e}))));
     }
   }
 
@@ -201,17 +206,19 @@ class _TerminalPanelState extends State<TerminalPanel> {
             constraints: const BoxConstraints(maxWidth: 560),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               if (!_ready || busy) const LinearProgressIndicator(),
-              Semantics(header: true, child: Text('Entra in ${widget.device.name}', style: typed(24, color: p.ink))),
+              Semantics(header: true, child: Text(tr('Log in to {name}', {'name': widget.device.name}), style: typed(24, color: p.ink))),
               const SizedBox(height: 6),
-              const Text('Con l\'utente e la password di quel dispositivo. Vanno dritti al suo server SSH, l\'agent non li vede.'),
+              Text(tr(
+                  'With the user and password of that device. They go straight to its SSH server, the agent does '
+                  'not see them.')),
               if (r?['running'] == false) ...[
                 const SizedBox(height: 14),
-                SelectableText('Il server SSH sembra spento. ${r?['help'] ?? ''}', style: TextStyle(color: p.legible(p.warn))),
-                Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: _ask, child: const Text('Controlla di nuovo'))),
+                SelectableText(tr('The SSH server seems to be off. {help}', {'help': r?['help'] ?? ''}), style: TextStyle(color: p.legible(p.warn))),
+                Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: _ask, child: Text(tr('Check again')))),
               ],
               if (_wrong != null) gap(Text(_wrong!, style: TextStyle(color: p.legible(p.bad)))),
               if (_session.error != null) gap(Text(_session.error!, style: TextStyle(color: p.legible(p.bad)))),
-              gap(TextField(controller: _user, autocorrect: false, decoration: const InputDecoration(labelText: 'Nome utente'))),
+              gap(TextField(controller: _user, autocorrect: false, decoration: InputDecoration(labelText: tr('User name')))),
               if (_key.isEmpty)
                 gap(TextField(
                     controller: _password,
@@ -219,11 +226,11 @@ class _TerminalPanelState extends State<TerminalPanel> {
                     autocorrect: false,
                     enableSuggestions: false,
                     onSubmitted: busy ? null : (_) => _enter(),
-                    decoration: const InputDecoration(labelText: 'Password')))
+                    decoration: InputDecoration(labelText: tr('Password'))))
               else ...[
                 gap(Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, children: [
-                  Text('Entri con una chiave', style: typed(18, color: p.ink)),
-                  TextButton(onPressed: () => setState(() => _key = ''), child: const Text('Usa la password')),
+                  Text(tr('You log in with a key'), style: typed(18, color: p.ink)),
+                  TextButton(onPressed: () => setState(() => _key = ''), child: Text(tr('Use the password'))),
                 ])),
                 if (_key.contains('ENCRYPTED') || _key.contains('OPENSSH'))
                   gap(TextField(
@@ -232,25 +239,25 @@ class _TerminalPanelState extends State<TerminalPanel> {
                       autocorrect: false,
                       enableSuggestions: false,
                       onSubmitted: busy ? null : (_) => _enter(),
-                      decoration: const InputDecoration(labelText: 'Password della chiave, se ne ha una'))),
+                      decoration: InputDecoration(labelText: tr('Password of the key, if it has one')))),
               ],
               gap(TextField(
                   controller: _port,
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: const InputDecoration(labelText: 'Porta'))),
+                  decoration: InputDecoration(labelText: tr('Port')))),
               const SizedBox(height: 8),
               ToggleRow(
-                  title: 'Ricorda',
-                  detail: 'Chi usa questa app entrerà senza password',
+                  title: tr('Remember'),
+                  detail: tr('Whoever uses this app will log in without a password'),
                   value: _remember,
                   onChanged: (v) => setState(() => _remember = v)),
               const SizedBox(height: 12),
               Wrap(spacing: 12, runSpacing: 10, children: [
-                FilledButton(onPressed: busy || !_ready ? null : _enter, child: Text(busy ? 'Mi collego…' : 'Entra')),
-                if (busy) OutlinedButton(onPressed: _session.close, child: const Text('Annulla')),
-                if (!busy && _key.isEmpty) OutlinedButton(onPressed: _pickKey, child: const Text('Usa una chiave')),
-                if (!busy && _login.remember) OutlinedButton(onPressed: _forget, child: const Text('Dimentica accesso')),
+                FilledButton(onPressed: busy || !_ready ? null : _enter, child: Text(busy ? tr('Connecting…') : tr('Log in'))),
+                if (busy) OutlinedButton(onPressed: _session.close, child: Text(tr('Cancel'))),
+                if (!busy && _key.isEmpty) OutlinedButton(onPressed: _pickKey, child: Text(tr('Use a key'))),
+                if (!busy && _login.remember) OutlinedButton(onPressed: _forget, child: Text(tr('Forget login'))),
               ]),
             ]),
           ),
@@ -259,7 +266,7 @@ class _TerminalPanelState extends State<TerminalPanel> {
     );
   }
 
-  // Ctrl+V e Ctrl+A servono a chi sta dall'altra parte: qui si copia e si incolla con Maiusc.
+  // Ctrl+V and Ctrl+A are for the other side: here copy and paste work with Shift.
   static final _shortcuts = <ShortcutActivator, Intent>{
     const SingleActivator(LogicalKeyboardKey.keyC, control: true, shift: true): CopySelectionTextIntent.copy,
     const SingleActivator(LogicalKeyboardKey.keyV, control: true, shift: true): const PasteTextIntent(SelectionChangedCause.keyboard),
@@ -268,7 +275,7 @@ class _TerminalPanelState extends State<TerminalPanel> {
   Future<void> _copy() async {
     final selection = _session.controller.selection, messenger = ScaffoldMessenger.of(context);
     if (selection == null) {
-      messenger.showSnackBar(const SnackBar(content: Text('Prima seleziona il testo: trascina, o tieni premuto su una parola')));
+      messenger.showSnackBar(SnackBar(content: Text(tr('First select the text: drag, or hold down on a word'))));
       return;
     }
     await Clipboard.setData(ClipboardData(text: _session.terminal.buffer.getText(selection)));
@@ -308,8 +315,8 @@ class _TerminalPanelState extends State<TerminalPanel> {
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
             child: Wrap(spacing: 14, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              Text('Collegamento chiuso.', style: typed(17, color: ink)),
-              key('Entra di nuovo', () => _password.text.isEmpty && _key.isEmpty ? _session.close() : _enter()),
+              Text(tr('Connection closed.'), style: typed(17, color: ink)),
+              key(tr('Log in again'), () => _password.text.isEmpty && _key.isEmpty ? _session.close() : _enter()),
             ]),
           ),
         Expanded(
@@ -324,7 +331,7 @@ class _TerminalPanelState extends State<TerminalPanel> {
               textStyle: TerminalStyle(fontFamily: 'Courier Prime', fontSize: touch ? 13 : 15),
               shortcuts: _shortcuts,
               deleteDetection: Platform.isAndroid,
-              keyboardType: TextInputType.visiblePassword, // niente suggerimenti ne' maiuscole automatiche
+              keyboardType: TextInputType.visiblePassword, // no suggestions and no automatic capitals
               onSecondaryTapUp: (_, _) => _session.controller.selection == null ? _paste() : _copy()),
         ),
         SizedBox(
@@ -334,14 +341,14 @@ class _TerminalPanelState extends State<TerminalPanel> {
               key('Esc', press(TerminalKey.escape)),
               key('Tab', press(TerminalKey.tab)),
               key('Ctrl', _session.toggleCtrl, lit: _session.ctrl),
-              key('Freccia su', press(TerminalKey.arrowUp), arrow: 0),
-              key('Freccia giù', press(TerminalKey.arrowDown), arrow: 2),
-              key('Freccia sinistra', press(TerminalKey.arrowLeft), arrow: 3),
-              key('Freccia destra', press(TerminalKey.arrowRight), arrow: 1),
+              key(tr('Up arrow'), press(TerminalKey.arrowUp), arrow: 0),
+              key(tr('Down arrow'), press(TerminalKey.arrowDown), arrow: 2),
+              key(tr('Left arrow'), press(TerminalKey.arrowLeft), arrow: 3),
+              key(tr('Right arrow'), press(TerminalKey.arrowRight), arrow: 1),
             ],
-            key('Copia', _copy),
-            if (on) key('Incolla', _paste),
-            key('Chiudi', _session.close),
+            key(tr('Copy'), _copy),
+            if (on) key(tr('Paste'), _paste),
+            key(tr('Close'), _session.close),
           ]),
         ),
       ]),

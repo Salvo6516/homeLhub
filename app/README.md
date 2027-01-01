@@ -1,13 +1,15 @@
-# App HomeLhub
+# HomeLhub app
 
-App Flutter per Android, Windows e Linux. Presentazione e installazione: [README principale](../README.md).
+Flutter app for Android, Windows and Linux. Presentation and installation: [main README](../README.md).
 
 ```
-flutter run -d linux              # prova in sviluppo
-flutter analyze && flutter test   # controlli, gli stessi di GitHub
-python3 icon/make_icon.py         # rigenera l'icona per ogni sistema
+flutter run -d linux              # try it while developing
+flutter analyze && flutter test   # checks, the same as on GitHub
+python3 icon/make_icon.py         # makes the icon again for every system
 ```
 
-Aspetto: `lib/palette.dart` (palette pronte e calcolo dei colori), `lib/settings.dart` (preferenze), `lib/ui/` (tema, componenti e icone). I caratteri in `fonts/` hanno licenza OFL, inclusa nella cartella.
+Look: `lib/palette.dart` (ready-made palettes and color math), `lib/settings.dart` (preferences), `lib/ui/` (theme, components and icons). The fonts in `fonts/` have the OFL license, included in the folder.
 
-Codice nativo: `android/app/src/main/kotlin` (notifiche, media, file), `linux/runner` e `windows/runner` (trascinamento verso altri programmi).
+Texts: the code contains the English ones, inside `tr('...')`. The Italian ones are in `lib/l10n_it.dart`, and `test/l10n_test.dart` says which are missing.
+
+Native code: `android/app/src/main/kotlin` (notifications, media, files), `linux/runner` and `windows/runner` (dragging to other programs).

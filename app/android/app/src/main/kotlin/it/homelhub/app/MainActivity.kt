@@ -8,7 +8,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private lateinit var files: Files
 
-    @Deprecated("FlutterActivity non e' una ComponentActivity")
+    @Deprecated("FlutterActivity is not a ComponentActivity")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (!files.onResult(requestCode, resultCode, data)) super.onActivityResult(requestCode, resultCode, data)
     }

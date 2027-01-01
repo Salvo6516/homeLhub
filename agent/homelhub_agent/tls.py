@@ -1,4 +1,4 @@
-"""Certificato di questo dispositivo, creato qui al primo avvio. L'app lo riconosce dall'impronta."""
+"""Certificate of this device, created here at the first start. The app recognizes it by its fingerprint."""
 import ctypes
 import ctypes.util
 import hashlib
@@ -19,16 +19,16 @@ class NoTls(Exception):
 
 
 def _libcrypto():
-    """La stessa OpenSSL che usa Python: su Android sta nell'app, su Windows accanto a Python."""
+    """The same OpenSSL Python uses: on Android it is in the app, on Windows next to Python."""
     names = ("libcrypto_python.so", ctypes.util.find_library("crypto"), "libcrypto-3.dll", "libcrypto-3-x64.dll")
     for name in filter(None, names):
         try:
             lib = ctypes.CDLL(name)
-            lib.EVP_PKEY_Q_keygen       # da OpenSSL 3
+            lib.EVP_PKEY_Q_keygen       # since OpenSSL 3
             return lib
         except (OSError, AttributeError):
             continue
-    raise NoTls("libreria OpenSSL non trovata")
+    raise NoTls("OpenSSL library not found")
 
 
 def _native(cert, key):
@@ -39,11 +39,11 @@ def _native(cert, key):
         fn.restype = result
         out = fn(*args)
         if not out:
-            raise NoTls(f"OpenSSL: {name} non riuscita")
+            raise NoTls(f"OpenSSL: {name} failed")
         return ptr(out) if result is ptr else out
 
     def text(write):
-        """Cio' che una funzione PEM scrive, in memoria."""
+        """What a PEM function writes, in memory."""
         bio = call("BIO_new", call("BIO_s_mem", result=ptr), result=ptr)
         try:
             write(bio)
@@ -79,7 +79,7 @@ def _openssl(cert, key):
          "-keyout", str(key), "-out", str(cert), "-days", str(DAYS), "-subj", "/CN=HomeLhub"],
         capture_output=True, text=True, timeout=30, **QUIET)
     if r.returncode:
-        raise NoTls(f"openssl non ha creato il certificato: {r.stderr.strip()[-200:]}")
+        raise NoTls(f"openssl did not create the certificate: {r.stderr.strip()[-200:]}")
 
 
 def _library(cert, key):
@@ -101,25 +101,24 @@ def _library(cert, key):
 
 
 def ensure(folder):
-    """(certificato, chiave) nella cartella della configurazione. Se manca uno dei due si ricreano."""
+    """(certificate, key) in the folder of the configuration. If either is missing both are created again."""
     cert, key = Path(folder) / "cert.pem", Path(folder) / "key.pem"
     if cert.exists() and key.exists():
         return cert, key
     if cert.exists() or key.exists():
-        raise NoTls(f"In {folder} c'e' solo uno tra cert.pem e key.pem: rimetti l'altro, o toglili entrambi")
-    # mkdtemp e' leggibile solo dal proprietario: la chiave non e' mai esposta
+        raise NoTls(f"In {folder} there is only one of cert.pem and key.pem: put the other back, or remove both")
+    # mkdtemp is readable only by the owner: the key is never exposed
     tmp = Path(tempfile.mkdtemp(dir=folder, prefix=".tls-"))
     try:
         for make in (_native, _openssl, _library):
             try:
                 make(tmp / "cert.pem", tmp / "key.pem")
-                context(tmp / "cert.pem", tmp / "key.pem")      # si leggono davvero?
+                context(tmp / "cert.pem", tmp / "key.pem")      # can they really be read?
                 break
             except (NoTls, OSError, ImportError, subprocess.SubprocessError):
                 continue
         else:
-            raise NoTls("Non riesco a creare il certificato: installa openssl, "
-                        "oppure: pip install cryptography")
+            raise NoTls("Cannot create the certificate: install openssl, or: pip install cryptography")
         os.chmod(tmp / "key.pem", 0o600)
         os.replace(tmp / "key.pem", key)
         os.replace(tmp / "cert.pem", cert)
@@ -133,7 +132,7 @@ def fingerprint(cert):
 
 
 def pretty(fp):
-    """A gruppi di quattro, come la mostra l'app."""
+    """In groups of four, as the app shows it."""
     return " ".join(fp[i:i + 4] for i in range(0, len(fp), 4)).upper()
 
 

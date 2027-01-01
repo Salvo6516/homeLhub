@@ -1,6 +1,6 @@
-; Installer per utente (nessun permesso di amministratore). Reinstallare aggiorna l'app.
-; Prima: python windows\installer\runtime.py build\python-win (il Python dell'agent)
-; Uso: iscc /DAppVersion=1.0.N windows\installer\homelhub.iss
+; Installer for the user (no administrator permission). Installing again updates the app.
+; First: python windows\installer\runtime.py build\python-win (the Python of the agent)
+; Usage: iscc /DAppVersion=1.0.N windows\installer\homelhub.iss
 #ifndef AppVersion
   #define AppVersion "1.0.0"
 #endif
@@ -24,9 +24,16 @@ OutputBaseFilename=HomeLhub-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+ShowLanguageDialog=no
 
+; The first is the one used when the language of Windows is not in the list
 [Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "it"; MessagesFile: "compiler:Languages\Italian.isl"
+
+[CustomMessages]
+en.CannotStop=Sharing cannot be stopped. Turn it off from "This device" and try again.
+it.CannotStop=Non riesco a fermare la condivisione. Spegnila da "Questo dispositivo" e riprova.
 
 [Tasks]
 Name: "desktop"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
@@ -37,7 +44,7 @@ Type: filesandordirs; Name: "{app}\agent"
 Type: filesandordirs; Name: "{app}\python"
 
 [UninstallDelete]
-; I file .pyc creati da Python
+; The .pyc files created by Python
 Type: filesandordirs; Name: "{app}\agent"
 Type: filesandordirs; Name: "{app}\python"
 
@@ -57,7 +64,7 @@ Filename: "{app}\homelhub.exe"; Description: "{cm:LaunchProgram,HomeLhub}"; Flag
 Filename: "{app}\python\pythonw.exe"; Parameters: "-X utf8 -m homelhub_agent service uninstall"; WorkingDir: "{app}\agent"; Flags: runhidden; RunOnceId: "agent"
 
 [Code]
-// L'agent resta acceso a finestra chiusa e terrebbe occupati i file da aggiornare. Riparte alla fine, da [Run].
+// The agent stays on with the window closed and would keep the files to update busy. It starts again at the end, from [Run].
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
@@ -66,5 +73,5 @@ begin
   if FileExists(ExpandConstant('{app}\python\pythonw.exe')) then
     if not Exec(ExpandConstant('{app}\python\pythonw.exe'), '-X utf8 -m homelhub_agent service halt',
         ExpandConstant('{app}\agent'), SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
-      Result := 'Non riesco a fermare la condivisione. Spegnila da "Questo dispositivo" e riprova.';
+      Result := CustomMessage('CannotStop');
 end;

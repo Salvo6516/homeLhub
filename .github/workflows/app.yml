@@ -8,25 +8,25 @@ jobs:
       build: ${{ steps.version.outputs.build }}
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 } # tutti i commit: il loro numero e' la versione
+        with: { fetch-depth: 0 } # all the commits: their number is the version
       - shell: bash
         run: |
-          # Versione: 1.0.<numero di commit>, uguale su tutti i sistemi
+          # Version: 1.0.<number of commits>, the same on every system
           echo "BUILD=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
       - id: version
         run: echo "build=$BUILD" >> "$GITHUB_OUTPUT"
-      - name: Chiave di firma
+      - name: Signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::Manca il segreto KEYSTORE_BASE64: senza chiave fissa l'APK non sarebbe aggiornabile"
+            echo "::error::The KEYSTORE_BASE64 secret is missing: without a fixed key the APK could not be updated"
             exit 1
           fi
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/homelhub.jks"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
-      - uses: actions/setup-python@v5 # la stessa versione che finisce nell'APK (build.gradle.kts)
+      - uses: actions/setup-python@v5 # the same version that ends up in the APK (build.gradle.kts)
         with: { python-version: "3.14" }
       - uses: subosito/flutter-action@v2
         with: { channel: stable }
@@ -50,10 +50,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 } # tutti i commit: il loro numero e' la versione
+        with: { fetch-depth: 0 } # all the commits: their number is the version
       - shell: bash
         run: |
-          # Versione: 1.0.<numero di commit>, uguale su tutti i sistemi
+          # Version: 1.0.<number of commits>, the same on every system
           echo "BUILD=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
       - uses: subosito/flutter-action@v2
         with: { channel: stable }
@@ -61,13 +61,13 @@ jobs:
         working-directory: app
       - uses: actions/setup-python@v5
         with: { python-version: "3.14" }
-      - run: python windows/installer/runtime.py build/python-win # il Python dell'agent
+      - run: python windows/installer/runtime.py build/python-win # the Python of the agent
         working-directory: app
       - name: Installer
         shell: pwsh
         working-directory: app
         run: |
-          # Librerie di Visual C++ accanto all'app: non serve installarle a parte
+          # Visual C++ libraries next to the app: no need to install them separately
           foreach ($dll in "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
             Copy-Item "$env:SystemRoot\System32\$dll" build\windows\x64\runner\Release -ErrorAction Stop
           }
@@ -80,7 +80,7 @@ jobs:
           name: homelhub-windows
           path: app/build/installer/HomeLhub-Setup.exe
   release:
-    # Ogni push su main riuscito diventa una versione scaricabile: l'app la segnala da sola
+    # Every successful run on main becomes a version to download: the app reports it by itself
     needs: [android, windows]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -88,7 +88,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { merge-multiple: true }
-      - name: Pubblica
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -98,5 +98,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" HomeLhub.apk HomeLhub-Setup.exe homelhub-agent.pyz --clobber
           else
-            gh release create "$TAG" HomeLhub.apk HomeLhub-Setup.exe homelhub-agent.pyz --target "${{ github.sha }}" --title "HomeLhub ${TAG#v}" --notes "Android: HomeLhub.apk. Windows: HomeLhub-Setup.exe. Server Linux: homelhub-agent.pyz. Arch Linux: vedi app/linux/arch/PKGBUILD."
+            gh release create "$TAG" HomeLhub.apk HomeLhub-Setup.exe homelhub-agent.pyz --target "${{ github.sha }}" --title "HomeLhub ${TAG#v}" --notes "Android: HomeLhub.apk. Windows: HomeLhub-Setup.exe. Linux servers: homelhub-agent.pyz. Arch Linux: see app/linux/arch/PKGBUILD."
           fi

@@ -1,4 +1,4 @@
-// Elenco dei dispositivi e lettura periodica di cio' che mostra la pagina iniziale.
+// Device list and periodic reading of what the home page shows.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show TlsException;
@@ -6,12 +6,13 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'connection.dart';
+import 'l10n.dart';
 import 'ssh.dart';
 import 'storage.dart';
 import 'transfers.dart';
 import 'vitals.dart';
 
-/// Un modulo acceso su un dispositivo, come serve all'app: i dettagli li chiede la pagina Moduli.
+/// A module turned on on a device, as much as the app needs: the Modules page asks for the details.
 class DeviceModule {
   const DeviceModule(this.id, this.name, {this.description = '', this.provides = const [], this.page = false, this.blocks});
   factory DeviceModule.fromJson(Map j) => DeviceModule('${j['id']}', '${j['name']}',
@@ -21,15 +22,15 @@ class DeviceModule {
       blocks: j['page'] is List ? [...(j['page'] as List).whereType<Map>()] : null);
 
   final String id, name, description;
-  final List<String> provides; // stats, media, notifications, files: cio' che usa anche la pagina iniziale
+  final List<String> provides; // stats, media, notifications, files: what the home page uses too
   final bool page;
-  final List<Map>? blocks; // la pagina, se non cambia mai
+  final List<Map>? blocks; // the page, if it never changes
 
   Map<String, dynamic> toJson() =>
       {'id': id, 'name': name, 'description': description, 'provides': provides, 'page': blocks ?? page};
 }
 
-/// L'agent cambia insieme all'app: vedi API in homelhub_agent/__init__.py.
+/// The agent changes together with the app: see API in homelhub_agent/__init__.py.
 const agentApi = 2;
 
 class Device {
@@ -47,20 +48,20 @@ class Device {
 
   final String id, name, host, token;
   final int port;
-  final bool secure; // false = agent di prima della cifratura
-  final String? fingerprint; // del certificato; null se lo riconosce il sistema
-  final String? type; // linux, windows, android: lo dice l'agent
-  final int? color; // posizione nella palette, o colore libero da 0xFF000000 in su
-  final int? api; // null = non ha ancora risposto
-  final List<DeviceModule>? modules; // quelli accesi, nell'ordine consigliato dal dispositivo
-  final List<String> order, hidden; // cosa mostrare qui: un modulo nuovo compare da solo, in fondo
+  final bool secure; // false = agent from before encryption
+  final String? fingerprint; // of the certificate; null if the system recognizes it
+  final String? type; // linux, windows, android: the agent says so
+  final int? color; // position in the palette, or a free color from 0xFF000000 up
+  final int? api; // null = it has not answered yet
+  final List<DeviceModule>? modules; // the ones turned on, in the order the device suggests
+  final List<String> order, hidden; // what to show here: a new module appears by itself, at the end
   final bool enabled;
-  final String? module; // a quale modulo parlano i pannelli; non si salva
+  final String? module; // which module the panels talk to; not saved
 
-  /// L'agent e' piu' vecchio dell'app: parla con altri percorsi.
+  /// The agent is older than the app: it uses other paths.
   bool get outdated => api != null && api! < agentApi;
 
-  /// E' l'app a essere rimasta indietro.
+  /// It is the app that was left behind.
   bool get ahead => api != null && api! > agentApi;
 
   List<DeviceModule> get ordered {
@@ -71,7 +72,7 @@ class Device {
 
   List<DeviceModule> get pages => [for (final m in ordered) if (!hidden.contains(m.id)) m];
 
-  /// Il primo modulo che lo sa fare.
+  /// The first module that can do it.
   String? provider(String what) => modules?.where((m) => m.provides.contains(what)).firstOrNull?.id;
   bool has(String what) => provider(what) != null;
 
@@ -79,7 +80,7 @@ class Device {
       id: id, name: name, host: host, port: port, token: token, secure: secure, fingerprint: fingerprint, type: type,
       color: color, api: api, modules: modules, order: order, hidden: hidden, enabled: enabled, module: module);
 
-  /// Un percorso del modulo scelto con [of], o del primo che offre [what].
+  /// A path of the module chosen with [of], or of the first one that offers [what].
   String at(String what, String path) => '/m/${module ?? provider(what) ?? what}/$path';
 
   Device withConnection({required bool secure, String? fingerprint}) =>
@@ -91,7 +92,7 @@ class Device {
 
   Uri uri(String path, [Map<String, String>? query]) =>
       Uri(scheme: secure ? 'https' : 'http', host: host, port: port, path: path, queryParameters: query);
-  Map<String, String> get headers => {'Authorization': 'Bearer $token'};
+  Map<String, String> get headers => {'Authorization': 'Bearer $token', 'Accept-Language': language};
 }
 
 class AgentException implements Exception {
@@ -102,7 +103,7 @@ class AgentException implements Exception {
   String toString() => message;
 }
 
-/// Per copie e spostamenti: l'agent risponde solo a lavoro finito.
+/// For copies and moves: the agent answers only when the work is done.
 const longTimeout = Duration(minutes: 30);
 
 enum Status { pending, online, auth, identity, error, offline }
@@ -114,29 +115,29 @@ class DeviceState {
   bool busy = false;
   int rounds = 0;
   bool described = false;
-  bool canSecure = false; // non cifrata, ma l'agent saprebbe farlo
-  int? notifications; // null = non note
+  bool canSecure = false; // not encrypted, but the agent could do it
+  int? notifications; // null = unknown
   int polls = 0;
   Map<String, dynamic>? media;
   int mediaPolls = 0;
-  bool seen = false; // ha risposto almeno una volta da quando l'app e' aperta
+  bool seen = false; // it has answered at least once since the app was opened
   final watch = Watch();
 
-  /// Risponde. Senza il modulo dello stato non ha misure, ma e' acceso lo stesso.
+  /// It answers. Without the status module it has no measures, but it is on all the same.
   bool get live => status == Status.online;
   Vitals? get vitals => status == Status.online && stats != null ? Vitals(stats!) : null;
   bool get playing =>
       status == Status.online &&
       media?['available'] == true &&
       (media?['state'] == 'playing' || media?['state'] == 'paused');
-  /// Un agent di prima non lo dice: si pensa alla musica.
+  /// An older agent does not say: assume music.
   bool get video => media?['kind'] == 'video';
 }
 
 class DeviceStore extends ChangeNotifier {
   DeviceStore({http.Client? client, DeviceStorage? storage})
       : storage = storage ?? DeviceStorage.forPlatform(),
-        // Con un elenco scelto da chi chiama (i test) gli accessi restano in memoria.
+        // With a list chosen by the caller (the tests) the logins stay in memory.
         terminals = Terminals(storage == null ? DeviceStorage.forPlatform('ssh') : null) {
     _client = client ?? agentClient(_pinsOf);
   }
@@ -163,7 +164,7 @@ class DeviceStore extends ChangeNotifier {
 
   DeviceState stateOf(Device d) => _states.putIfAbsent(d.id, DeviceState.new);
 
-  /// Avvisi di oggi, dal piu' recente.
+  /// Today's events, most recent first.
   List<Event> eventsOf([String? id]) {
     final now = DateTime.now();
     return [
@@ -173,7 +174,7 @@ class DeviceStore extends ChangeNotifier {
   }
 
   void _tell(Device d, List<String> texts) {
-    if (!devices.any((x) => x.id == d.id)) return; // tolto nel frattempo
+    if (!devices.any((x) => x.id == d.id)) return; // removed in the meantime
     _events.addAll([for (final t in texts) Event(d.id, t)]);
     if (_events.length > 60) _events.removeRange(0, _events.length - 60);
   }
@@ -185,7 +186,7 @@ class DeviceStore extends ChangeNotifier {
       devices = [
         for (final j in jsonDecode(raw ?? '[]') as List) Device.fromJson(j as Map<String, dynamic>)
       ];
-      // Elenco salvato prima della Fase 10: colori in ordine, token invariati.
+      // List saved before phase 10: colors in order, tokens unchanged.
       for (var i = 0; i < devices.length; i++) {
         if (devices[i].color == null) devices[i] = Device.fromJson({...devices[i].toJson(), 'color': i});
       }
@@ -196,9 +197,9 @@ class DeviceStore extends ChangeNotifier {
     _changed();
   }
 
-  /// Prima scrive, poi aggiorna l'elenco: se il salvataggio fallisce non cambia nulla.
+  /// Write first, then update the list: if saving fails nothing changes.
   Future<void> _save(List<Device> next) async {
-    if (storageError != null) throw StateError('Elenco dei dispositivi non leggibile');
+    if (storageError != null) throw StateError(tr('The device list cannot be read'));
     await storage.write(jsonEncode([for (final d in next) d.toJson()]));
     devices = next;
     _changed();
@@ -218,7 +219,7 @@ class DeviceStore extends ChangeNotifier {
     await poll(d);
   }
 
-  /// Solo questi campi: lo stato resta quello che e'.
+  /// Only these fields: the state stays as it is.
   Future<void> _edit(String id, Map<String, dynamic> changes) async {
     final next = [for (final x in devices) x.id == id ? Device.fromJson({...x.toJson(), ...changes}) : x];
     if (jsonEncode(next) != jsonEncode(devices)) await _save(next);
@@ -226,7 +227,7 @@ class DeviceStore extends ChangeNotifier {
 
   Future<void> rename(String id, String name) => _edit(id, {'name': name});
 
-  /// Cosa mostrare qui dei suoi moduli, e in che ordine.
+  /// What to show here of its modules, and in what order.
   Future<void> arrange(Device d, {required List<String> order, required List<String> hidden}) =>
       _edit(d.id, {'order': order, 'hidden': hidden});
 
@@ -248,7 +249,7 @@ class DeviceStore extends ChangeNotifier {
 
   int _tick = 0;
 
-  /// Chi e' offline si ricontrolla un giro su cinque (circa 15 s).
+  /// Offline devices are checked again one round in five (about 15 s).
   void pollAll() {
     final all = _tick++ % 5 == 0;
     for (final d in devices) {
@@ -256,7 +257,7 @@ class DeviceStore extends ChangeNotifier {
     }
   }
 
-  /// Importazione: stesso IP e porta = stesso dispositivo, che viene aggiornato.
+  /// Import: same IP and port = same device, which gets updated.
   Future<(int, int)> merge(List<Device> incoming) async {
     final next = [...devices];
     var added = 0, updated = 0;
@@ -269,7 +270,7 @@ class DeviceStore extends ChangeNotifier {
               ? '${d.id}-${next.length}'
               : d.id;
       var device = Device.fromJson({...d.toJson(), 'id': id});
-      // Un'esportazione vecchia non deve togliere la cifratura gia' attiva.
+      // An old export must not remove encryption that is already on.
       if (i >= 0 && next[i].secure && !d.secure && next[i].host == d.host && next[i].port == d.port) {
         device = device.withConnection(secure: true, fingerprint: next[i].fingerprint);
       }
@@ -299,9 +300,9 @@ class DeviceStore extends ChangeNotifier {
     final s = stateOf(d);
     if (!d.enabled || s.busy) return;
     s.busy = true;
-    String? asked; // il modulo a cui si chiedono le misure
+    String? asked; // the module asked for the measures
     try {
-      // Dopo un errore si richiede anche cosa sa fare: i moduli possono essere cambiati.
+      // After an error, ask again what it can do: the modules may have changed.
       final now = devices.where((x) => x.id == d.id).firstOrNull ?? d, measures = now.has('stats') && !now.outdated;
       if (measures) asked = now.provider('stats');
       final r = await _client.get(d.uri(measures ? now.at('stats', 'stats') : '/info'), headers: d.headers).timeout(timeout);
@@ -311,7 +312,7 @@ class DeviceStore extends ChangeNotifier {
         s.stats = measures ? body : null;
         s.status = Status.online;
       } else if (r.statusCode == 404) {
-        s.stats = null; // modulo spento da poco, o agent di prima: lo dira' /info
+        s.stats = null; // module just turned off, or older agent: /info will tell
         s.status = Status.online;
         s.described = false;
       } else if (r.statusCode == 401) {
@@ -319,11 +320,11 @@ class DeviceStore extends ChangeNotifier {
       } else {
         s.status = Status.error;
         s.canSecure = r.statusCode == 426;
-        s.detail = s.canSecure ? 'accetta solo connessioni cifrate' : 'HTTP ${r.statusCode}';
+        s.detail = s.canSecure ? tr('accepts only encrypted connections') : 'HTTP ${r.statusCode}';
       }
     } on TimeoutException {
       s.status = Status.offline;
-      s.detail = 'Nessuna risposta: i due dispositivi sono sulla stessa rete?';
+      s.detail = tr('No answer: are the two devices on the same network?');
     } on IdentityException {
       s.status = Status.identity;
     } on TlsException {
@@ -345,11 +346,11 @@ class DeviceStore extends ChangeNotifier {
       _tell(d, s.watch.offline(known: s.seen));
     }
     _changed();
-    // Ogni tanto si richiede: dal dispositivo possono aver acceso o spento un modulo.
+    // Ask again every now and then: a module may have been turned on or off on the device.
     if (++s.rounds % 20 == 0) s.described = false;
     if (s.status == Status.online && !s.described) {
       await _describe(d, s);
-      // Appena saputo che ha le misure: si chiedono subito, senza aspettare il prossimo giro.
+      // Just learned that it has measures: ask right away, without waiting for the next round.
       final now = devices.where((x) => x.id == d.id).firstOrNull;
       if (s.stats == null && s.described && now != null && !now.outdated && now.provider('stats') != asked) return poll(d);
     }
@@ -357,7 +358,7 @@ class DeviceStore extends ChangeNotifier {
     await _media(d, s);
   }
 
-  /// Contatore delle notifiche: un giro su cinque (circa 15 s).
+  /// Notification count: one round in five (about 15 s).
   Future<void> _count(Device d, DeviceState s) async {
     final now = devices.where((x) => x.id == d.id).firstOrNull ?? d;
     if (s.status != Status.online) {
@@ -376,7 +377,7 @@ class DeviceStore extends ChangeNotifier {
     _changed();
   }
 
-  /// Le toglie anche dal dispositivo. Torna cio' che resta, come /list.
+  /// Removes them from the device too. Returns what is left, like /list.
   Future<Map<String, dynamic>> dismiss(Device d, List<String> ids) async {
     final r = await request(d, d.at('notifications', 'dismiss'),
         post: true, body: {'ids': ids}, timeout: const Duration(seconds: 15));
@@ -385,7 +386,7 @@ class DeviceStore extends ChangeNotifier {
     return r;
   }
 
-  /// Brano in corso per la pagina iniziale: un giro su due (circa 6 s).
+  /// Current track for the home page: one round in two (about 6 s).
   Future<void> _media(Device d, DeviceState s, {bool now = false}) async {
     final current = devices.where((x) => x.id == d.id).firstOrNull ?? d;
     if (s.status != Status.online) {
@@ -407,19 +408,26 @@ class DeviceStore extends ChangeNotifier {
     await _media(d, stateOf(d), now: true);
   }
 
-  /// Una volta per avvio: che dispositivo e' e cosa sa fare.
+  /// Once per start: what device it is and what it can do.
   Future<void> _describe(Device d, DeviceState s) async {
     s.described = true;
     try {
       await learn(d, await request(d, '/info'));
     } catch (e) {
-      // "Non trovato" = agent di prima dei moduli. Negli altri casi si riprova.
-      s.described = const {'Not Found', 'Non trovato'}.contains('$e');
+      // "Not found" = agent from before the modules. In the other cases try again.
+      s.described = const {'Not found', 'Not Found', 'Non trovato'}.contains('$e');
       if (s.described) await _edit(d.id, {'api': 0, 'modules': null}).catchError((_) {});
     }
   }
 
-  /// Ricorda cosa sa fare, da una risposta di /info.
+  /// Remembers what it can do, from an /info answer.
+  /// The modules have names in the language of the app: when that changes they are asked for again.
+  void askAgain() {
+    for (final d in devices) {
+      stateOf(d).described = false;
+    }
+  }
+
   Future<void> learn(Device d, Map<String, dynamic> r) async {
     final s = stateOf(d);
     s.canSecure = !d.secure && r['tls'] is Map && (r['tls'] as Map)['fingerprint'] != null;
@@ -436,7 +444,7 @@ class DeviceStore extends ChangeNotifier {
     });
   }
 
-  /// Richiesta singola all'agent (media, notifiche, elenchi). Lancia [AgentException] con un testo leggibile.
+  /// Single request to the agent (media, notifications, lists). Throws [AgentException] with a readable text.
   Future<Object?> requestJson(Device d, String path,
       {bool post = false, Map<String, String>? query, Object? body, Duration timeout = const Duration(seconds: 5)}) async {
     final uri = d.uri(path, query);
@@ -445,15 +453,15 @@ class DeviceStore extends ChangeNotifier {
       r = await (post ? _client.post(uri, headers: d.headers, body: body == null ? null : jsonEncode(body)) : _client.get(uri, headers: d.headers))
           .timeout(timeout);
     } on TimeoutException {
-      throw const AgentException('Il dispositivo non risponde');
+      throw AgentException(tr('The device does not answer'));
     } catch (e) {
-      throw AgentException('Connessione non riuscita: $e');
+      throw AgentException(tr('Connection failed: {e}', {'e': e}));
     }
     if (r.statusCode != 200) throw AgentException.fromResponse(r.statusCode, r.bodyBytes);
     try {
       return jsonDecode(utf8.decode(r.bodyBytes));
     } on FormatException {
-      throw const AgentException("Risposta non valida dall'agent");
+      throw AgentException(tr('Invalid answer from the agent'));
     }
   }
 
@@ -463,7 +471,7 @@ class DeviceStore extends ChangeNotifier {
     return r.bodyBytes;
   }
 
-  /// Legge un file in memoria fino a [limit] byte, poi chiude la connessione.
+  /// Reads a file into memory up to [limit] bytes, then closes the connection.
   Future<({Uint8List bytes, bool truncated})> readFile(Device d, String root, String path,
       {required int limit}) async {
     const wait = Duration(seconds: 15);
@@ -486,7 +494,7 @@ class DeviceStore extends ChangeNotifier {
       {bool post = false, Map<String, String>? query, Object? body, Duration timeout = const Duration(seconds: 5)}) async {
     final r = await requestJson(d, path, post: post, query: query, body: body, timeout: timeout);
     if (r is Map<String, dynamic>) return r;
-    throw const AgentException("Risposta non valida dall'agent");
+    throw AgentException(tr('Invalid answer from the agent'));
   }
 
   void _changed() {

@@ -1,10 +1,10 @@
 """
-Il pacchetto per i server: un file solo, homelhub-agent.pyz, preparato da agent/package.py.
+The package for servers: a single file, homelhub-agent.pyz, made by agent/package.py.
 
-    python3 homelhub-agent.pyz              installa, o aggiorna, e apre il menu
-    python3 homelhub-agent.pyz --update     lo stesso, senza menu
+    python3 homelhub-agent.pyz              installs, or updates, and opens the menu
+    python3 homelhub-agent.pyz --update     the same, without the menu
 
-Sta tutto nella cartella dell'utente, senza amministratore. Per root in /usr/local.
+Everything is in the folder of the user, without an administrator. For root in /usr/local.
 """
 import hashlib
 import io
@@ -20,14 +20,16 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from .i18n import t, use
 from .loader import discover
 from .service import HOME, Fail, Linux
 from .system import SYSTEM
 
 NAME = "homelhub-agent"
-MARK = "package.json"               # distingue una nostra installazione dall'agent dell'app
+MARK = "package.json"               # tells an installation of ours from the agent of the app
 REPO = "Salvo6516/homeLhub"
-SIGN = "# Creato da HomeLhub"
+SIGN = "# Created by HomeLhub"
+SIGNS = (SIGN, "# Creato da HomeLhub")      # the earlier versions wrote it in Italian
 
 
 def target():
@@ -41,7 +43,7 @@ def launcher():
 
 
 def package(folder=HOME):
-    """{"version", "build"} se l'agent viene da questo pacchetto, None se viene dall'app o dal repository."""
+    """{"version", "build"} if the agent comes from this package, None if it comes from the app or the repository."""
     try:
         return json.loads((Path(folder) / MARK).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -49,19 +51,19 @@ def package(folder=HOME):
 
 
 def _wheels(names):
-    """psutil per questo processore, se c'e', e le librerie valide ovunque."""
+    """psutil for this processor, if there is one, and the libraries valid everywhere."""
     libc = "manylinux" if platform.libc_ver()[0] == "glibc" else "musllinux"
     cpu = platform.machine() if sys.maxsize > 2 ** 32 else "32 bit"
     return [n for n in names if n.endswith(".whl") and (n.endswith("-any.whl") or libc in n and n.endswith(f"_{cpu}.whl"))]
 
 
 def unpack(archive):
-    """Prepara la versione nuova accanto alla vecchia e le scambia: mai un'installazione a meta'."""
+    """Prepares the new version next to the old one and swaps them: never half an installation."""
     dest, command = target(), launcher()
     if dest.exists() and not package(dest):
-        raise Fail(f"{dest} esiste gia' e non e' di HomeLhub: spostala e riprova")
-    if command.exists() and SIGN not in command.read_text(encoding="utf-8", errors="replace"):
-        raise Fail(f"{command} esiste gia' e non e' di HomeLhub: spostalo e riprova")
+        raise Fail(t("{dest} already exists and is not from HomeLhub: move it and try again", dest=dest))
+    if command.exists() and not any(s in command.read_text(encoding="utf-8", errors="replace") for s in SIGNS):
+        raise Fail(t("{command} already exists and is not from HomeLhub: move it and try again", command=command))
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(dir=dest.parent, prefix=f".{NAME}-"))
     new, old = tmp / "new", tmp / "old"
@@ -71,7 +73,7 @@ def unpack(archive):
             for w in _wheels(z.namelist()):
                 zipfile.ZipFile(io.BytesIO(z.read(w))).extractall(new / "lib")
         if not package(new):
-            raise Fail("Il pacchetto e' incompleto: copialo di nuovo")
+            raise Fail(t("The package is incomplete: copy it again"))
         if dest.exists():
             dest.rename(old)
         try:
@@ -90,29 +92,32 @@ def unpack(archive):
 
 
 def main(archive, args):
-    """Eseguito dal pacchetto, prima di essere installato."""
+    """Run from the package, before being installed."""
+    use(None)
     if SYSTEM != "linux":
-        raise SystemExit("Questo pacchetto e' per Linux. Su Windows e Android l'agent e' dentro l'app.")
+        raise SystemExit(t("This package is for Linux. On Windows and Android the agent is inside the app."))
     try:
         service = Linux()
         other = service.owner()
         if other and other != target():
-            raise Fail(f"Qui l'agent c'e' gia', in {other}. Se e' quello dell'app si gestisce da li': \"Questo dispositivo\"")
+            raise Fail(t("The agent is already here, in {other}. If it is the one of the app it is managed from "
+                         "there: \"This device\"", other=other))
         before = package(target())
         now = unpack(archive)
-        print(f"HomeLhub agent {now['version']} {'installato' if not before else 'aggiornato'} in {target()}")
-        # Dal programma appena installato: il servizio deve partire da li'.
+        print(t("HomeLhub agent {version} updated in {folder}" if before else "HomeLhub agent {version} installed in {folder}",
+                version=now["version"], folder=target()))
+        # From the program just installed: the service must start from there.
         subprocess.run([sys.executable, str(launcher()), "service", "resume"], stdout=subprocess.DEVNULL)
     except (Fail, OSError, zipfile.BadZipFile) as e:
-        raise SystemExit(f"Non installato. {e}")
+        raise SystemExit(t("Not installed. {e}", e=e))
     if args != ["--update"] and sys.stdin.isatty():
         os.execv(sys.executable, [sys.executable, str(launcher()), *args])
     if not before:
-        print(f"Ora apri il menu con: {command_name()}")
+        print(t("Now open the menu with: {command}", command=command_name()))
 
 
 def command_name():
-    """Il comando da scrivere: il nome basta solo se la cartella e' nel PATH."""
+    """The command to type: the name is enough only if the folder is in PATH."""
     return NAME if shutil.which(NAME) == str(launcher()) else str(launcher())
 
 
@@ -121,12 +126,12 @@ def _get(url):
 
 
 def latest():
-    """(numero, indirizzo, impronta) dell'ultima versione pubblicata, o None."""
+    """(number, address, digest) of the latest published version, or None."""
     try:
         with _get(f"https://api.github.com/repos/{REPO}/releases/latest") as r:
             release = json.load(r)
     except urllib.error.HTTPError as e:
-        if e.code == 404:           # repository ancora privato, o nessuna versione
+        if e.code == 404:           # repository still private, or no version
             return None
         raise
     found = next((a for a in release.get("assets", []) if a.get("name") == f"{NAME}.pyz"), None)
@@ -137,26 +142,26 @@ def latest():
 
 
 def update(source=None):
-    """Da un file gia' copiato qui, o dall'ultima versione pubblicata. Dice com'e' andata."""
+    """From a file already copied here, or from the latest published version. Tells how it went."""
     mine = package()
     if not mine:
-        raise Fail("Questo agent non viene dal pacchetto per i server: si aggiorna insieme all'app")
+        raise Fail(t("This agent does not come from the package for servers: it is updated together with the app"))
     if source:
         return _install(Path(source).expanduser())
     try:
         found = latest()
         if not found:
-            raise Fail("Non trovo una versione pubblicata. Copia qui il pacchetto nuovo e aggiorna da quello: "
-                       f"{command_name()} update FILE")
+            raise Fail(t("Cannot find a published version. Copy the new package here and update from that one: "
+                         "{command} update FILE", command=command_name()))
         build, url, digest = found
         if build <= mine["build"]:
-            return f"Hai gia' l'ultima versione, la {mine['version']}."
+            return t("You already have the latest version, {version}.", version=mine['version'])
         with _get(url) as r:
             data = r.read()
     except (OSError, ValueError) as e:
-        raise Fail(f"Non riesco a scaricare l'aggiornamento: {e}")
+        raise Fail(t("Cannot download the update: {e}", e=e))
     if digest and digest != f"sha256:{hashlib.sha256(data).hexdigest()}":
-        raise Fail("Il file scaricato non corrisponde a quello pubblicato: non l'ho installato")
+        raise Fail(t("The downloaded file does not match the published one: I did not install it"))
     with tempfile.TemporaryDirectory() as tmp:
         file = Path(tmp) / f"{NAME}.pyz"
         file.write_bytes(data)
@@ -165,31 +170,31 @@ def update(source=None):
 
 def _install(file):
     if not file.is_file():
-        raise Fail(f"Non trovo {file}")
+        raise Fail(t("Cannot find {file}", file=file))
     if not zipfile.is_zipfile(file):
-        raise Fail(f"{file} non e' un pacchetto di HomeLhub")
+        raise Fail(t("{file} is not a HomeLhub package", file=file))
     r = subprocess.run([sys.executable, str(file), "--update"], stdin=subprocess.DEVNULL, capture_output=True, text=True)
     if r.returncode:
-        raise Fail(r.stderr.strip()[-300:] or "Aggiornamento non riuscito")
+        raise Fail(r.stderr.strip()[-300:] or t("Update failed"))
     return r.stdout.strip()
 
 
 def remove(service, purge=False):
-    """Toglie servizio e programma. La configurazione, che contiene il token, solo se richiesto."""
+    """Removes service and program. The configuration, which contains the token, only if asked."""
     if not package():
-        raise Fail("Questo agent non viene dal pacchetto per i server: si toglie insieme all'app")
+        raise Fail(t("This agent does not come from the package for servers: it is removed together with the app"))
     service.uninstall()
     if purge:
         for name in ("config.json", "config.json.prima", "cert.pem", "key.pem", "service.json", "agent.log", "agent.log.1"):
             (service.folder / name).unlink(missing_ok=True)
         for m in discover(service.folder):
-            if not m.custom:        # quelli scritti dall'utente restano
+            if not m.custom:        # those written by the user stay
                 shutil.rmtree(m.folder)
                 shutil.rmtree(service.folder / "modules-data" / m.id, ignore_errors=True)
         for folder in (service.folder / "modules", service.folder / "modules-data", service.folder):
             try:
                 folder.rmdir()
             except OSError:
-                pass                # non c'e', o c'e' dell'altro che non abbiamo messo noi
+                pass                # it is not there, or there is something else we did not put there
     launcher().unlink(missing_ok=True)
     shutil.rmtree(HOME)

@@ -23,7 +23,7 @@ using flutter::EncodableList;
 using flutter::EncodableMap;
 using flutter::EncodableValue;
 
-// Tutto gira sul thread principale: COM vi riporta anche le chiamate di Esplora file.
+// Everything runs on the main thread: COM brings the calls of File Explorer there too.
 struct Item {
   int64_t id = 0, size = 0, mtime = 0, gen = 0;
   std::wstring name;
@@ -57,7 +57,7 @@ void ReportError(const char* text) {
   if (g_channel) g_channel->InvokeMethod("error", std::make_unique<EncodableValue>(text));
 }
 
-// Aspetta senza bloccare: Dart e la rete vivono su questo stesso thread.
+// Waits without blocking: Dart and the network live on this same thread.
 template <typename Condition>
 bool WaitFor(Condition ready) {
   while (!ready()) {
@@ -77,7 +77,7 @@ bool WaitFor(Condition ready) {
 }
 
 void Request(const char* what, Item& item) {
-  if (item.failed) {  // nuovo tentativo dopo un errore
+  if (item.failed) {  // new attempt after an error
     item.failed = item.requested = false;
     item.gen++;
   }
@@ -100,7 +100,7 @@ int64_t Available(const Item& item) {
              : -1;
 }
 
-// Contenuto di un file, letto dalla copia locale mentre cresce.
+// Content of a file, read from the local copy while it grows.
 class RemoteStream : public IStream {
  public:
   explicit RemoteStream(ItemPtr item) : item_(std::move(item)) {}
@@ -127,7 +127,7 @@ class RemoteStream : public IStream {
     if (buffer == nullptr) return STG_E_INVALIDPOINTER;
     const int64_t want = std::min<int64_t>(count, item_->size - position_);
     if (want <= 0) return count == 0 ? S_OK : S_FALSE;
-    AddRef();  // aspettando si gestiscono messaggi: chi legge potrebbe lasciarci
+    AddRef();  // messages are handled while waiting: the reader could leave us
     const HRESULT result = ReadAvailable(buffer, static_cast<DWORD>(want), read);
     Release();
     return result == S_OK && want < count ? S_FALSE : result;
@@ -196,7 +196,7 @@ class RemoteStream : public IStream {
 
  private:
   virtual ~RemoteStream() {
-    // Copia annullata: inutile finire di scaricare.
+    // Copy cancelled: no point in finishing the download.
     if (item_->requested && !item_->failed && Available(*item_) < item_->size) {
       Notify("unused", *item_);
       item_->requested = false;
@@ -235,7 +235,7 @@ CLIPFORMAT ContentsFormat() {
   return static_cast<CLIPFORMAT>(format);
 }
 
-// Cio' che si trascina: elenco dei file (cartelle comprese) e contenuto di ognuno.
+// What is dragged: list of the files (folders included) and content of each.
 class RemoteData : public IDataObject, public IDataObjectAsyncCapability {
  public:
   explicit RemoteData(std::vector<ItemPtr> roots) : roots_(std::move(roots)) {}
@@ -304,7 +304,7 @@ class RemoteData : public IDataObject, public IDataObjectAsyncCapability {
   STDMETHODIMP DUnadvise(DWORD) override { return OLE_E_ADVISENOTSUPPORTED; }
   STDMETHODIMP EnumDAdvise(IEnumSTATDATA**) override { return OLE_E_ADVISENOTSUPPORTED; }
 
-  // Copia in sottofondo: dopo il rilascio l'app resta utilizzabile.
+  // Copy in the background: after the release the app can still be used.
   STDMETHODIMP SetAsyncMode(BOOL) override { return S_OK; }
   STDMETHODIMP GetAsyncMode(BOOL* async) override {
     if (async == nullptr) return E_POINTER;
@@ -335,13 +335,13 @@ class RemoteData : public IDataObject, public IDataObjectAsyncCapability {
 
   bool Collect(const ItemPtr& item, const std::wstring& path, std::vector<Row>* rows) {
     if (path.size() >= MAX_PATH) {
-      ReportError("Percorso troppo lungo per Windows: trascina una sottocartella");
+      ReportError("Path too long for Windows: drag a subfolder");
       return false;
     }
     rows->push_back({path, item});
     if (!item->is_dir) return true;
     if (!WaitListed(item)) {
-      ReportError("Non riesco a leggere una delle cartelle trascinate");
+      ReportError("Cannot read one of the dragged folders");
       return false;
     }
     for (const auto& child : item->children) {
@@ -375,7 +375,7 @@ class RemoteData : public IDataObject, public IDataObjectAsyncCapability {
       FILEDESCRIPTORW& fd = group->fgd[i];
       fd.dwFlags = static_cast<DWORD>(FD_ATTRIBUTES | FD_WRITESTIME | FD_PROGRESSUI | FD_UNICODE);
       fd.dwFileAttributes = item.is_dir ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
-      ULARGE_INTEGER time;  // secondi dal 1970 -> decimi di microsecondo dal 1601
+      ULARGE_INTEGER time;  // seconds since 1970 -> tenths of a microsecond since 1601
       time.QuadPart = static_cast<ULONGLONG>(item.mtime + 11644473600LL) * 10000000ULL;
       fd.ftLastWriteTime.dwLowDateTime = time.LowPart;
       fd.ftLastWriteTime.dwHighDateTime = time.HighPart;
@@ -441,7 +441,8 @@ void RunDrag() {
   std::vector<ItemPtr> roots = std::move(g_pending);
   g_pending.clear();
   if (!roots.empty() && (::GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0) {
-    // Da qui il mouse e' di Windows: senza un rilascio Flutter crederebbe il tasto ancora premuto.
+    // From here on the mouse belongs to Windows: without a release Flutter would think the button
+    // is still down.
     POINT point;
     ::GetCursorPos(&point);
     ::ScreenToClient(g_view, &point);
@@ -514,7 +515,7 @@ void OnCall(const flutter::MethodCall<EncodableValue>& call,
             std::unique_ptr<flutter::MethodResult<EncodableValue>> result) {
   const std::string& method = call.method_name();
   if (method == "start") {
-    // DoDragDrop non ritorna fino al rilascio: va avviato fuori da questa chiamata di Dart.
+    // DoDragDrop does not return until the release: it must be started outside this call from Dart.
     for (auto it = g_items.begin(); it != g_items.end();) {
       it = it->second.expired() ? g_items.erase(it) : std::next(it);
     }

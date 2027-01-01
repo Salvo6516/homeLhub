@@ -1,7 +1,8 @@
-// Aspetto: palette pronte e proprie, ogni colore in esadecimale, con effetto immediato.
+// Look: ready-made and own palettes, every color in hex, with immediate effect.
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'file_tools.dart';
+import 'l10n.dart';
 import 'palette.dart';
 import 'settings.dart';
 import 'ui/face.dart';
@@ -9,6 +10,38 @@ import 'ui/kit.dart';
 import 'ui/icons.dart';
 import 'ui/theme.dart';
 import 'vitals.dart';
+
+/// Opens the choice of the language. In "Settings" and, in "Agent only", in "This device".
+class LanguageRow extends StatelessWidget {
+  const LanguageRow(this.settings, {super.key});
+  final Settings settings;
+
+  static const _auto = 'auto';
+
+  Future<void> _choose(BuildContext context) async {
+    final now = settings.language ?? _auto;
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (c) => SimpleDialog(title: Text(tr('Language')), children: [
+        for (final (id, name) in [(_auto, tr('Automatic')), for (final l in languages.entries) (l.key, l.value)])
+          ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+              title: Text(name),
+              subtitle: id == _auto ? Text(tr('The one of this device, or English if it is not here.')) : null,
+              selected: id == now,
+              trailing: id == now ? const Px('check') : null,
+              onTap: () => Navigator.pop(c, id)),
+      ]),
+    );
+    if (chosen != null) settings.speak(chosen == _auto ? null : chosen);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) =>
+          NavRow(tr('Language'), languages[settings.language] ?? tr('Automatic'), () => _choose(context)));
+}
 
 class LookPage extends StatefulWidget {
   const LookPage({super.key, required this.settings});
@@ -18,9 +51,9 @@ class LookPage extends StatefulWidget {
 }
 
 class _LookPageState extends State<LookPage> {
-  Slot? _slot; // null: quella che si vede adesso
+  Slot? _slot; // null: the one visible now
   final List<(Slot, String, AppPalette)> _undo = [];
-  int _epoch = 0; // cambia quando i campi vanno riscritti da capo
+  int _epoch = 0; // changes when the fields must be rewritten from scratch
 
   Settings get _s => widget.settings;
   void _say(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
@@ -52,14 +85,14 @@ class _LookPageState extends State<LookPage> {
   Future<void> _paste(Slot slot) async {
     final p = AppPalette.parse((await Clipboard.getData(Clipboard.kTextPlain))?.text);
     if (!mounted) return;
-    if (p == null) return _say('Negli appunti non c\'è una palette valida.');
+    if (p == null) return _say(tr('There is no valid palette in the clipboard.'));
     _remember(slot);
     _s.add(slot, p);
     setState(() => _epoch++);
   }
 
   Future<void> _rename(AppPalette p) async {
-    final name = await askText(context, 'Nome della palette', 'Rinomina', initial: p.name);
+    final name = await askText(context, tr('Palette name'), tr('Rename'), initial: p.name);
     if (name != null) _s.rename(p, name);
   }
 
@@ -72,7 +105,7 @@ class _LookPageState extends State<LookPage> {
         builder: (context, _) => Theme(
           data: appTheme(_s.palette(slot)),
           child: _Mixer(
-              title: AppPalette.roles[i],
+              title: tr(AppPalette.roles[i]),
               color: _s.palette(slot).colors[i],
               onChanged: (c) => _set(slot, _s.palette(slot).withColor(i, c), step: false)),
         ),
@@ -89,7 +122,7 @@ class _LookPageState extends State<LookPage> {
           final slot = !_s.followSystem ? Slot.single : _slot ?? seen;
           final p = _s.palette(slot);
           return Theme(
-            data: appTheme(p), // la pagina e' l'anteprima, anche della palette non in uso adesso
+            data: appTheme(p), // the page is the preview, even of the palette not in use now
             child: Builder(builder: (context) => _page(context, slot, p)),
           );
         },
@@ -98,30 +131,30 @@ class _LookPageState extends State<LookPage> {
   Widget _page(BuildContext context, Slot slot, AppPalette p) {
     final problems = p.problems, mine = _s.isCustom(p);
     return Scaffold(
-      appBar: AppBar(title: const Tape('Aspetto'), actions: [
-        IconButton(tooltip: 'Annulla modifica', onPressed: _undo.isEmpty ? null : _back, icon: const Px('undo')),
+      appBar: AppBar(title: Tape(tr('Look')), actions: [
+        IconButton(tooltip: tr('Undo change'), onPressed: _undo.isEmpty ? null : _back, icon: const Px('undo')),
         const SizedBox(width: 8),
       ]),
       body: ListView(padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.paddingOf(context).bottom), children: [
         _Sample(p),
         const SizedBox(height: 12),
         ToggleRow(
-          title: 'Segui il sistema',
-          detail: 'Una palette per il tema chiaro e una per quello scuro',
+          title: tr('Follow the system'),
+          detail: tr('One palette for the light theme and one for the dark'),
           value: _s.followSystem,
           onChanged: (v) {
-            // Chi smette di seguire il sistema si tiene i colori che ha davanti.
+            // Whoever stops following the system keeps the colors in front of them.
             if (!v) _s.choose(Slot.single, p.name);
             _s.follow(v);
           },
         ),
         if (_s.followSystem)
           Wrap(spacing: 8, children: [
-            for (final (x, name) in const [(Slot.dark, 'Tema scuro'), (Slot.light, 'Tema chiaro')])
+            for (final (x, name) in [(Slot.dark, tr('Dark theme')), (Slot.light, tr('Light theme'))])
               ChoiceChip(label: Text(name), selected: x == slot, onSelected: (_) => setState(() { _slot = x; _epoch++; })),
           ]),
         const SizedBox(height: 20),
-        _title('Palette'),
+        _title(tr('Palette')),
         Wrap(spacing: 10, runSpacing: 10, children: [
           for (final x in _s.palettes)
             _Swatch(x, selected: x.name == p.name, onTap: () {
@@ -134,26 +167,28 @@ class _LookPageState extends State<LookPage> {
           OutlinedButton(
               onPressed: () async {
                 await Clipboard.setData(ClipboardData(text: p.text));
-                if (mounted) _say('Palette copiata come testo.');
+                if (mounted) _say(tr('Palette copied as text.'));
               },
-              child: const Text('Copia')),
-          OutlinedButton(onPressed: () => _paste(slot), child: const Text('Incolla')),
+              child: Text(tr('Copy'))),
+          OutlinedButton(onPressed: () => _paste(slot), child: Text(tr('Paste'))),
           if (mine) ...[
-            OutlinedButton(onPressed: () => _rename(p), child: const Text('Rinomina')),
+            OutlinedButton(onPressed: () => _rename(p), child: Text(tr('Rename'))),
             OutlinedButton(
                 onPressed: () {
                   _remember(slot);
                   _s.remove(p);
                   setState(() => _epoch++);
                 },
-                child: const Text('Elimina')),
+                child: Text(tr('Delete'))),
           ],
         ]),
         const SizedBox(height: 24),
-        _title('Colori'),
+        _title(tr('Colors')),
         Text(mine
-            ? 'Scrivi un esadecimale o tocca il colore: cambia subito.'
-            : 'Scrivi un esadecimale o tocca il colore. Alla prima modifica nasce una tua copia, ${p.name} resta com\'è.'),
+            ? tr('Type a hex value or tap the color: it changes right away.')
+            : tr(
+                'Type a hex value or tap the color. The first change makes a copy of your own, {name} stays as '
+                'it is.', {'name': p.shown})),
         const SizedBox(height: 12),
         if (problems.isNotEmpty)
           Container(
@@ -161,9 +196,9 @@ class _LookPageState extends State<LookPage> {
             padding: const EdgeInsets.all(14),
             color: p.high,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Si legge male', style: typed(18, color: p.legible(p.ink, from: p.high))),
+              Text(tr('Hard to read'), style: typed(18, color: p.legible(p.ink, from: p.high))),
               for (final (name, _, ratio) in problems)
-                Text('$name: ${ratio.toStringAsFixed(1).replaceAll('.', ',')}:1, serve almeno 4,5:1',
+                Text(tr('{name}: {ratio}:1, it needs at least {min}:1', {'name': name, 'ratio': number(ratio, 1), 'min': number(4.5, 1)}),
                     style: TextStyle(color: p.on(p.high))),
               const SizedBox(height: 10),
               FilledButton(
@@ -171,7 +206,7 @@ class _LookPageState extends State<LookPage> {
                     _set(slot, p.fixed());
                     setState(() => _epoch++);
                   },
-                  child: const Text('Correggi i testi')),
+                  child: Text(tr('Fix the texts'))),
             ]),
           ),
         GridView.builder(
@@ -182,7 +217,7 @@ class _LookPageState extends State<LookPage> {
           itemCount: AppPalette.roles.length,
           itemBuilder: (context, i) => _ColorField(
               key: ValueKey((slot, i, _epoch)),
-              label: AppPalette.roles[i],
+              label: tr(AppPalette.roles[i]),
               color: p.colors[i],
               onPick: () => _pick(slot, i),
               onChanged: (c) => _set(slot, _s.palette(slot).withColor(i, c))),
@@ -195,7 +230,7 @@ class _LookPageState extends State<LookPage> {
       padding: const EdgeInsets.only(bottom: 10), child: Semantics(header: true, child: Text(t, style: typed(20))));
 }
 
-/// Due campi finti: si vede subito come staranno nome, numeri e barrette.
+/// Two fake fields: you see at once how name, numbers and bars will look.
 class _Sample extends StatelessWidget {
   const _Sample(this.p);
   final AppPalette p;
@@ -222,8 +257,8 @@ class _Sample extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
         child: Row(children: [
-          _field(p.devices[0], 'uno', Mood.awake, 34),
-          _field(p.devices[1], 'due', Mood.music, 72),
+          _field(p.devices[0], tr('one'), Mood.awake, 34),
+          _field(p.devices[1], tr('two'), Mood.music, 72),
         ]),
       );
 }
@@ -248,7 +283,7 @@ class _Swatch extends StatelessWidget {
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 for (final c in p.devices.take(4)) Container(width: 11, height: 24, color: c),
                 const SizedBox(width: 10),
-                Text(p.name, style: typed(16, color: p.legible(p.ink))),
+                Flexible(child: Text(p.shown, style: typed(16, color: p.legible(p.ink)))),
               ]),
             ),
           ),
@@ -285,7 +320,7 @@ class _ColorFieldState extends State<_ColorField> {
   @override
   Widget build(BuildContext context) => Row(children: [
         Tooltip(
-          message: 'Regola ${widget.label}',
+          message: tr('Adjust {label}', {'label': widget.label}),
           child: Material(
             color: widget.color,
             shape: Border.all(color: context.pal.line, width: 2),
@@ -301,13 +336,13 @@ class _ColorFieldState extends State<_ColorField> {
             maxLength: 7,
             style: typed(18, color: context.pal.ink),
             decoration: InputDecoration(
-                labelText: widget.label, counterText: '', errorText: _wrong ? 'Esempio: #fe8019' : null, isDense: true),
+                labelText: widget.label, counterText: '', errorText: _wrong ? tr('Example: #fe8019') : null, isDense: true),
           ),
         ),
       ]);
 }
 
-/// Tinta, saturazione e luce con tre cursori.
+/// Hue, saturation and lightness with three sliders.
 class _Mixer extends StatefulWidget {
   const _Mixer({required this.title, required this.color, required this.onChanged});
   final String title;
@@ -318,7 +353,7 @@ class _Mixer extends StatefulWidget {
 }
 
 class _MixerState extends State<_Mixer> {
-  // Si tiene qui: ricavandolo dal colore, con un grigio si perderebbe la tinta.
+  // Kept here: worked out from the color, a gray would lose its hue.
   late HSLColor _hsl = HSLColor.fromColor(widget.color);
 
   void _set(HSLColor c) {
@@ -339,9 +374,9 @@ class _MixerState extends State<_Mixer> {
               child: Text(hexOf(_hsl.toColor()), style: typed(22, color: context.pal.on(_hsl.toColor()))),
             ),
             for (final (name, value, end, apply) in <(String, double, double, HSLColor Function(double))>[
-              ('Tinta', _hsl.hue, 360, _hsl.withHue),
-              ('Saturazione', _hsl.saturation, 1, _hsl.withSaturation),
-              ('Luce', _hsl.lightness, 1, _hsl.withLightness),
+              (tr('Hue'), _hsl.hue, 360, _hsl.withHue),
+              (tr('Saturation'), _hsl.saturation, 1, _hsl.withSaturation),
+              (tr('Lightness'), _hsl.lightness, 1, _hsl.withLightness),
             ])
               Row(children: [
                 SizedBox(width: 100, child: Text(name)),
@@ -354,6 +389,6 @@ class _MixerState extends State<_Mixer> {
               ]),
           ]),
         ),
-        actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Fatto'))],
+        actions: [FilledButton(onPressed: () => Navigator.pop(context), child: Text(tr('Done')))],
       );
 }

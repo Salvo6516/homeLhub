@@ -12,27 +12,27 @@ void main() {
         ],
       };
 
-  test('segnala solo le versioni piu nuove', () {
+  test('reports only newer versions', () {
     expect(Update.parse(release('v1.0.60'), build: 59)?.version, '1.0.60');
     expect(Update.parse(release('v1.0.100'), build: 99), isNotNull);
     expect(Update.parse(release('v1.0.60'), build: 60), isNull);
     expect(Update.parse(release('v1.0.60'), build: 61), isNull);
   });
 
-  test('sceglie il file del sistema, altrimenti la pagina', () {
+  test('picks the file of the system, or else the page', () {
     expect('${Update.parse(release('v1.0.60'), build: 1, asset: 'HomeLhub.apk')?.url}',
         '$base/download/v1.0.60/HomeLhub.apk');
     expect('${Update.parse(release('v1.0.60'), build: 1)?.url}', '$base/tag/v1.0.60');
   });
 
-  test('ignora risposte strane e indirizzi estranei', () {
+  test('ignores odd answers and foreign addresses', () {
     expect(Update.parse(release('v1.0.60', host: 'https://example.com'), build: 1), isNull);
-    expect(Update.parse(release('prova'), build: 1), isNull);
+    expect(Update.parse(release('test'), build: 1), isNull);
     expect(Update.parse({'message': 'Not Found'}, build: 1), isNull);
     expect(Update.parse(null, build: 1), isNull);
   });
 
-  test("la licenza mostrata dall'app e' quella della repo", () {
+  test('the license shown by the app is the one of the repository', () {
     expect(File('LICENSE').readAsStringSync(), File('../LICENSE').readAsStringSync());
   });
 }

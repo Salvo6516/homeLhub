@@ -15,7 +15,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.Executors
 
-/** Cio' che l'app chiede per gestire l'agent di questo telefono: vedi local_agent.dart. */
+/** What the app asks for to manage the agent of this phone: see local_agent.dart. */
 class AgentControl(private val activity: Activity) : MethodChannel.MethodCallHandler {
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         try {
@@ -37,7 +37,7 @@ class AgentControl(private val activity: Activity) : MethodChannel.MethodCallHan
         }
     }
 
-    /** I comandi sui moduli, con lo stesso codice dei PC. Il primo fa partire Python: fuori dal thread dell'interfaccia. */
+    /** The commands on modules, with the same code as the PCs. The first one starts Python: outside the thread of the interface. */
     private fun manage(args: String, result: MethodChannel.Result) {
         val app = activity.applicationContext
         commands.execute {

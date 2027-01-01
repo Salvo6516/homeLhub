@@ -1,7 +1,7 @@
-"""Media su Android: i lettori li vede il servizio dell'app con l'accesso alle notifiche (MediaBridge.kt).
+"""Media on Android: the players are seen by the service of the app with access to notifications (MediaBridge.kt).
 
-Manda lo stato del lettore (POST /m/media/session) e resta in attesa dei comandi con una
-richiesta lunga (GET /m/media/commands). Tutto sta solo in memoria e usa lo stesso token.
+It sends the state of the player (POST /m/media/session) and waits for the commands with a
+long request (GET /m/media/commands). Everything stays in memory only and uses the same token.
 """
 import base64
 import hashlib
@@ -10,16 +10,17 @@ import time
 
 from homelhub_agent import androidos, ui
 from homelhub_agent.core import Data, HttpError
+from homelhub_agent.i18n import t
 
-FRESH = 90          # s: l'app rimanda lo stato almeno ogni 30
-MAX_WAIT = 25       # s: durata massima di una richiesta in attesa di comandi
-ACK_TIMEOUT = 4     # s: tempo dato all'app per eseguire un comando
+FRESH = 90          # s: the app sends the state again at least every 30
+MAX_WAIT = 25       # s: longest duration of a request waiting for commands
+ACK_TIMEOUT = 4     # s: time given to the app to run a command
 APP_ACTIONS = {"play", "pause", "toggle", "next", "previous", "volume", "mute", "seek"}
 
 _cond = threading.Condition()
 _session = {"data": None, "at": 0.0}
-_queue = []         # comandi non ancora consegnati all'app
-_acks = {}          # id -> esito (None finche' l'app non risponde)
+_queue = []         # commands not delivered to the app yet
+_acks = {}          # id -> outcome (None until the app answers)
 _polls = {"waiting": 0, "last": 0.0}
 _next_id = [1]
 
@@ -33,7 +34,7 @@ def _num(v):
 
 
 def receive(req):
-    """Stato del lettore dall'app, con l'eventuale esito dell'ultimo comando."""
+    """State of the player from the app, with the outcome of the last command if any."""
     d = req.json()
     try:
         can = d.get("can") or {}
@@ -52,7 +53,7 @@ def receive(req):
         art = base64.b64decode(d.get("art") or "")
         data["art"] = hashlib.sha256(art).hexdigest()[:16] if art.startswith(b"\xff\xd8") else None
     except Exception:
-        raise HttpError(400, "JSON non valido")
+        raise HttpError(400, t("Invalid JSON"))
     with _cond:
         _session.update(data=data, art=art, at=time.monotonic())
         if isinstance(ack, int) and ack in _acks:
@@ -62,7 +63,7 @@ def receive(req):
 
 
 def commands(wait):
-    """Consegna i comandi all'app; se non ce ne sono aspetta, invece di farla richiedere di continuo."""
+    """Delivers the commands to the app; if there are none it waits, instead of having it ask all the time."""
     try:
         wait = max(0.0, min(MAX_WAIT, float(wait)))
     except (TypeError, ValueError):
@@ -87,14 +88,14 @@ def art(key=None):
     with _cond:
         data = _session["data"]
         if not data or not data.get("art") or time.monotonic() - _session["at"] > FRESH:
-            raise HttpError(404, "Nessuna copertina")
-        if key and key != data["art"]:      # brano cambiato: l'app riprova con la chiave nuova
-            raise HttpError(404, "Copertina non piu' disponibile")
+            raise HttpError(404, t("No cover"))
+        if key and key != data["art"]:      # track changed: the app tries again with the new key
+            raise HttpError(404, t("Cover no longer available"))
         return _session["art"]
 
 
 def status():
-    """Stato secondo l'app, oppure None se l'app non sta comunicando."""
+    """State according to the app, or None if the app is not talking to us."""
     with _cond:
         data, age = _session["data"], time.monotonic() - _session["at"]
         if data is None or age > FRESH:
@@ -102,30 +103,30 @@ def status():
         connected = _connected()
     s = dict(data, can=dict(data["can"]))
     speed = s.pop("speed")
-    if s["state"] == "playing" and s["position_s"] is not None:   # l'app avvisa solo quando qualcosa cambia
+    if s["state"] == "playing" and s["position_s"] is not None:   # the app tells only when something changes
         s["position_s"] = s["position_s"] + age * speed
         if s["length_s"]:
             s["position_s"] = min(s["position_s"], s["length_s"])
     if not connected:
         s["can"] = dict.fromkeys(s["can"], False)
-    s["reason"] = None if s["available"] else "Nessun lettore multimediale attivo"
+    s["reason"] = None if s["available"] else t("No active media player")
     return s
 
 
 def command(action, value):
-    """True se eseguito dall'app, None se non e' collegata: resta il volume."""
+    """True if done by the app, None if it is not connected: the volume remains."""
     if action not in APP_ACTIONS:
-        raise HttpError(400, "Azione sconosciuta")
+        raise HttpError(400, t("Unknown action"))
     if action == "volume":
         try:
             value = max(0, min(100, int(value)))
         except (TypeError, ValueError):
-            raise HttpError(400, "Serve value tra 0 e 100")
+            raise HttpError(400, t("value between 0 and 100 is needed"))
     if action == "seek":
         try:
             value = max(0, int(value))
         except (TypeError, ValueError):
-            raise HttpError(400, "Serve value in secondi")
+            raise HttpError(400, t("value in seconds is needed"))
     with _cond:
         if not _connected():
             return None
@@ -137,16 +138,16 @@ def command(action, value):
         _cond.notify_all()
         _cond.wait_for(lambda: _acks[cid] is not None, timeout=ACK_TIMEOUT)
         ok = _acks.pop(cid)
-        if cmd in _queue:       # mai consegnato: non deve partire piu' tardi, a sorpresa
+        if cmd in _queue:       # never delivered: it must not go off later, by surprise
             _queue.remove(cmd)
     if ok is None:
-        raise HttpError(504, "L'app HomeLhub del telefono non ha risposto")
+        raise HttpError(504, t("The HomeLhub app of the phone did not answer"))
     if not ok:
-        raise HttpError(409, "Il lettore ha rifiutato il comando")
+        raise HttpError(409, t("The player refused the command"))
     return True
 
 
-# ------------------------------------------------- senza l'accesso alle notifiche: solo il volume
+# ------------------------------------------------- without access to notifications: only the volume
 def media_status():
     from_app = status()
     if from_app:
@@ -154,7 +155,8 @@ def media_status():
     pct = androidos.volume()
     return {
         "available": False,
-        "reason": "Per vedere e controllare il lettore dai a HomeLhub l'accesso alle notifiche, su questo telefono: ora si regola solo il volume.",
+        "reason": t("To see and control the player give HomeLhub access to notifications, on this phone: now "
+                    "only the volume can be set."),
         "player": None, "state": "none", "kind": None,
         "title": None, "artist": None, "album": None, "position_s": None, "length_s": None,
         "can": {"play_pause": False, "next": False, "previous": False, "volume": True, "mute": False},
@@ -166,11 +168,11 @@ def media_command(action, value):
     if command(action, value):
         return {"ok": True}
     if action != "volume":
-        raise HttpError(501, "Senza l'accesso alle notifiche, su questo telefono, si regola solo il volume")
+        raise HttpError(501, t("Without access to notifications, on this phone, only the volume can be set"))
     try:
         pct = max(0, min(100, int(value)))
     except (TypeError, ValueError):
-        raise HttpError(400, "Serve value tra 0 e 100")
+        raise HttpError(400, t("value between 0 and 100 is needed"))
     androidos.set_volume(pct)
     return {"ok": True}
 

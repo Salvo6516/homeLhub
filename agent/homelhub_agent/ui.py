@@ -1,10 +1,10 @@
 """
-I blocchi con cui un modulo descrive la sua pagina: l'app li disegna con il suo aspetto.
+The blocks a module describes its page with: the app draws them with its own look.
 
     from homelhub_agent import ui
 
-Un blocco che l'app non conosce viene ignorato, quindi un modulo nuovo funziona anche con un'app vecchia.
-level puo' essere "warn" (attenzione) o "bad" (critico).
+A block the app does not know is ignored, so a new module works with an old app too.
+level can be "warn" or "bad".
 """
 from .core import HttpError
 
@@ -12,7 +12,7 @@ MAX_BLOCKS = 300
 
 
 class Problem(HttpError):
-    """Da sollevare in un'azione che non riesce: l'app mostra il testo."""
+    """To raise in an action that fails: the app shows the text."""
     def __init__(self, text):
         super().__init__(409, str(text))
 
@@ -26,22 +26,22 @@ def title(text):
 
 
 def text(text, mono=False):
-    """mono: caratteri tutti larghi uguali, per cio' che e' incolonnato."""
+    """mono: characters all of the same width, for what is in columns."""
     return _block("text", text=str(text), mono=mono or None)
 
 
 def value(label, value, unit=None, detail=None, level=None):
-    """Un numero o una parola in grande."""
+    """A number or a word in large type."""
     return _block("value", label=label, value=str(value), unit=unit, detail=detail, level=level)
 
 
 def bar(label, percent, detail=None, level=None):
-    """Una barra da 0 a 100."""
+    """A bar from 0 to 100."""
     return _block("bar", label=label, value=percent, detail=detail, level=level)
 
 
 def items(items, empty=None):
-    """Un elenco di item(). empty: cosa dire se e' vuoto."""
+    """A list of item(). empty: what to say if it is empty."""
     return _block("list", items=list(items), empty=empty)
 
 
@@ -50,53 +50,54 @@ def item(title, detail=None, level=None, buttons=()):
 
 
 def button(label, action, value=None, confirm=None):
-    """confirm: la domanda da fare prima. L'azione riceve anche cio' che e' scritto nei campi della pagina."""
+    """confirm: the question to ask first. The action also receives what is typed in the fields of the page."""
     return _block("button", label=label, action=action, value=value, confirm=confirm)
 
 
 def field(id, label, value="", hint=None, secret=False):
-    """Un campo di testo. Lo legge l'azione di un pulsante, in fields[id]."""
+    """A text field. Read by the action of a button, in fields[id]."""
     return _block("field", id=id, label=label, value=str(value), hint=hint, secret=secret or None)
 
 
 def switch(label, action, on, detail=None):
-    """L'azione riceve True o False."""
+    """The action receives True or False."""
     return _block("switch", label=label, action=action, on=bool(on), detail=detail)
 
 
 def choice(label, action, value, options):
-    """options: un elenco di valori, o un dizionario {valore: etichetta}. L'azione riceve il valore scelto."""
+    """options: a list of values, or a dictionary {value: label}. The action receives the chosen value."""
     pairs = options.items() if isinstance(options, dict) else ((o, o) for o in options)
     return _block("choice", label=label, action=action, value=value, options=[{"value": v, "label": str(n)} for v, n in pairs])
 
 
-# Parti piu' ricche, che l'app disegna da se' chiedendo i dati ai percorsi del modulo (README, "Creare un modulo").
+# Richer parts, which the app draws by itself asking the paths of the module for the data (README, "Creating a
+# module").
 def stats():
-    """Le misure del dispositivo. Serve GET /stats."""
+    """The measures of the device. Needs GET /stats."""
     return _block("stats")
 
 
 def files():
-    """Esplora file. Servono /roots, /list, /download e gli altri percorsi del modulo File."""
+    """File manager. Needs /roots, /list, /download and the other paths of the File module."""
     return _block("files")
 
 
 def media():
-    """Il lettore. Servono GET /status e /art, POST /command."""
+    """The player. Needs GET /status and /art, POST /command."""
     return _block("media")
 
 
 def notifications():
-    """Un elenco di notifiche. Serve GET /list, e POST /dismiss se le voci hanno un id: si possono eliminare."""
+    """A list of notifications. Needs GET /list, and POST /dismiss if the entries have an id: they can be deleted."""
     return _block("notifications")
 
 
 def terminal():
-    """Una riga di comando via SSH. Serve GET /ssh: dove sta il server e le sue impronte."""
+    """A command line over SSH. Needs GET /ssh: where the server is and its fingerprints."""
     return _block("terminal")
 
 
 def clean(blocks):
-    """Accetta anche un blocco solo; i None si saltano, cosi' si puo' scrivere  ui.text(...) if errore else None"""
+    """Accepts a single block too; None is skipped, so one can write  ui.text(...) if error else None"""
     blocks = [blocks] if isinstance(blocks, dict) else blocks or []
     return [b for b in blocks if isinstance(b, dict)][:MAX_BLOCKS]

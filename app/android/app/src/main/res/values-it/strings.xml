@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_channel">Agent attivo</string>
+    <string name="agent_shared">Questo telefono è condiviso</string>
+    <string name="agent_tap">Tocca per gestirlo</string>
+    <string name="agent_failed">L\'agent non è partito</string>
+</resources>

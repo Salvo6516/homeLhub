@@ -1,19 +1,19 @@
 """
-Configurazione: un file JSON leggibile solo dal proprietario. NON metterlo su Git, NON copiarlo tra dispositivi.
+Configuration: a JSON file readable only by its owner. Do NOT put it on Git, do NOT copy it between devices.
 
-    token         segreto da inserire nell'app
-    name          nome del dispositivo (se manca, quello del sistema)
-    listen        indirizzi su cui ascoltare, es. ["192.168.1.10"]; ["0.0.0.0"] = tutte le reti
-    port          porta (8000)
-    tls           "required": solo connessioni cifrate; "optional": anche in chiaro, per le app non ancora
-                  aggiornate; "off": mai cifrate, solo dietro un proxy che cifra
-    modules       moduli accesi, tra quelli installati nella cartella modules/
-    profile       phone, pc o server: l'ordine in cui l'app mostra i moduli, e quali mettere la prima volta
-    remote_install  true: chi ha il token puo' installare e togliere i moduli del catalogo
-    format        2 da quando i moduli si installano: serve a riconoscere una configurazione di prima
-    shared_dirs   {"nome": "percorso"}: le uniche cartelle accessibili (tranne quelle con dentro chiavi: why_closed)
-    writable_dirs ["nome"]: quali di queste si possono modificare (nessuna, se manca)
-    max_upload_mb limite per file caricato
+    token         secret to enter in the app
+    name          name of the device (if missing, the one of the system)
+    listen        addresses to listen on, e.g. ["192.168.1.10"]; ["0.0.0.0"] = all networks
+    port          port (8000)
+    tls           "required": encrypted connections only; "optional": in the clear too, for apps not updated
+                  yet; "off": never encrypted, only behind a proxy that encrypts
+    modules       modules turned on, among those installed in the modules/ folder
+    profile       phone, pc or server: the order in which the app shows the modules, and which to install the first time
+    remote_install  true: whoever has the token can install and remove the modules of the catalog
+    format        2 since modules get installed: tells an earlier configuration apart
+    shared_dirs   {"name": "path"}: the only accessible folders (except those with keys inside: why_closed)
+    writable_dirs ["name"]: which of these can be modified (none, if missing)
+    max_upload_mb limit for each uploaded file
 """
 import json
 import os
@@ -21,6 +21,7 @@ import secrets
 import socket
 from pathlib import Path
 
+from .i18n import t
 from .system import SYSTEM
 
 TLS_MODES = ("required", "optional", "off")
@@ -41,22 +42,22 @@ def _real(path):
 
 
 def why_closed(folder, config_path=None):
-    """Il motivo per cui una cartella non si condivide, o None. Chi leggesse il token o le chiavi SSH potrebbe
-    fare tutto cio' che puo' fare l'utente: vale quindi anche per la home e per il disco intero, che le contengono."""
+    """The reason why a folder is not shared, or None. Whoever could read the token or the SSH keys could do
+    everything the user can: so it applies to the home and to the whole disk too, which contain them."""
     here = _real(folder)
     config = Path(config_path or default_path())
-    # I moduli sono programmi: chi li cambia comanda il dispositivo.
+    # Modules are programs: whoever changes them controls the device.
     secret = [config, config.with_name("modules"), config.with_name("modules-data"), "~/.ssh", "~/.gnupg"]
     if SYSTEM == "linux":
-        secret.append(default_path().parent.with_name("homelhub"))      # i token degli altri dispositivi
+        secret.append(default_path().parent.with_name("homelhub"))      # the tokens of the other devices
     for s in map(_real, secret):
         if here == s or here in s.parents or s in here.parents:
-            return "Qui ci sono le chiavi e le password di questo dispositivo: condividi una cartella più piccola, per esempio Documenti"
+            return t("The keys and passwords of this device are in here: share a smaller folder, for example Documents")
     return None
 
 
 class Config(dict):
-    """Un dizionario che sa dove va salvato."""
+    """A dictionary that knows where it gets saved."""
     def __init__(self, path, data):
         super().__init__(data)
         self.path = Path(path)
@@ -67,7 +68,7 @@ class Config(dict):
         if path.exists():
             cfg = cls(path, json.loads(path.read_text(encoding="utf-8")))
             if not isinstance(cfg.get("token"), str) or len(cfg["token"]) < 16:
-                raise SystemExit(f"Token mancante o troppo corto in {path}")
+                raise SystemExit(t("Token missing or too short in {path}", path=path))
             cfg.setdefault("shared_dirs", {})
             return cfg
         cfg = cls(path, {
@@ -84,7 +85,7 @@ class Config(dict):
         return cfg
 
     def save(self):
-        """Permessi stretti prima di scrivere il token, poi rename: mai un file a meta'."""
+        """Strict permissions before writing the token, then rename: never half a file."""
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         tmp = self.path.with_name(self.path.name + ".tmp")
         tmp.unlink(missing_ok=True)
@@ -94,10 +95,10 @@ class Config(dict):
 
     @property
     def tls(self):
-        """Una configurazione nata prima della cifratura accetta entrambe, finche' l'app non e' passata."""
+        """A configuration born before encryption accepts both, until the app has moved over."""
         mode = self.get("tls", "optional")
         if mode not in TLS_MODES:
-            raise SystemExit(f'"tls" deve essere uno tra: {", ".join(TLS_MODES)}')
+            raise SystemExit(t("\"tls\" must be one of: {values}", values=", ".join(TLS_MODES)))
         return mode
 
     @property

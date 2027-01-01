@@ -1,4 +1,4 @@
-"""Comandi, impostazioni solo dal dispositivo, Terminale. Il sistema e' finto: nessun test puo' spegnere il computer."""
+"""Commands, settings only from the device, Terminal. The system is fake: no test can shut the computer down."""
 import contextlib
 import io
 import json
@@ -22,7 +22,7 @@ def page_of(out):
 
 
 class FakeSystem:
-    """Al posto di systemctl, loginctl e busctl."""
+    """In place of systemctl, loginctl and busctl."""
     def __init__(self, can="yes"):
         self.can, self.calls, self.fail = can, [], ""
 
@@ -35,7 +35,7 @@ class FakeSystem:
         return mock.Mock(returncode=1 if self.fail else 0, stdout="", stderr=self.fail)
 
 
-@unittest.skipIf(sys.platform == "win32", "comandi di sh")
+@unittest.skipIf(sys.platform == "win32", "sh commands")
 class Commands(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -46,7 +46,7 @@ class Commands(unittest.TestCase):
         self.addCleanup(p.stop)
         self.addCleanup(lambda: [r.stop() for r in commands.runs.values() if r.active])
 
-    def add(self, run, name="Prova"):
+    def add(self, run, name="Test"):
         commands.add(None, {"name": name, "run": run})
         return commands.load()[-1]["id"]
 
@@ -59,9 +59,9 @@ class Commands(unittest.TestCase):
 
     def test_power(self):
         labels = [b["label"] for b in commands.page() if b["type"] == "button"]
-        self.assertEqual(labels, ["Spegni", "Riavvia", "Sospendi", "Blocca schermo"])
+        self.assertEqual(labels, ["Shut down", "Restart", "Suspend", "Lock screen"])
         self.assertTrue(all(b.get("confirm") for b in commands.page()[:3]))
-        self.assertIn("spegnendo", commands.power("off", {}))
+        self.assertIn("Shutting down", commands.power("off", {}))
         commands.power("lock", {})
         self.assertEqual(self.sys.calls, [("systemctl", "poweroff", "--no-ask-password"), ("loginctl", "lock-session", "3")])
         with mock.patch.object(commands.time, "sleep"):
@@ -78,8 +78,8 @@ class Commands(unittest.TestCase):
             self.sys.can = can
             commands._can = (-1e9, {})
             blocks = commands.page()
-            self.assertEqual([b["label"] for b in blocks if b["type"] == "button"], ["Blocca schermo"])
-            self.assertEqual(any("permesso" in b.get("text", "") for b in blocks), hint)
+            self.assertEqual([b["label"] for b in blocks if b["type"] == "button"], ["Lock screen"])
+            self.assertEqual(any("permission" in b.get("text", "") for b in blocks), hint)
             self.assertRaises(ui.Problem, commands.power, "off", {})
         self.assertEqual(self.sys.calls, [])
 
@@ -88,22 +88,22 @@ class Commands(unittest.TestCase):
         self.assertEqual(os.stat(commands.FILE).st_mode & 0o777, 0o600)
         said = commands.start(id, {})
         self.wait(id)
-        self.assertIn("codice 3", said)
+        self.assertIn("code 3", said)
         blocks = commands.page()
         self.assertEqual(blocks[-1]["text"], f"perché\n{os.path.expanduser('~')}")
         item = next(b for b in blocks if b["type"] == "list")["items"][0]
-        self.assertEqual((item["level"], item["buttons"][0]["label"]), ("bad", "Avvia"))
-        self.assertNotIn("exit 3", json.dumps(blocks))          # il testo del comando non esce dal dispositivo
+        self.assertEqual((item["level"], item["buttons"][0]["label"]), ("bad", "Start"))
+        self.assertNotIn("exit 3", json.dumps(blocks))          # the text of the command does not leave the device
 
     def test_one_at_a_time_and_stop(self):
-        id = self.add("sleep 30 & sleep 30; echo mai")
-        self.assertIn("in corso", commands.start(id, {}))
-        self.assertRaisesRegex(ui.Problem, "già in corso", commands.start, id, {})
+        id = self.add("sleep 30 & sleep 30; echo never")
+        self.assertIn("running", commands.start(id, {}))
+        self.assertRaisesRegex(ui.Problem, "already running", commands.start, id, {})
         group = commands.runs[id].proc.pid
         commands.stop(id, {})
-        self.assertIn("Fermato", self.wait(id).words()[0])
+        self.assertIn("Stopped", self.wait(id).words()[0])
         time.sleep(.1)
-        with self.assertRaises(ProcessLookupError):              # anche quello lanciato in sottofondo
+        with self.assertRaises(ProcessLookupError):              # the one launched in the background too
             os.killpg(group, 0)
 
     def test_endless_output(self):
@@ -115,16 +115,16 @@ class Commands(unittest.TestCase):
         self.assertLessEqual(max(map(len, out)), commands.WIDTH)
 
     def test_only_what_is_listed(self):
-        for bad in ("x", None, "echo ciao", ["a"]):
+        for bad in ("x", None, "echo hello", ["a"]):
             self.assertRaises(ui.Problem, commands.start, bad, {})
         for fields in ({}, {"name": "x"}, {"run": "x"}):
             self.assertRaises(ui.Problem, commands.add, None, fields)
-        commands.FILE.write_text('{"rotto": 1}')
+        commands.FILE.write_text("{\"broken\": 1}")
         self.assertEqual(commands.load(), [])
 
 
 class Settings(Base):
-    """Cio' che si decide dal dispositivo non si raggiunge dalla rete."""
+    """What is decided from the device is out of reach from the network."""
     def setUp(self):
         super().setUp()
         self.config.save()
@@ -143,36 +143,36 @@ class Settings(Base):
         return self.ask("POST", "/m/commands/do", json.dumps({"action": action, "value": value, "fields": fields}))
 
     def test_from_the_network_only_start(self):
-        self.assertIn("Backup aggiunto", self.cli("settings", "commands", "add", "name=Backup", "run=echo a=b"))
+        self.assertIn("Backup added", self.cli("settings", "commands", "add", "name=Backup", "run=echo a=b"))
         for action in ("add", "remove", "ask", "settings"):
             self.assertEqual(self.do(action, name="x", run="touch /tmp/x")[0], 404)
         self.assertEqual(self.ask("GET", "/m/commands/settings")[0], 404)
         d = next(m for m in self.ask("GET", "/info")[1]["modules"] if m["id"] == "commands")
         self.assertIs(d["settings"], True)
         page = json.dumps(self.ask("GET", "/m/commands/page")[1])
-        self.assertIn("Backup", page)           # l'agent acceso se ne accorge da solo
+        self.assertIn("Backup", page)           # the running agent notices by itself
         self.assertNotIn("a=b", page)
 
     def test_app_and_terminal(self):
-        r = json.loads(self.cli("settings", "commands", "--json", json.dumps({"action": "add", "fields": {"name": "Uno", "run": "true"}})))
-        self.assertEqual(r["message"], "Uno aggiunto")
+        r = json.loads(self.cli("settings", "commands", "--json", json.dumps({"action": "add", "fields": {"name": "One", "run": "true"}})))
+        self.assertEqual(r["message"], "One added")
         item = next(b for b in page_of(r) if b["type"] == "list")["items"][0]
-        self.assertEqual((item["title"], item["detail"]), ("Uno", "true"))
+        self.assertEqual((item["title"], item["detail"]), ("One", "true"))
         text = self.cli("settings", "commands")
         self.assertIn("settings commands remove " + item["buttons"][1]["value"], text)
         self.assertEqual(json.loads(self.cli("settings", "commands", "--json", "null"))["message"], None)
         self.cli("settings", "commands", "remove", item["buttons"][1]["value"])
-        self.assertNotIn("Uno", self.cli("settings", "commands"))
+        self.assertNotIn("One", self.cli("settings", "commands"))
 
     def test_refusals(self):
-        for args, why in ((("commands", "add"), "Scrivi il nome"), (("commands", "boh"), "sconosciuta"), (("boh",), "non è installato")):
+        for args, why in ((("commands", "add"), "Type the name"), (("commands", "dunno"), "Unknown"), (("dunno",), "is not installed")):
             with self.assertRaisesRegex(SystemExit, why):
                 self.cli("settings", *args)
         self.cli("enable", "files")
-        with self.assertRaisesRegex(SystemExit, "niente da impostare"):
+        with self.assertRaisesRegex(SystemExit, "nothing to set up"):
             self.cli("settings", "files")
         self.cli("disable", "commands")
-        with self.assertRaisesRegex(SystemExit, "spento"):
+        with self.assertRaisesRegex(SystemExit, "off"):
             self.cli("settings", "commands")
 
 
@@ -192,8 +192,8 @@ class Terminal(unittest.TestCase):
 
     def test_fingerprints_like_openssh(self):
         (self.dir / "ssh_host_ed25519_key.pub").write_text(
-            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f prova\n")
-        (self.dir / "ssh_host_rsa_key.pub").write_text("rotta")
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f test\n")
+        (self.dir / "ssh_host_rsa_key.pub").write_text("broken")
         found = terminal.keys(self.dir)
         self.assertEqual(len(found), 1)
         import shutil

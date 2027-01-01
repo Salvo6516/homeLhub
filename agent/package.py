@@ -1,10 +1,10 @@
 """
-Prepara il pacchetto per i server Linux, un file solo che sul server chiede soltanto Python 3.10 o successivo.
+Makes the package for Linux servers, a single file that only asks the server for Python 3.10 or later.
 
-    python3 agent/package.py [FILE.pyz] [VERSIONE]
+    python3 agent/package.py [FILE.pyz] [VERSION]
 
-Contiene l'agent e le librerie qui sotto, con versione e impronta fissate: psutil per processori Intel/AMD e ARM a
-64 bit, con glibc o musl; altrove si usa quella del sistema. Come si installa: homelhub_agent/install.py.
+It contains the agent and the libraries below, with fixed version and digest: psutil for 64-bit Intel/AMD and ARM
+processors, with glibc or musl; elsewhere the one of the system is used. How it is installed: homelhub_agent/install.py.
 """
 import hashlib
 import json
@@ -32,14 +32,14 @@ WHEELS = {
     "cb/3b/1d8a6af6db744ba52478a23957c081691a16276bd81543abf99635b64ad1/qrcode-8.3.1-py3-none-any.whl":
         "2676ce398e63997f1b56398940dd7371188de4953c6443f42f4d039f17a0f905",
 }
-MAIN = '''import sys
+MAIN = """import sys
 
 if sys.version_info < (3, 10):
-    sys.exit("Serve Python 3.10 o successivo, qui c'e' il " + sys.version.split()[0])
+    sys.exit("Python 3.10 or later is needed, here there is " + sys.version.split()[0])
 from homelhub_agent import install
 
 install.main(__loader__.archive, sys.argv[1:])
-'''
+"""
 
 
 def wheel(path, digest, cache):
@@ -49,7 +49,7 @@ def wheel(path, digest, cache):
         with urllib.request.urlopen(PYPI + path, timeout=60) as r:
             data = r.read()
         if hashlib.sha256(data).hexdigest() != digest:
-            raise SystemExit(f"L'impronta di {file.name} non corrisponde: scaricamento interrotto")
+            raise SystemExit(f"The digest of {file.name} does not match: download stopped")
         cache.mkdir(parents=True, exist_ok=True)
         file.write_bytes(data)
     return file.name, data
@@ -66,7 +66,7 @@ def main(out=None, version=None):
     with open(tmp, "wb") as f:
         f.write(b"#!/usr/bin/env python3\n")
         with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as z:
-            def add(name, data):        # data fissa: stesso contenuto, stesso file
+            def add(name, data):        # fixed date: same content, same file
                 z.writestr(zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0)), data, zipfile.ZIP_DEFLATED)
             add("__main__.py", MAIN)
             add("package.json", json.dumps({"version": version, "build": int(version.rpartition(".")[2])}))
@@ -78,7 +78,7 @@ def main(out=None, version=None):
                 name, data = wheel(path, digest, build / "server-wheels")
                 add(f"wheels/{name}", data)
     tmp.replace(out)
-    print(f"Pacchetto per i server {version}: {out} ({out.stat().st_size // 1024} KB)")
+    print(f"Package for servers {version}: {out} ({out.stat().st_size // 1024} KB)")
 
 
 if __name__ == "__main__":

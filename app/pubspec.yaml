@@ -1,5 +1,5 @@
 name: homelhub
-description: "Monitor e controllo dei propri dispositivi"
+description: "Monitor and control your own devices"
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -73,7 +73,7 @@ flutter:
     - fonts/CourierPrime-OFL.txt
     - fonts/AtkinsonHyperlegible-OFL.txt
 
-  # Titoli e numeri da macchina da scrivere, testi molto leggibili. Licenza OFL.
+  # Typewriter titles and numbers, very readable texts. OFL license.
   fonts:
     - family: Courier Prime
       fonts:

@@ -1,3 +1,3 @@
-"""Agent di HomeLhub: un server HTTP(S) con token, e dei moduli che decidono cosa offre. Solo libreria standard."""
+"""HomeLhub agent: an HTTP(S) server with a token, and modules that decide what it offers. Standard library only."""
 VERSION = "2.2.0"
-API = 2             # cambia quando app e agent vanno aggiornati insieme
+API = 2             # changes when app and agent must be updated together

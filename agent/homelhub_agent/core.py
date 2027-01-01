@@ -1,8 +1,8 @@
 """
-Il server: connessione (cifrata), token, limiti e instradamento verso i moduli.
+The server: connection (encrypted), token, limits and routing to the modules.
 
-HTTP e TLS arrivano sulla stessa porta e si distinguono dal primo byte: chi aggiorna l'agent prima
-dell'app non resta tagliato fuori (config.tls = "optional").
+HTTP and TLS arrive on the same port and are told apart by the first byte: whoever updates the agent before
+the app is not cut off (config.tls = "optional").
 """
 import errno
 import hmac
@@ -19,12 +19,13 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from . import API, VERSION, system, tls
 from .config import Config
+from .i18n import again, for_request, t
 
 MAX_CONNECTIONS = 128
 MAX_PER_CLIENT = 48
-HANDSHAKE = 10          # s per presentarsi: primo byte, TLS e prima richiesta
-IDLE = 40               # s di attesa della richiesta successiva (l'app chiude da sola dopo 15)
-TRANSFER = 120          # s senza ricevere nulla a meta' di un trasferimento
+HANDSHAKE = 10          # s to introduce itself: first byte, TLS and first request
+IDLE = 40               # s waiting for the next request (the app closes by itself after 15)
+TRANSFER = 120          # s without receiving anything halfway through a transfer
 SMALL = 64 * 1024
 
 
@@ -35,19 +36,19 @@ class HttpError(Exception):
 
 
 class Data:
-    """Risposta che non e' JSON."""
+    """An answer that is not JSON."""
     def __init__(self, body, kind="application/octet-stream"):
         self.body, self.kind = body, kind
 
 
 class File:
-    """Un file intero, mandato a blocchi: mai tutto in memoria."""
+    """A whole file, sent in chunks: never all in memory."""
     def __init__(self, path):
         self.path = path
 
 
 class Request:
-    """Cio' che riceve la funzione di un modulo."""
+    """What the function of a module receives."""
     def __init__(self, handler, query):
         self._h, self.query = handler, query
         self.headers = handler.headers
@@ -61,21 +62,21 @@ class Request:
         return self.query.get(name, default)
 
     def read(self, n):
-        """Al massimo n byte del corpo; vuoto se e' finito o se il client ha chiuso."""
+        """At most n bytes of the body; empty if it is over or if the client has closed."""
         data = self._h.rfile.read(min(n, self.left)) if self.left else b""
         self.left -= len(data)
         return data
 
     def json(self, limit=512 * 1024):
         if not 0 < self.length <= limit:
-            raise HttpError(413, "Corpo vuoto o troppo grande")
+            raise HttpError(413, t("Empty or too large body"))
         try:
             return json.loads(self.read(self.length))
         except ValueError:
-            raise HttpError(400, "JSON non valido")
+            raise HttpError(400, t("Invalid JSON"))
 
     def drain(self, limit):
-        """Scarta il corpo in arrivo: senza, il client puo' perdere la risposta d'errore."""
+        """Discards the incoming body: otherwise the client may lose the error answer."""
         while 0 < self.left <= limit and self.read(65536):
             pass
 
@@ -83,14 +84,14 @@ class Request:
 class Agent:
     def __init__(self, config, modules):
         self.config, self.modules = config, modules
-        self.build = system.build()     # subito: un aggiornamento cambia i file sotto di noi
+        self.build = system.build()     # right away: an update changes the files under our feet
         self.fingerprint = None
         self._context = None
-        self._wrong = Counter()         # token errati per indirizzo
+        self._wrong = Counter()         # wrong tokens per address
         self._lock = threading.Lock()
-        self._open = Counter()          # connessioni aperte per indirizzo
+        self._open = Counter()          # open connections per address
         self._switching = threading.Lock()
-        self._removed = {}              # moduli disinstallati da quando e' acceso: il loro codice e' ancora qui
+        self._removed = {}              # modules uninstalled since it started: their code is still here
         self._route()
         if config.tls != "off":
             try:
@@ -99,38 +100,38 @@ class Agent:
                 self.fingerprint = tls.fingerprint(cert)
             except (tls.NoTls, OSError) as e:
                 if config.tls == "required":
-                    raise SystemExit(f"Connessione cifrata non disponibile. {e}")
-                print(f"ATTENZIONE: connessione NON cifrata. {e}")
+                    raise SystemExit(f"Encrypted connection not available. {e}")
+                print(f"WARNING: connection NOT encrypted. {e}")
 
     def _route(self):
         routes = {("GET", "/info"): self.info, ("GET", "/modules"): self.catalog, ("POST", "/modules"): self.manage}
         for m in self.modules:
             routes |= m.routes
-        self.routes = routes        # tutto insieme: le richieste in corso vedono o prima o dopo
+        self.routes = routes        # all at once: the requests in progress see either before or after
 
     def manage(self, req):
-        """Installa, disinstalla, accende e spegne dall'app. Arriva solo un nome: il codice e' quello del catalogo che
-        l'agent ha gia' con se'. Gli altri moduli sono codice di qualcuno: solo dal dispositivo."""
+        """Installs, uninstalls, turns on and off from the app. Only a name arrives: the code is the one of the catalog
+        the agent already has. The other modules are code written by someone: only from the device."""
         from . import loader, market
         d = req.json()
         id, action = (d.get("id"), d.get("action")) if isinstance(d, dict) else (None, None)
         if not isinstance(id, str) or action not in ("on", "off", "install", "uninstall"):
-            raise HttpError(400, "Richiesta non valida")
+            raise HttpError(400, t("Invalid request"))
         with self._switching:
             m = next((m for m in self.modules if m.id == id), None)
             if not m and (action != "install" or id not in market.ids()):
-                raise HttpError(404, "Modulo sconosciuto")
+                raise HttpError(404, t("Unknown module"))
             if m and m.custom:
-                raise HttpError(403, "Questo modulo si gestisce solo dal dispositivo")
+                raise HttpError(403, t("This module is managed only from the device"))
             try:
                 if action in ("install", "uninstall"):
                     if not self.remote_install:
-                        raise HttpError(403, "Questo dispositivo non permette di installare moduli a distanza")
+                        raise HttpError(403, t("This device does not allow installing modules remotely"))
                     if action == "install":
                         market.install(self.config, id)
                         m = loader.Module(self.config.path.parent / "modules" / id)
                         old = self._removed.pop(id, None)
-                        m = old if old and old.digest == m.digest else m        # senza avviarlo una seconda volta
+                        m = old if old and old.digest == m.digest else m        # without starting it a second time
                         self.modules = market.ordered(self.config, [*self.modules, m])
                         m.start(self.config)
                     else:
@@ -144,26 +145,26 @@ class Agent:
                     market.turn(self.config, id, action == "on")
                     m.start(self.config) if action == "on" else m.stop()
             except loader.Bad as e:
-                raise HttpError(409, str(e))
+                raise HttpError(409, again(e))
             except OSError as e:
-                raise HttpError(500, f"Non riuscito: {e.strerror or e}")
+                raise HttpError(500, t("Failed: {why}", why=e.strerror or e))
             self._route()
         return self.catalog()
 
     @property
     def remote_install(self):
-        """Lo decide solo chi sta al dispositivo."""
+        """Decided only by whoever is at the device."""
         return self.config.get("remote_install") is True
 
     def catalog(self, req=None):
-        """Come info, con anche i moduli che si possono installare."""
+        """Like info, plus the modules that can be installed."""
         from . import market
         return {**self.info(), "modules": market.listing(self.config, self.modules)}
 
     def info(self, req=None):
         return {
             "name": self.config.name, "type": system.SYSTEM, "version": VERSION, "build": self.build, "api": API,
-            "features": [],     # le app di prima cercano qui cosa mostrare: niente, i percorsi sono cambiati
+            "features": [],     # earlier apps look here for what to show: nothing, the paths have changed
             "modules": [m.describe() for m in self.modules], "remote_install": self.remote_install,
             "tls": {"mode": self.config.tls, "fingerprint": self.fingerprint},
         }
@@ -182,12 +183,12 @@ class Agent:
             self._wrong[who] += 1
             n = self._wrong[who]
         if n in (1, 10, 100) or n % 1000 == 0:
-            print(f"[{time.strftime('%F %T')}] token errato da {who} ({n} volte)")
-        # Rallenta chi insiste. Il token giusto passa sempre: nessuno puo' chiudere fuori il proprietario.
+            print(f"[{time.strftime('%F %T')}] wrong token from {who} ({n} times)")
+        # Slows down whoever insists. The right token always gets through: nobody can lock the owner out.
         time.sleep(min(2.0, .1 * n))
-        raise HttpError(401, "Token mancante o errato")
+        raise HttpError(401, t("Missing or wrong token"))
 
-    # ------------------------------------------------------------ connessioni
+    # ------------------------------------------------------------ connections
     def enter(self, who):
         with self._lock:
             if self._open.total() >= MAX_CONNECTIONS or self._open[who] >= MAX_PER_CLIENT:
@@ -202,7 +203,7 @@ class Agent:
                 del self._open[who]
 
     def secure(self, sock):
-        """Il socket pronto e se e' cifrato. L'handshake avviene qui, nel thread della connessione."""
+        """The socket ready to use and whether it is encrypted. The handshake happens here, in the thread of the connection."""
         sock.settimeout(HANDSHAKE)
         first = sock.recv(1, socket.MSG_PEEK)
         if not first:
@@ -221,7 +222,7 @@ class Handler(BaseHTTPRequestHandler):
     asked = False
 
     def handle_one_request(self):
-        # Tempo breve per la prossima richiesta, piu' lungo durante un trasferimento.
+        # A short time for the next request, a longer one during a transfer.
         self.connection.settimeout(IDLE if self.asked else HANDSHAKE)
         super().handle_one_request()
 
@@ -240,9 +241,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             fh = open(path, "rb")
         except PermissionError:
-            raise HttpError(403, "Permesso negato dal sistema operativo")
+            raise HttpError(403, t("Permission denied by the operating system"))
         except OSError:
-            raise HttpError(404, "File non trovato")
+            raise HttpError(404, t("File not found"))
         with fh:
             left = os.fstat(fh.fileno()).st_size
             self.send_response(200)
@@ -252,7 +253,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             while left > 0:
                 chunk = fh.read(min(65536, left))
-                if not chunk:       # il file si e' accorciato: il client deve accorgersene
+                if not chunk:       # the file got shorter: the client must notice
                     self.close_connection = True
                     break
                 self.wfile.write(chunk)
@@ -261,45 +262,46 @@ class Handler(BaseHTTPRequestHandler):
     def _route(self):
         self.connection.settimeout(TRANSFER)
         u = urlsplit(self.path)
+        for_request(self.headers.get("Accept-Language"))
         agent, method = self.agent, self.command
         req = Request(self, {k: v[0] for k, v in parse_qs(u.query, keep_blank_values=True).items()})
         if not self.encrypted and agent.config.tls == "required":
             req.drain(SMALL)
             self.close_connection = True
-            return self._send(426, {"detail": "Questo agent accetta solo connessioni cifrate"})
+            return self._send(426, {"detail": t("This agent accepts only encrypted connections")})
         if (method, u.path) == ("GET", "/health"):
             return self._send(200, {"status": "ok"})
         started = known = False
         try:
             if self.headers.get("Transfer-Encoding") or req.length < 0:
                 self.close_connection = True
-                raise HttpError(411, "Serve Content-Length")
+                raise HttpError(411, t("Content-Length is needed"))
             agent.check_token(self)
             known = self.asked = True
             fn = agent.routes.get((method, u.path))
             if not fn:
-                raise HttpError(404, "Non trovato")
+                raise HttpError(404, t("Not found"))
             out = fn(req)
             req.drain(SMALL)
             self.close_connection |= req.left > 0
             started = True
             if isinstance(out, File):
-                started = False     # un errore di apertura si puo' ancora raccontare
+                started = False     # an error on opening can still be reported
                 return self._send_file(out.path)
             return self._send(200, out.body, out.kind) if isinstance(out, Data) else self._send(200, out)
         except HttpError as e:
             code, detail = e.code, e.detail
         except (ConnectionError, TimeoutError):
-            self.close_connection = True    # il client ha chiuso o si e' fermato a meta'
+            self.close_connection = True    # the client closed or stopped halfway
             return
         except Exception as e:
             if started:
                 self.close_connection = True
                 return
-            print(f"[{time.strftime('%F %T')}] errore in {method} {u.path}: {type(e).__name__}: {e}", file=sys.stderr)
-            code, detail = 500, "Errore interno dell'agent"
+            print(f"[{time.strftime('%F %T')}] error in {method} {u.path}: {type(e).__name__}: {e}", file=sys.stderr)
+            code, detail = 500, t("Internal error of the agent")
         try:
-            # Chi ha il token puo' star caricando un file intero: lo si lascia finire, poi si risponde.
+            # Whoever has the token may be uploading a whole file: let them finish, then answer.
             req.drain(0 if code == 413 else int(agent.config.get("max_upload_mb", 500)) << 20 if known else SMALL)
             self.close_connection |= req.left > 0
             self._send(code, {"detail": detail})
@@ -315,7 +317,7 @@ class Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 64
-    # Su Windows SO_REUSEADDR lascerebbe usare la stessa porta a due programmi insieme.
+    # On Windows SO_REUSEADDR would let two programs use the same port together.
     allow_reuse_address = os.name != "nt"
 
     def __init__(self, agent, host, port):
@@ -324,13 +326,13 @@ class Server(ThreadingHTTPServer):
         super().__init__((host, port), type("AgentHandler", (Handler,), {"agent": agent}))
 
     def server_bind(self):
-        # Come HTTPServer, ma senza cercare il nome dell'indirizzo: puo' bloccare per secondi.
+        # Like HTTPServer, but without looking up the name of the address: that can block for seconds.
         import socketserver
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
 
     def finish_request(self, sock, client):
-        """Gia' nel thread della connessione."""
+        """Already in the thread of the connection."""
         if not self.agent.enter(client[0]):
             return
         ready = sock
@@ -338,7 +340,7 @@ class Server(ThreadingHTTPServer):
             ready, encrypted = self.agent.secure(sock)
             handler = type("H", (self.RequestHandlerClass,), {"encrypted": encrypted})
             handler(ready, client, self)
-        except OSError:         # comprende SSLError, timeout e connessioni chiuse
+        except OSError:         # includes SSLError, timeouts and closed connections
             pass
         finally:
             self.agent.leave(client[0])
@@ -355,24 +357,24 @@ def is_public(host):
 
 
 def _bind(agent, host, port):
-    """Aspetta che l'indirizzo esista: all'accensione la rete (o la VPN) puo' arrivare dopo."""
+    """Waits for the address to exist: at power on the network (or the VPN) may come later."""
     told = False
     while True:
         try:
             return Server(agent, host, port)
         except OSError as e:
-            if e.errno not in (errno.EADDRNOTAVAIL, 10049):      # 10049: lo stesso su Windows
-                # Il testo del sistema cambia con la lingua: questo l'app lo riconosce.
-                why = "la porta e' gia' occupata" if e.errno in (errno.EADDRINUSE, 10048) else e.strerror or e
-                raise SystemExit(f"Non posso ascoltare su {host}:{port}: {why}")
+            if e.errno not in (errno.EADDRNOTAVAIL, 10049):      # 10049: the same on Windows
+                # The text of the system changes with the language: this one is recognized by the app.
+                why = "the port is already in use" if e.errno in (errno.EADDRINUSE, 10048) else e.strerror or e
+                raise SystemExit(f"Cannot listen on {host}:{port}: {why}")
             if not told:
-                print(f"{host} non e' ancora disponibile su questo dispositivo: aspetto", flush=True)
+                print(f"{host} is not available on this device yet: waiting", flush=True)
                 told = True
             time.sleep(5)
 
 
 def fatal(reason):
-    """L'agent non puo' lavorare: chi lo ha avviato (systemd, attivita' pianificata) riprova."""
+    """The agent cannot work: whoever started it (systemd, scheduled task) tries again."""
     os._exit(1)
 
 
@@ -383,8 +385,8 @@ def _listen(agent, host, port):
         print(e, flush=True)
         fatal(str(e))
         return
-    how = {"required": "https", "off": "http"}.get(agent.config.tls, "https o http")
-    print(f"In ascolto su {host}:{port} ({how})", flush=True)
+    how = {"required": "https", "off": "http"}.get(agent.config.tls, "https or http")
+    print(f"Listening on {host}:{port} ({how})", flush=True)
     server.serve_forever()
 
 

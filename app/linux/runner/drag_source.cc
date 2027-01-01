@@ -4,12 +4,12 @@
 
 #include "remote_files.h"
 
-// Una sola finestra, una sola istanza: lo stato vive quanto il processo.
+// A single window, a single instance: the state lives as long as the process.
 static FlMethodChannel* channel = nullptr;
-static GdkEvent* press = nullptr;  // pressione del tasto sinistro ancora in corso
+static GdkEvent* press = nullptr;  // press of the left button still in progress
 static gchar** uris = nullptr;
 
-// GTK avvia un trascinamento solo a partire dall'evento di pressione originale.
+// GTK starts a drag only from the original press event.
 static void on_event(GdkEvent* event, gpointer data) {
   if (event->type == GDK_BUTTON_PRESS && event->button.button == 1) {
     g_clear_pointer(&press, gdk_event_free);
@@ -77,7 +77,8 @@ static gboolean start_drag(GtkWidget* view, FlValue* args, gchar** error) {
     gtk_drag_set_icon_name(context, n > 1 ? "edit-copy" : "text-x-generic", 0, 0);
   }
 
-  // Da qui il mouse e' di GTK: senza un rilascio Flutter crederebbe il tasto ancora premuto.
+  // From here on the mouse belongs to GTK: without a release Flutter would think the button is
+  // still down.
   GdkEvent* release = gdk_event_copy(origin);
   release->type = GDK_BUTTON_RELEASE;
   release->button.state |= GDK_BUTTON1_MASK;

@@ -1,4 +1,4 @@
-// Icone disegnate per l'app: griglie di 12 x 12 quadratini, come le tacche degli indicatori.
+// Icons drawn for the app: grids of 12 x 12 small squares, like the notches of the bars.
 import 'package:material_ui/material_ui.dart';
 
 const _art = {
@@ -40,7 +40,7 @@ class Px extends StatelessWidget {
   final double size;
   final Color? color;
 
-  /// Icona di un dispositivo secondo il tipo dichiarato dall'agent.
+  /// Icon of a device by the type the agent declares.
   static String forType(String? type) => switch (type) {
         'linux' => 'terminal',
         'windows' => 'desktop',
@@ -58,10 +58,10 @@ class Px extends StatelessWidget {
   }
 }
 
-/// Disegna un'icona. [fill] la riempie dal basso, [shift] fa scorrere le colonne, per chi si muove.
+/// Draws an icon. [fill] fills it from the bottom, [shift] makes the columns slide, for those that move.
 void paintPx(Canvas canvas, String name, double size, Color color, {double fill = 1, int shift = 0}) {
   final cell = size / 12;
-  // Un tracciato solo: tra un quadratino e l'altro non resta nessuna riga chiara.
+  // A single path: no light line is left between one square and the next.
   final path = Path();
   for (final (y, row) in _art[name]!.split(' ').indexed) {
     bool on(int x) => row[(x + shift) % 12] == '#';

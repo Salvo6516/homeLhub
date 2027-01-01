@@ -1,4 +1,4 @@
-"""Il registro accanto alla configurazione, per chi avvia l'agent senza un terminale. Lo mostra l'app."""
+"""The log next to the configuration, for whoever starts the agent without a terminal. The app shows it."""
 import os
 import sys
 import time
@@ -17,7 +17,7 @@ class Log:
             try:
                 os.replace(self.path, f"{self.path}.1")
             except OSError:
-                pass        # su Windows, se qualcuno lo sta leggendo: si ricomincia da capo
+                pass        # on Windows, if someone is reading it: start over
             self.file = open(self.path, "w", encoding="utf-8", errors="replace")
         self.file.write(text)
         self.file.flush()

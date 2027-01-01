@@ -106,7 +106,7 @@ foreach(bundled_library ${PLUGIN_BUNDLED_LIBRARIES})
     COMPONENT Runtime)
 endforeach(bundled_library)
 
-# L'agent, che l'app avvia e gestisce da "Questo dispositivo".
+# The agent, which the app starts and manages from "This device".
 install(CODE "
   file(REMOVE_RECURSE \"${CMAKE_INSTALL_PREFIX}/agent\")
   " COMPONENT Runtime)

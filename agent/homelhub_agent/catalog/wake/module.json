@@ -1,17 +1,28 @@
 {
   "id": "wake",
-  "name": "Accendi un PC",
+  "name": "Wake a PC",
   "version": "1.0.0",
   "author": "HomeLhub",
-  "category": "Rete",
-  "description": "Accende da lontano i computer spenti della stessa rete",
-  "details": "Manda al PC il segnale Wake-on-LAN. Va abilitato sul PC, nel BIOS e nella scheda di rete, e di solito funziona solo con il cavo. Installa questo modulo su un dispositivo sempre acceso che sta nella stessa rete del PC.",
+  "category": "Network",
+  "description": "Turns on from afar the computers that are off in the same network",
+  "details": "Sends the PC the Wake-on-LAN signal. It must be enabled on the PC, in the BIOS and in the network card, and it usually works only with a cable. Install this module on a device that is always on and is in the same network as the PC.",
   "can": [
-    "Manda un segnale di accensione ai PC che aggiungi"
+    "Sends a power-on signal to the PCs you add"
   ],
   "systems": [
     "linux",
     "windows",
     "android"
-  ]
+  ],
+  "translations": {
+    "it": {
+      "name": "Accendi un PC",
+      "category": "Rete",
+      "description": "Accende da lontano i computer spenti della stessa rete",
+      "details": "Manda al PC il segnale Wake-on-LAN. Va abilitato sul PC, nel BIOS e nella scheda di rete, e di solito funziona solo con il cavo. Installa questo modulo su un dispositivo sempre acceso che sta nella stessa rete del PC.",
+      "can": [
+        "Manda un segnale di accensione ai PC che aggiungi"
+      ]
+    }
+  }
 }

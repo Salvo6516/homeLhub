@@ -1,9 +1,10 @@
-// Pannelli Multimedia e Notifiche: si aggiornano solo mentre sono sullo schermo.
+// Media and Notifications panels: they refresh only while they are on screen.
 import 'dart:async';
 import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'devices.dart';
 import 'file_tools.dart' show confirm;
+import 'l10n.dart';
 import 'palette.dart';
 import 'ui/icons.dart';
 import 'ui/face.dart';
@@ -22,7 +23,7 @@ abstract class PanelState<T extends DevicePanel> extends State<T> {
   Duration get every;
   Widget content(BuildContext context, Map<String, dynamic> data);
 
-  /// Permette a un pannello di mettere qualcosa dietro al contenuto.
+  /// Lets a panel put something behind the content.
   Widget frame(BuildContext context, Widget child) => child;
 
   Map<String, dynamic>? data;
@@ -93,7 +94,7 @@ class MediaPanel extends DevicePanel {
 
 class _MediaPanelState extends PanelState<MediaPanel> {
   double? _seek;
-  String? _player; // null = sceglie l'agent
+  String? _player; // null = the agent chooses
 
   @override
   Map<String, String>? get query => _player == null ? null : {'player': _player!};
@@ -103,7 +104,7 @@ class _MediaPanelState extends PanelState<MediaPanel> {
     if (mounted) setState(() => _seek = null);
   }
 
-  double? _volume; // valore scelto col dito, finche' l'agent non lo conferma
+  double? _volume; // value chosen with the finger, until the agent confirms it
 
   @override
   Widget frame(BuildContext context, Widget child) => CoverBackground(
@@ -145,7 +146,7 @@ class _MediaPanelState extends PanelState<MediaPanel> {
         : '${s['reason'] ?? ''}';
     final volume = (_volume ?? (s['volume_percent'] as num? ?? 0)).clamp(0, 100).toDouble();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('Multimedia${s['player'] == null ? '' : ' · ${s['player']}'}', style: typed(16)),
+      Text(tr('Media{player}', {'player': s['player'] == null ? '' : ' · ${s['player']}'}), style: typed(16)),
       if ((s['players'] as List? ?? []).length > 1)
         Wrap(spacing: 8, children: [
           for (final p in (s['players'] as List).whereType<String>())
@@ -158,7 +159,7 @@ class _MediaPanelState extends PanelState<MediaPanel> {
                 }),
         ]),
       const SizedBox(height: 8),
-      Text(active ? '${s['title'] ?? 'Senza titolo'}' : 'Nessun lettore attivo', style: typed(28)),
+      Text(active ? '${s['title'] ?? tr('Untitled')}' : tr('No active player'), style: typed(28)),
       if (subtitle.isNotEmpty) Text(subtitle, style: typed(17, bold: false)),
       if (active && length != null && length > 0) ...[
         const SizedBox(height: 12),
@@ -179,23 +180,23 @@ class _MediaPanelState extends PanelState<MediaPanel> {
           padding: const EdgeInsets.symmetric(vertical: 14),
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             PushKey('previous',
-                tooltip: 'Precedente', onPressed: can['previous'] == true ? () => _send('previous') : null),
+                tooltip: tr('Previous'), onPressed: can['previous'] == true ? () => _send('previous') : null),
             const SizedBox(width: 12),
             PushKey(playing ? 'pause' : 'play',
-                tooltip: playing ? 'Pausa' : 'Riproduci',
+                tooltip: playing ? tr('Pause') : tr('Play'),
                 width: 84,
                 height: 58,
                 color: context.pal.accent,
                 onPressed: can['play_pause'] == true ? () => _send('toggle') : null),
             const SizedBox(width: 12),
-            PushKey('next', tooltip: 'Successivo', onPressed: can['next'] == true ? () => _send('next') : null),
+            PushKey('next', tooltip: tr('Next'), onPressed: can['next'] == true ? () => _send('next') : null),
           ]),
         ),
       if (can['volume'] == true)
         Row(children: [
           if (can['mute'] == true)
             IconButton(
-                tooltip: s['muted'] == true ? 'Riattiva audio' : 'Disattiva audio',
+                tooltip: s['muted'] == true ? tr('Unmute') : tr('Mute'),
                 onPressed: () => _send('mute'),
                 icon: Px(s['muted'] == true ? 'mute' : 'volume'))
           else
@@ -204,7 +205,7 @@ class _MediaPanelState extends PanelState<MediaPanel> {
             child: Slider(
               max: 100,
               value: volume,
-              label: 'Volume',
+              label: tr('Volume'),
               onChanged: (v) => setState(() => _volume = v),
               onChangeEnd: _setVolume,
             ),
@@ -215,7 +216,7 @@ class _MediaPanelState extends PanelState<MediaPanel> {
   }
 }
 
-/// Copertina del brano come sfondo: si riscarica solo quando cambia la chiave.
+/// Track cover as background: downloaded again only when the key changes.
 class CoverBackground extends StatefulWidget {
   const CoverBackground(
       {super.key, required this.store, required this.device, this.art, this.active = false, this.video = false, required this.child});
@@ -253,7 +254,7 @@ class _CoverBackgroundState extends State<CoverBackground> {
       final bytes = await widget.store.requestBytes(widget.device, widget.device.at('media', 'art'), query: {'key': art});
       if (mounted) setState(() { _bytes = bytes; _loaded = art; });
     } catch (_) {
-      // Si riprova al prossimo aggiornamento del pannello.
+      // Try again at the next refresh of the panel.
     } finally {
       _busy = false;
     }
@@ -274,7 +275,7 @@ class _CoverBackgroundState extends State<CoverBackground> {
   @override
   Widget build(BuildContext context) {
     final bytes = widget.art == null ? null : _bytes;
-    // Sulla copertina il testo deve restare leggibile: chiaro su un velo nero, con l'accento del dispositivo.
+    // On the cover the text must stay readable: light on a black veil, with the accent of the device.
     final p = context.pal, theme = bytes == null ? Theme.of(context) : _onCover(p);
     return Theme(
       data: theme,
@@ -340,9 +341,9 @@ class _NotificationsPanelState extends PanelState<NotificationsPanel> {
   @override
   Duration get every => const Duration(seconds: 4);
 
-  final _gone = <String>{}; // gia' eliminate, anche se una lettura in corso le contiene ancora
+  final _gone = <String>{}; // already deleted, even if a reading in progress still contains them
 
-  /// Un agent di prima non da' un id, e nemmeno certe notifiche fisse di Android: quelle non si eliminano.
+  /// An older agent gives no id, and neither do some fixed Android notifications: those cannot be deleted.
   static String? _id(Object? n) => n is Map && n['id'] is String ? n['id'] as String : null;
 
   Future<void> _dismiss(List<String> ids) async {
@@ -358,7 +359,9 @@ class _NotificationsPanelState extends PanelState<NotificationsPanel> {
   }
 
   Future<void> _dismissAll(List<String> ids) async {
-    if (await confirm(context, 'Eliminare tutte le notifiche?', 'Spariscono anche da ${widget.device.name}.', 'Elimina') && mounted) {
+    if (await confirm(context, tr('Delete all notifications?'),
+            tr('They disappear from {name} too.', {'name': widget.device.name}), tr('Delete')) &&
+        mounted) {
       await _dismiss(ids);
     }
   }
@@ -370,25 +373,25 @@ class _NotificationsPanelState extends PanelState<NotificationsPanel> {
     final ids = [for (final n in items) ?_id(n)];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        Text('Notifiche${items.isEmpty ? '' : ' · ${items.length}'}', style: typed(24)),
+        Text(tr('Notifications{count}', {'count': items.isEmpty ? '' : ' · ${items.length}'}), style: typed(24)),
         if (ids.length > 1) TextButton(
               style: TextButton.styleFrom(padding: EdgeInsets.zero),
               onPressed: () => _dismissAll(ids),
-              child: const Text('Elimina tutte')),
+              child: Text(tr('Delete all'))),
       ]),
       const SizedBox(height: 12),
       if (s['available'] != true)
-        Text('${s['reason'] ?? 'Notifiche non disponibili.'}')
+        Text('${s['reason'] ?? tr('Notifications not available.')}')
       else if (items.isEmpty)
-        const Column(children: [
+        Column(children: [
           SizedBox(height: 40),
           Face(Mood.awake, size: 56),
           SizedBox(height: 16),
-          Text('Nessuna notifica.'),
+          Text(tr('No notifications.')),
         ]),
       for (final n in items) ...[
         const Divider(),
-        SizedBox(height: _id(n) == null ? 12 : 0), // il pulsante ha gia' il suo spazio
+        SizedBox(height: _id(n) == null ? 12 : 0), // the button already has its own space
         Row(children: [
           Expanded(
               child: Align(
@@ -397,7 +400,7 @@ class _NotificationsPanelState extends PanelState<NotificationsPanel> {
           const SizedBox(width: 10),
           if (n['time'] is int) Text(when(n['time'] as int), style: typed(15, bold: false)),
           if (_id(n) case final id?)
-            IconButton(tooltip: 'Elimina', icon: const Px('close', size: 16), onPressed: () => _dismiss([id])),
+            IconButton(tooltip: tr('Delete'), icon: const Px('close', size: 16), onPressed: () => _dismiss([id])),
         ]),
         const SizedBox(height: 6),
         if ('${n['title'] ?? ''}'.isNotEmpty) Text('${n['title']}', style: text.titleSmall),

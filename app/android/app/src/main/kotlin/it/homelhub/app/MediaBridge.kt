@@ -23,8 +23,8 @@ import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
 /**
- * Racconta all'agent cosa sta suonando e ne esegue i comandi. Vive dentro il servizio delle
- * notifiche: e' quel permesso che consente di vedere i lettori delle altre app.
+ * Tells the agent what is playing and carries out its commands. It lives inside the service of the
+ * notifications: that is the permission that lets us see the players of the other apps.
  */
 class MediaBridge(
     private val context: Context,
@@ -88,13 +88,13 @@ class MediaBridge(
         changed()
     }
 
-    // Un cambio di brano genera piu' avvisi insieme: ne basta uno.
+    // A change of track causes several notices together: one is enough.
     private fun changed() {
         main.removeCallbacks(report)
         if (running) main.postDelayed(report, 200)
     }
 
-    /** Chi sta suonando, altrimenti il piu' recente (l'elenco e' gia' ordinato da Android). */
+    /** Whoever is playing, otherwise the most recent (Android already sorts the list). */
     private fun current(): MediaController? =
         controllers.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
             ?: controllers.firstOrNull { it.playbackState != null }
@@ -107,7 +107,7 @@ class MediaBridge(
         return (audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100f / max).roundToInt()
     }
 
-    /** Copertina ridotta a 384 px, in JPEG. */
+    /** Cover reduced to 384 px, as JPEG. */
     private fun cover(meta: MediaMetadata?): String? {
         val source = listOf(MediaMetadata.METADATA_KEY_ALBUM_ART, MediaMetadata.METADATA_KEY_ART,
             MediaMetadata.METADATA_KEY_DISPLAY_ICON).firstNotNullOfOrNull { meta?.getBitmap(it) } ?: return null
@@ -119,7 +119,7 @@ class MediaBridge(
         return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 
-    /** Musica o video: lo dice l'app con la sua categoria o il suo audio. Null se non si capisce. */
+    /** Music or video: the app says so with its category or its audio. Null if it cannot be told. */
     private fun kind(c: MediaController, album: String?): String? {
         val category = try {
             context.packageManager.getApplicationInfo(c.packageName, 0).category
@@ -182,7 +182,7 @@ class MediaBridge(
         val body = describe()
         if (ack != null) body.put("ack", ack).put("ok", ok)
         io.execute {
-            try { agent.request("/m/media/session", body) } catch (e: Exception) { /* riprova al prossimo invio */ }
+            try { agent.request("/m/media/session", body) } catch (e: Exception) { /* tries again at the next sending */ }
         }
     }
 
@@ -211,15 +211,15 @@ class MediaBridge(
 
     private fun run(command: JSONObject) {
         if (!running) return
-        // setStreamVolume puo' essere vietato in "Non disturbare".
+        // setStreamVolume can be forbidden in "Do not disturb".
         val ok = try {
             execute(command.getString("action"), command.optInt("value"))
         } catch (e: RuntimeException) { false }
-        // Il lettore cambia stato un attimo dopo il comando: l'esito aspetta lo stato nuovo.
+        // The player changes state a moment after the command: the outcome waits for the new state.
         main.postDelayed({ if (running) send(command.getInt("id"), ok) }, 250)
     }
 
-    /** Una richiesta sempre aperta: l'agent risponde appena arriva un comando. */
+    /** A request always open: the agent answers as soon as a command arrives. */
     private fun poll() {
         var pause = 5_000L
         while (poller === Thread.currentThread()) {
@@ -237,7 +237,7 @@ class MediaBridge(
                 }
             } catch (e: InterruptedException) {
                 return
-            } catch (e: Exception) { /* agent spento o rete assente */ }
+            } catch (e: Exception) { /* agent off or no network */ }
             try { Thread.sleep(pause) } catch (e: InterruptedException) { return }
             pause = minOf(pause * 2, 60_000L)
         }

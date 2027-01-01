@@ -1,17 +1,17 @@
 """
-Operazioni sui file: percorsi, permessi, cestino, ricerca e miniature.
+File operations: paths, permissions, trash, search and thumbnails.
 
-    GET  /search?root&path&q           nomi che contengono q, anche nelle sottocartelle
-    GET  /thumb?root&path              miniatura JPEG (serve Pillow, altrimenti 501)
-    GET  /trash?root                   contenuto del cestino
+    GET  /search?root&path&q           names that contain q, in subfolders too
+    GET  /thumb?root&path              JPEG thumbnail (needs Pillow, otherwise 501)
+    GET  /trash?root                   content of the trash
     POST /rename?root&path&name
     POST /move|copy?root&path&to_root&to_path
-    POST /delete?root&path             sposta nel cestino
+    POST /delete?root&path             moves to the trash
     POST /trash/restore?root&id
-    POST /trash/empty?root             elimina davvero
+    POST /trash/empty?root             really deletes
 
-Tutto cio' che modifica, caricamenti compresi, funziona solo nelle cartelle elencate in
-"writable_dirs" della configurazione (nomi presi da shared_dirs). Nessuna operazione sovrascrive.
+Everything that modifies, uploads included, works only in the folders listed in
+"writable_dirs" of the configuration (names taken from shared_dirs). No operation overwrites.
 """
 import contextlib
 import errno
@@ -31,10 +31,11 @@ from pathlib import Path
 from homelhub_agent import androidos
 from homelhub_agent.config import why_closed
 from homelhub_agent.core import HttpError as FileError
+from homelhub_agent.i18n import t
 
-TRASH = ".homelhub-trash"       # dentro la cartella condivisa: spostarci un file e' immediato
+TRASH = ".homelhub-trash"       # inside the shared folder: moving a file there is immediate
 MAX_RESULTS = 300
-SEARCH_SECONDS = 8              # l'app aspetta 15 s
+SEARCH_SECONDS = 8              # the app waits 15 s
 MAX_IMAGE = 50 * 1024 * 1024
 _thumbs = threading.Semaphore(2)
 
@@ -44,38 +45,38 @@ def _os_errors():
     try:
         yield
     except PermissionError:
-        raise FileError(403, "Permesso negato dal sistema operativo, o file in uso")
+        raise FileError(403, t("Permission denied by the operating system, or file in use"))
     except FileNotFoundError:
-        raise FileError(404, "File o cartella non trovati")
+        raise FileError(404, t("File or folder not found"))
     except FileExistsError:
-        raise FileError(409, "Esiste gia' un elemento con questo nome")
+        raise FileError(409, t("An item with this name already exists"))
     except OSError as e:
         if e.errno == errno.ENOSPC:
-            raise FileError(507, "Spazio esaurito sul dispositivo")
-        raise FileError(400, f"Operazione non riuscita: {e.strerror or e}")
+            raise FileError(507, t("No space left on the device"))
+        raise FileError(400, t("Operation failed: {why}", why=e.strerror or e))
 
 
-# ------------------------------------------------------------------ percorsi e permessi
+# ------------------------------------------------------------------ paths and permissions
 def _is_trash(name):
     return name.casefold() == TRASH
 
 
 def resolve(cfg, root, rel=""):
-    """Ritorna (cartella_base, percorso_reale) oppure solleva 404/403."""
+    """Returns (base_folder, real_path) or raises 404/403."""
     dirs = cfg["shared_dirs"]
     if root not in dirs:
-        raise FileError(404, "Cartella condivisa sconosciuta")
+        raise FileError(404, t("Unknown shared folder"))
     if why := why_closed(dirs[root], getattr(cfg, "path", None)):
         raise FileError(403, why)
     try:
         base = Path(dirs[root]).expanduser().resolve()
-        target = (base / rel.lstrip("/\\")).resolve()   # resolve() segue anche i symlink
+        target = (base / rel.lstrip("/\\")).resolve()   # resolve() follows symlinks too
     except (OSError, ValueError, RuntimeError):
-        raise FileError(400, "Percorso non valido")
+        raise FileError(400, t("Invalid path"))
     if target != base and base not in target.parents:
-        raise FileError(403, "Percorso fuori dalla cartella condivisa")
+        raise FileError(403, t("Path outside the shared folder"))
     if any(_is_trash(p) for p in target.relative_to(base).parts):
-        raise FileError(403, "Il cestino si gestisce dalla sua finestra")
+        raise FileError(403, t("The trash is managed from its own window"))
     return base, target
 
 
@@ -85,10 +86,10 @@ def writable(cfg, root):
 
 def require_write(cfg, root):
     if root not in cfg["shared_dirs"]:
-        raise FileError(404, "Cartella condivisa sconosciuta")
+        raise FileError(404, t("Unknown shared folder"))
     if not writable(cfg, root):
-        raise FileError(403, f'"{root}" e\' in sola lettura: si puo\' cambiare solo '
-                             "su quel dispositivo, nelle impostazioni dell'agent")
+        raise FileError(403, t("\"{root}\" is read-only: it can be changed only on that device, in the settings of "
+                               "the agent", root=root))
 
 
 def roots(cfg):
@@ -96,51 +97,51 @@ def roots(cfg):
 
 
 def check_name(name):
-    """Nome di un solo elemento, valido su questo sistema."""
+    """Name of a single item, valid on this system."""
     bad = '/\\\0' if os.name != "nt" else '/\\\0<>:"|?*'
     if name.strip() in ("", ".", "..") or _is_trash(name) or any(c in bad for c in name):
-        raise FileError(400, "Nome non valido")
+        raise FileError(400, t("Invalid name"))
     if os.name == "nt" and (name[-1] in ". " or min(name) < " "
                             or re.fullmatch(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", name, re.I)):
-        raise FileError(400, "Nome non valido su Windows")
+        raise FileError(400, t("Name not valid on Windows"))
     return name
 
 
 def _entry(cfg, root, rel):
-    """L'elemento in se': di un collegamento si tocca il collegamento, mai cio' a cui punta."""
+    """The item itself: of a link, the link is touched, never what it points to."""
     p = Path(rel.lstrip("/\\"))
     if p.name in ("", ".."):
-        raise FileError(400, "Questa cartella non si puo' modificare")
+        raise FileError(400, t("This folder cannot be modified"))
     if _is_trash(p.name):
-        raise FileError(403, "Il cestino si gestisce dalla sua finestra")
+        raise FileError(403, t("The trash is managed from its own window"))
     base, parent = resolve(cfg, root, str(p.parent))
     src = parent / p.name
     if not os.path.lexists(src):
-        raise FileError(404, "File o cartella non trovati")
+        raise FileError(404, t("File or folder not found"))
     return base, src
 
 
 def _not_shared(cfg, src):
-    """Spostare una cartella che ne contiene una condivisa la farebbe sparire dall'app."""
+    """Moving a folder that contains a shared one would make it disappear from the app."""
     if _is_link(src):
         return
     real = src.resolve()
     for d in cfg["shared_dirs"].values():
         other = Path(d).expanduser().resolve()
         if other == real or real in other.parents:
-            raise FileError(409, "Contiene una cartella condivisa: non si puo' spostare")
+            raise FileError(409, t("It contains a shared folder: it cannot be moved"))
 
 
 def _target_dir(cfg, root, rel):
     require_write(cfg, root)
     _, d = resolve(cfg, root, rel)
     if not d.is_dir():
-        raise FileError(404, "La cartella di destinazione non esiste")
+        raise FileError(404, t("The destination folder does not exist"))
     return d
 
 
 def _free(d, name):
-    """Primo nome libero: "foto.jpg", "foto (1).jpg", ..."""
+    """First free name: "photo.jpg", "photo (1).jpg", ..."""
     stem, ext = os.path.splitext(name)
     i, dest = 0, d / name
     while os.path.lexists(dest):
@@ -149,13 +150,13 @@ def _free(d, name):
     return dest
 
 
-# ------------------------------------------------------------------ copia e spostamento
+# ------------------------------------------------------------------ copying and moving
 def _is_link(p):
     return os.path.islink(p) or getattr(os.path, "isjunction", lambda _: False)(p)
 
 
 def _copy(src, dst, moving):
-    """Copiando si saltano collegamenti e file speciali; spostando non si deve perdere nulla."""
+    """When copying, links and special files are skipped; when moving nothing must be lost."""
     if _is_link(src):
         if moving:
             os.symlink(os.readlink(src), dst)
@@ -169,10 +170,10 @@ def _copy(src, dst, moving):
     elif stat.S_ISREG(mode):
         shutil.copyfile(src, dst)
     elif moving:
-        raise OSError(errno.EINVAL, "contiene un file speciale")
+        raise OSError(errno.EINVAL, "contains a special file")
     else:
         return
-    with contextlib.suppress(OSError):      # la memoria condivisa di Android non accetta permessi
+    with contextlib.suppress(OSError):      # the shared storage of Android does not accept permissions
         shutil.copystat(src, dst)
 
 
@@ -185,7 +186,7 @@ def _remove(p):
         except PermissionError:
             if _is_link(p):
                 raise
-            os.chmod(p, stat.S_IWRITE | stat.S_IREAD)   # Windows: file di sola lettura
+            os.chmod(p, stat.S_IWRITE | stat.S_IREAD)   # Windows: read-only files
             os.unlink(p)
         return
     try:
@@ -200,12 +201,12 @@ def _remove(p):
 
 
 def _copy_whole(src, dst, moving):
-    """dst compare solo quando la copia e' completa."""
+    """dst appears only when the copy is complete."""
     part = dst.with_name(f".homelhub-{secrets.token_hex(6)}.part")
     try:
         _copy(src, part, moving)
         if not os.path.lexists(part):
-            raise FileError(400, "Questo tipo di file non si puo' copiare")
+            raise FileError(400, t("This kind of file cannot be copied"))
         os.rename(part, dst)
     except BaseException:
         with contextlib.suppress(OSError):
@@ -219,7 +220,7 @@ def _relocate(src, dst):
     except OSError as e:
         if e.errno != errno.EXDEV:
             raise
-        _copy_whole(src, dst, True)     # altro disco: l'originale si toglie solo a copia finita
+        _copy_whole(src, dst, True)     # another disk: the original is removed only after the copy is done
         _remove(src)
 
 
@@ -231,10 +232,10 @@ def rename(cfg, root, rel, name):
     dest = src.with_name(name)
     with _os_errors():
         if os.path.lexists(dest):
-            # "foto" -> "Foto" dove maiuscole e minuscole sono uguali: e' lo stesso file
+            # "photos" -> "Photos" where upper and lower case are the same: it is the same file
             same = name != src.name and name.casefold() == src.name.casefold() and os.path.samefile(src, dest)
             if not same:
-                raise FileError(409, "Esiste gia' un elemento con questo nome")
+                raise FileError(409, t("An item with this name already exists"))
         os.rename(src, dest)
     return {"name": name}
 
@@ -242,7 +243,7 @@ def rename(cfg, root, rel, name):
 def _not_inside(src, d):
     real = src.resolve()
     if d == real or real in d.parents:
-        raise FileError(400, "Una cartella non puo' finire dentro se stessa")
+        raise FileError(400, t("A folder cannot end up inside itself"))
 
 
 def move(cfg, root, rel, to_root, to_rel):
@@ -255,14 +256,14 @@ def move(cfg, root, rel, to_root, to_rel):
     dest = d / src.name
     with _os_errors():
         if os.path.lexists(dest):
-            raise FileError(409, "Esiste gia' un elemento con questo nome")
+            raise FileError(409, t("An item with this name already exists"))
         _relocate(src, dest)
     return {"name": dest.name}
 
 
 def copy(cfg, root, rel, to_root, to_rel):
     _, link = _entry(cfg, root, rel)
-    _, src = resolve(cfg, root, rel)        # di un collegamento si copia il contenuto, se e' condiviso
+    _, src = resolve(cfg, root, rel)        # of a link the content is copied, if it is shared
     d = _target_dir(cfg, to_root, to_rel)
     if src.is_dir():
         _not_inside(src, d)
@@ -272,21 +273,21 @@ def copy(cfg, root, rel, to_root, to_rel):
     return {"name": dest.name}
 
 
-# ------------------------------------------------------------------ cestino
+# ------------------------------------------------------------------ trash
 def _trash(cfg, root):
     base, _ = resolve(cfg, root)
-    t = base / TRASH
-    if _is_link(t):
-        raise FileError(409, "Il cestino e' un collegamento: non lo uso")
-    return base, t
+    bin = base / TRASH
+    if _is_link(bin):
+        raise FileError(409, t("The trash is a link: I do not use it"))
+    return base, bin
 
 
 def delete(cfg, root, rel):
     require_write(cfg, root)
     base, src = _entry(cfg, root, rel)
     _not_shared(cfg, src)
-    _, t = _trash(cfg, root)
-    slot = t / f"{int(time.time() * 1000):x}-{secrets.token_hex(4)}"
+    _, bin = _trash(cfg, root)
+    slot = bin / f"{int(time.time() * 1000):x}-{secrets.token_hex(4)}"
     info = {"name": src.name, "path": src.relative_to(base).as_posix(), "deleted": time.time()}
     with _os_errors():
         slot.mkdir(parents=True)
@@ -294,7 +295,7 @@ def delete(cfg, root, rel):
             (slot / "info.json").write_text(json.dumps(info), encoding="utf-8")
             _relocate(src, slot / "item")
         except BaseException:
-            if not os.path.lexists(slot / "item"):      # se c'e', potrebbe essere l'unica copia
+            if not os.path.lexists(slot / "item"):      # if it is there, it could be the only copy
                 _remove(slot)
             raise
     return {"id": slot.name}
@@ -309,10 +310,10 @@ def _info(slot):
 
 
 def trash_list(cfg, root):
-    _, t = _trash(cfg, root)
+    _, bin = _trash(cfg, root)
     items = []
     with _os_errors():
-        for slot in (t.iterdir() if t.is_dir() else ()):
+        for slot in (bin.iterdir() if bin.is_dir() else ()):
             info, item = _info(slot), slot / "item"
             if info is None or not os.path.lexists(item):
                 continue
@@ -325,13 +326,13 @@ def trash_list(cfg, root):
 
 def restore(cfg, root, slot_id):
     require_write(cfg, root)
-    _, t = _trash(cfg, root)
+    _, bin = _trash(cfg, root)
     if not re.fullmatch(r"[0-9a-f]+-[0-9a-f]+", slot_id):
-        raise FileError(400, "Elemento non valido")
-    slot = t / slot_id
+        raise FileError(400, t("Invalid item"))
+    slot = bin / slot_id
     info = _info(slot)
     if info is None or not os.path.lexists(slot / "item"):
-        raise FileError(404, "Non e' piu' nel cestino")
+        raise FileError(404, t("It is no longer in the trash"))
     rel = Path(info["path"])
     base, parent = resolve(cfg, root, str(rel.parent))
     with _os_errors():
@@ -345,13 +346,13 @@ def restore(cfg, root, slot_id):
 
 def empty_trash(cfg, root):
     require_write(cfg, root)
-    _, t = _trash(cfg, root)
+    _, bin = _trash(cfg, root)
     with _os_errors():
-        _remove(t)
+        _remove(bin)
     return {"ok": True}
 
 
-# ------------------------------------------------------------------ ricerca e miniature
+# ------------------------------------------------------------------ search and thumbnails
 def _fold(s):
     return unicodedata.normalize("NFC", s).casefold()
 
@@ -360,11 +361,11 @@ def search(cfg, root, rel, q):
     base, start = resolve(cfg, root, rel)
     needle = _fold(q.strip())
     if not needle:
-        raise FileError(400, "Scrivi cosa cercare")
+        raise FileError(400, t("Type what to search for"))
     if not start.is_dir():
-        raise FileError(404, "Non e' una cartella")
+        raise FileError(404, t("It is not a folder"))
     end = time.monotonic() + SEARCH_SECONDS
-    todo, items = deque([start]), []        # in ampiezza: prima i risultati piu' vicini
+    todo, items = deque([start]), []        # breadth first: the closest results first
     while todo:
         d = todo.popleft()
         parent = "" if d == base else d.relative_to(base).as_posix()
@@ -377,11 +378,11 @@ def search(cfg, root, rel, q):
                         continue
                     try:
                         is_dir = e.is_dir()
-                        if is_dir and not _is_link(e.path):    # un collegamento puo' uscire o girare in tondo
+                        if is_dir and not _is_link(e.path):    # a link may lead out or go round in circles
                             todo.append(Path(e.path))
                         if needle not in _fold(e.name):
                             continue
-                        (parent + e.name).encode()             # nomi non UTF-8: il JSON non li regge
+                        (parent + e.name).encode()             # names that are not UTF-8: JSON cannot hold them
                         st = e.stat()
                     except (OSError, UnicodeError):
                         continue
@@ -399,18 +400,18 @@ def thumb(cfg, root, rel):
         try:
             from PIL import Image, ImageOps
         except ImportError:
-            raise FileError(501, "Miniature non disponibili: manca Pillow")
+            raise FileError(501, t("Thumbnails not available: Pillow is missing"))
     _, f = resolve(cfg, root, rel)
     if not f.is_file():
-        raise FileError(404, "File non trovato")
+        raise FileError(404, t("File not found"))
     if f.stat().st_size > MAX_IMAGE:
-        raise FileError(413, "Immagine troppo grande")
+        raise FileError(413, t("Image too large"))
     with _thumbs:
         try:
             if androidos.EMBEDDED:
                 return androidos.thumbnail(f)
             with Image.open(f, formats=["JPEG", "PNG", "GIF", "WEBP", "BMP"]) as img:
-                img.draft("RGB", (512, 512))       # JPEG: decodifica gia' ridotta, molto piu' veloce
+                img.draft("RGB", (512, 512))       # JPEG: decoded already reduced, much faster
                 img = ImageOps.exif_transpose(img)
                 img.thumbnail((256, 256))
                 img = img.convert("RGBA")
@@ -419,11 +420,11 @@ def thumb(cfg, root, rel):
                 out = io.BytesIO()
                 flat.save(out, "JPEG", quality=80)
                 return out.getvalue()
-        except Exception:       # file rovinato, formato non ammesso o immagine enorme
-            raise FileError(415, "Anteprima non disponibile")
+        except Exception:       # damaged file, format not allowed or huge image
+            raise FileError(415, t("Preview not available"))
 
 
-# q contiene i parametri dell'indirizzo.
+# q contains the parameters of the address.
 ROUTES = {
     ("GET", "/search"): lambda c, q: search(c, q.get("root", ""), q.get("path", ""), q.get("q", "")),
     ("GET", "/trash"): lambda c, q: trash_list(c, q.get("root", "")),

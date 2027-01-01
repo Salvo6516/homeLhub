@@ -1,4 +1,4 @@
-// File manager: barra laterale, percorso cliccabile, vista a icone o dettagli, selezione, trascinamento.
+// File manager: sidebar, clickable path, icon or detail view, selection, dragging.
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'devices.dart';
 import 'drag_out.dart';
 import 'file_tools.dart';
+import 'l10n.dart';
 import 'palette.dart';
 import 'phone.dart';
 import 'transfers.dart';
@@ -23,7 +24,7 @@ String fileSize(num b) {
     v /= 1024;
     i++;
   }
-  return '${v.toStringAsFixed(v < 10 ? 1 : 0)} ${units[i]}';
+  return '${number(v, v < 10 ? 1 : 0)} ${units[i]}';
 }
 
 class Entry {
@@ -37,9 +38,9 @@ class Entry {
   final bool isDir;
   final int size;
   final DateTime modified;
-  final String? parent; // solo nei risultati di ricerca: la cartella che lo contiene
+  final String? parent; // only in search results: the folder that contains it
 
-  /// Unico nell'elenco: tra i risultati di ricerca lo stesso nome puo' ripetersi.
+  /// Unique in the list: among search results the same name can repeat.
   String get id => parent == null ? name : '$parent/$name';
 
   String get ext {
@@ -47,14 +48,14 @@ class Entry {
     return isDir || dot <= 0 ? '' : name.substring(dot + 1).toLowerCase();
   }
 
-  String get type => isDir ? 'Cartella' : ext.isEmpty ? 'File' : 'File ${ext.toUpperCase()}';
+  String get type => isDir ? tr('Folder') : ext.isEmpty ? tr('File') : tr('{ext} file', {'ext': ext.toUpperCase()});
   String get date {
     String two(int x) => x.toString().padLeft(2, '0');
     return '${two(modified.day)}/${two(modified.month)}/${modified.year} ${two(modified.hour)}:${two(modified.minute)}';
   }
 }
 
-/// Ogni famiglia di file ha un colore della palette: cambia con lei.
+/// Each family of files has a palette color: it changes with the palette.
 (IconData, Color) entryIcon(Entry e, AppPalette p) {
   final (icon, color) = e.isDir
       ? (Icons.folder, p.accent)
@@ -76,7 +77,7 @@ class Entry {
 
 enum SortBy { name, size, type, modified }
 
-/// Le cartelle restano sempre prima dei file, come in Esplora file e Nautilus.
+/// Folders always come before files, as in File Explorer and Nautilus.
 List<Entry> sortEntries(List<Entry> items, SortBy by, bool ascending) {
   int byName(Entry a, Entry b) => a.name.toLowerCase().compareTo(b.name.toLowerCase());
   return [...items]..sort((a, b) {
@@ -92,7 +93,7 @@ List<Entry> sortEntries(List<Entry> items, SortBy by, bool ascending) {
     });
 }
 
-/// Riquadri degli elementi rispetto all'inizio del contenuto. Si calcolano: quelli fuori vista non esistono.
+/// Boxes of the items relative to the start of the content. They are computed: those out of view do not exist.
 Rect gridCell(int i, double width) {
   const pad = 12.0, gap = 4.0;
   final usable = width - 2 * pad, columns = max(1, (usable / (_cellWidth + gap)).ceil());
@@ -116,33 +117,33 @@ class FilesPage extends StatefulWidget {
 }
 
 class _FilesPageState extends State<FilesPage> {
-  static bool _grid = true; // resta com'era tra un dispositivo e l'altro
+  static bool _grid = true; // stays as it was from one device to another
 
   List<String> _roots = [];
-  Map<String, bool?> _write = {}; // null: agent vecchio, senza permessi ne' operazioni
-  String? _query; // ricerca in corso: _items sono i risultati
+  Map<String, bool?> _write = {}; // null: old agent, without permissions or operations
+  String? _query; // search running: _items are the results
   bool _partial = false;
-  int _working = 0; // operazioni in corso sull'agent
+  int _working = 0; // operations running on the agent
   final List<Place> _history = [];
   int _at = -1;
   List<Entry> _items = [];
   SortBy _sort = SortBy.name;
   bool _ascending = true;
   final Set<String> _selected = {};
-  String? _anchor; // inizio dell'intervallo con Maiusc
+  String? _anchor; // start of the range with Shift
   String? _error;
   bool _loading = true;
-  int _request = 0; // una risposta lenta non deve coprire una cartella aperta dopo
+  int _request = 0; // a slow answer must not cover a folder opened later
 
   String? _lastTap;
   DateTime _lastTapAt = DateTime(0);
 
-  // Rettangolo di selezione col mouse
+  // Mouse selection rectangle
   final _scroll = ScrollController();
-  Offset? _bandFrom; // rispetto al contenuto: resta fermo mentre si scorre
-  Offset _bandTo = Offset.zero; // rispetto all'area visibile
-  Set<String> _bandBase = {}; // selezione da mantenere (Ctrl)
-  bool _banding = false; // resta vero fino al clic dopo: il rilascio non e' un clic
+  Offset? _bandFrom; // relative to the content: stays still while scrolling
+  Offset _bandTo = Offset.zero; // relative to the visible area
+  Set<String> _bandBase = {}; // selection to keep (Ctrl)
+  bool _banding = false; // stays true until the next click: the release is not a click
   Timer? _bandScroll;
 
   bool _dragging = false;
@@ -170,13 +171,13 @@ class _FilesPageState extends State<FilesPage> {
     super.dispose();
   }
 
-  // ---------------------------------------------------------------- navigazione
+  // ---------------------------------------------------------------- navigation
   Future<void> _init() async {
     setState(() { _loading = true; _error = null; });
     try {
       await _loadRoots();
       if (!mounted) return;
-      if (_roots.isEmpty) throw const AgentException('Nessuna cartella condivisa. Si scelgono sul dispositivo, in Cartelle');
+      if (_roots.isEmpty) throw AgentException(tr('No shared folder. They are chosen on the device, in Folders'));
       await _go((root: _roots.first, path: ''));
     } catch (e) {
       if (mounted) setState(() { _error = '$e'; _loading = false; });
@@ -192,7 +193,7 @@ class _FilesPageState extends State<FilesPage> {
     });
   }
 
-  /// Aggiornamento chiesto dall'utente: rilegge anche i permessi delle cartelle.
+  /// Refresh asked by the user: reads the folder permissions again too.
   void _reload() {
     if (_here != null) _loadRoots().ignore();
     _refresh();
@@ -204,7 +205,7 @@ class _FilesPageState extends State<FilesPage> {
     return [for (final j in r['items'] as List) Entry(j as Map<String, dynamic>)];
   }
 
-  /// [historyIndex]: spostamento con indietro/avanti o aggiornamento, senza aggiungere una tappa.
+  /// [historyIndex]: back/forward move or refresh, without adding a step.
   Future<void> _go(Place p, {int? historyIndex}) async {
     final my = ++_request;
     setState(() { _loading = true; _error = null; });
@@ -247,7 +248,7 @@ class _FilesPageState extends State<FilesPage> {
   }
 
   Future<void> _askSearch() async {
-    final q = await askText(context, 'Cerca in "${_parts.isEmpty ? _here!.root : _parts.last}"', 'Cerca',
+    final q = await askText(context, tr('Search in "{folder}"', {'folder': _parts.isEmpty ? _here!.root : _parts.last}), tr('Search'),
         initial: _query ?? '');
     if (q != null && mounted) await _search(q);
   }
@@ -290,7 +291,7 @@ class _FilesPageState extends State<FilesPage> {
         _items = sortEntries(_items, _sort, _ascending);
       });
 
-  // ---------------------------------------------------------------- selezione
+  // ---------------------------------------------------------------- selection
   void _tap(Entry e) {
     if (_banding) return;
     final now = DateTime.now();
@@ -368,36 +369,36 @@ class _FilesPageState extends State<FilesPage> {
     if (mounted) action?.call();
   }
 
-  /// Le stesse voci nel menu contestuale e, sul telefono, nella barra in basso.
+  /// The same items in the context menu and, on phones, in the bottom bar.
   List<PopupMenuEntry<VoidCallback>> _actions() {
     final chosen = _selection.toList(), files = chosen.where((x) => !x.isDir).length;
     final edit = _modern && _writable;
     return [
       if (chosen.length == 1 && (chosen.single.isDir || canPreview(chosen.single)))
-        PopupMenuItem(value: () => _open(chosen.single), child: const Text('Apri')),
+        PopupMenuItem(value: () => _open(chosen.single), child: Text(tr('Open'))),
       if (chosen.length == 1 && !chosen.single.isDir)
         if (_downloaded(chosen.single) case final t?)
-          PopupMenuItem(value: () => _launch(t), child: const Text('Apri il file scaricato')),
+          PopupMenuItem(value: () => _launch(t), child: Text(tr('Open the downloaded file'))),
       PopupMenuItem(
           enabled: files > 0,
           value: () => _download(chosen),
-          child: Text(files > 1 ? 'Scarica $files file' : 'Scarica')),
-      PopupMenuItem(value: () => _toClipboard(cut: false), child: const Text('Copia')),
+          child: Text(files > 1 ? tr('Download {n} files', {'n': files}) : tr('Download'))),
+      PopupMenuItem(value: () => _toClipboard(cut: false), child: Text(tr('Copy'))),
       if (edit) ...[
-        PopupMenuItem(value: () => _toClipboard(cut: true), child: const Text('Taglia')),
-        if (chosen.length == 1) PopupMenuItem(value: _rename, child: const Text('Rinomina')),
-        PopupMenuItem(value: _delete, child: const Text('Sposta nel cestino')),
+        PopupMenuItem(value: () => _toClipboard(cut: true), child: Text(tr('Cut'))),
+        if (chosen.length == 1) PopupMenuItem(value: _rename, child: Text(tr('Rename'))),
+        PopupMenuItem(value: _delete, child: Text(tr('Move to trash'))),
       ],
-      PopupMenuItem(value: _selectAll, child: const Text('Seleziona tutto')),
+      PopupMenuItem(value: _selectAll, child: Text(tr('Select all'))),
     ];
   }
 
-  // ---------------------------------------------------------------- operazioni
+  // ---------------------------------------------------------------- operations
   Future<void> _post(String path, Map<String, String> query) async {
     await widget.store.request(widget.device, widget.device.at('files', path), post: true, query: query, timeout: longTimeout);
   }
 
-  /// Una alla volta: un errore su un elemento non ferma gli altri.
+  /// One at a time: an error on one item does not stop the others.
   Future<int> _each<T>(Iterable<T> items, String Function(T) name, Future<void> Function(T) work) async {
     final errors = <String>[];
     var done = 0;
@@ -413,7 +414,7 @@ class _FilesPageState extends State<FilesPage> {
     if (!mounted) return done;
     setState(() => _working--);
     if (errors.isNotEmpty) {
-      _say(errors.length == 1 ? errors.single : '${errors.length} elementi non riusciti. ${errors.first}');
+      _say(errors.length == 1 ? errors.single : tr('{n} items failed. {first}', {'n': errors.length, 'first': errors.first}));
     }
     _refresh();
     return done;
@@ -422,28 +423,28 @@ class _FilesPageState extends State<FilesPage> {
   bool get _canEdit {
     if (_here == null) return false;
     if (_modern && _writable) return true;
-    _say(_modern ? _readOnly : "Per questa operazione va aggiornato l'agent di ${widget.device.name}");
+    _say(_modern ? _readOnly : tr('This operation needs a newer agent on {name}', {'name': widget.device.name}));
     return false;
   }
 
-  String get _readOnly => '"${_here!.root}" è in sola lettura: si cambia su ${widget.device.name}';
+  String get _readOnly => tr('"{root}" is read-only: you can change that on {name}', {'root': _here!.root, 'name': widget.device.name});
 
   Future<void> _rename() async {
     final chosen = _selection.toList(), root = _here!.root;
     if (chosen.length != 1 || !_canEdit) return;
     final e = chosen.single, path = _pathOf(e);
-    final name = await askText(context, 'Rinomina', 'Rinomina', initial: e.name);
+    final name = await askText(context, tr('Rename'), tr('Rename'), initial: e.name);
     if (name == null || name == e.name || !mounted) return;
     await _each([e], (e) => e.name, (e) => _post('rename', {'root': root, 'path': path, 'name': name}));
   }
 
   Future<void> _newFolder() async {
     final here = _here!;
-    final name = await askText(context, 'Nuova cartella', 'Crea');
+    final name = await askText(context, tr('New folder'), tr('Create'));
     if (name == null || !mounted) return;
     await _each([name], (n) => n, (n) async {
       if ((await _fetch(here)).any((e) => e.name.toLowerCase() == n.toLowerCase())) {
-        throw const AgentException('Esiste già un elemento con questo nome');
+        throw AgentException(tr('An item with this name already exists'));
       }
       await _mkdir(here, n);
     });
@@ -452,9 +453,9 @@ class _FilesPageState extends State<FilesPage> {
   Future<void> _delete() async {
     final chosen = [for (final e in _selection) (name: e.name, path: _pathOf(e))], root = _here?.root;
     if (chosen.isEmpty || !_canEdit) return;
-    final what = chosen.length == 1 ? '"${chosen.single.name}"' : '${chosen.length} elementi';
-    if (!await confirm(context, 'Spostare nel cestino?',
-        '$what: si può ripristinare dal cestino finché non lo svuoti.', 'Sposta nel cestino')) {
+    final what = chosen.length == 1 ? '"${chosen.single.name}"' : tr('{n} items', {'n': chosen.length});
+    if (!await confirm(context, tr('Move to trash?'),
+        tr('{what}: it can be restored from the trash until you empty it.', {'what': what}), tr('Move to trash'))) {
       return;
     }
     if (!mounted) return;
@@ -473,7 +474,7 @@ class _FilesPageState extends State<FilesPage> {
     final chosen = [for (final e in _selection) (path: _pathOf(e), entry: e)];
     if (chosen.isEmpty || (cut && !_canEdit)) return;
     FileClipboard.current.value = FileClipboard(widget.device, _here!.root, chosen, cut: cut);
-    _clear(); // la barra in basso mostra subito "Incolla"
+    _clear(); // the bottom bar shows "Paste" right away
   }
 
   Future<void> _paste() async {
@@ -487,17 +488,17 @@ class _FilesPageState extends State<FilesPage> {
         {'root': clip.root, 'path': i.path, 'to_root': to.root, 'to_path': to.path}));
   }
 
-  /// Linux accetta nomi che Windows e la memoria di Android rifiutano.
+  /// Linux accepts names that Windows and Android storage refuse.
   String _nameHere(String name) => widget.device.type == 'linux'
       ? name
       : name.replaceAll(RegExp(r'[\\:*?"<>|\x00-\x1f]'), '_').replaceAll(RegExp(r'[. ]+$'), '_');
 
-  /// Da un altro dispositivo. Gli originali restano sempre: meglio un doppione che un file perso.
+  /// From another device. The originals always stay: a duplicate is better than a lost file.
   Future<void> _pasteFrom(FileClipboard clip, Place to) async {
     var done = 0, failed = 0;
     setState(() => _working++);
 
-    /// Falso: inutile proseguire (annullato, o dispositivo irraggiungibile).
+    /// False: no point in going on (cancelled, or device unreachable).
     Future<bool> file(String path, String name, Place at, bool overwrite) async {
       final t = await widget.store.transfers
           .relay(clip.device, clip.root, path, widget.device, at.root, at.path, name, overwrite: overwrite);
@@ -514,7 +515,7 @@ class _FilesPageState extends State<FilesPage> {
       final r = await widget.store
           .request(clip.device, clip.device.at('files', 'list'), query: {'root': clip.root, 'path': path});
       final real = r['path'] as String;
-      if (above.contains(real)) return true; // collegamento a una cartella che la contiene
+      if (above.contains(real)) return true; // link to a folder that contains it
       await _mkdir(at, name);
       final inside = (root: at.root, path: _join(at.path, name));
       for (final e in [for (final j in r['items'] as List) Entry(j as Map<String, dynamic>)]) {
@@ -525,7 +526,7 @@ class _FilesPageState extends State<FilesPage> {
               : await file(p, n, inside, overwrite);
           if (!go) return false;
         } on AgentException {
-          failed++; // sottocartella non leggibile o nome rifiutato
+          failed++; // unreadable subfolder or refused name
         }
       }
       return true;
@@ -548,14 +549,17 @@ class _FilesPageState extends State<FilesPage> {
     }
     if (!mounted) return;
     setState(() => _working--);
-    _say('$done file copiati da ${clip.device.name}'
-        '${failed > 0 ? ', $failed non riusciti' : ''}${whole ? '' : '. Copia interrotta'}'
-        '${error == null ? '' : '. $error'}'
-        '${clip.cut && done > 0 ? '. Gli originali restano al loro posto' : ''}');
+    _say([
+      tr(done == 1 ? '1 file copied from {name}' : '{n} files copied from {name}', {'n': done, 'name': clip.device.name}),
+      if (failed > 0) tr(', {n} failed', {'n': failed}),
+      if (!whole) tr('. Copy interrupted'),
+      if (error != null) '. $error',
+      if (clip.cut && done > 0) tr('. The originals stay where they are'),
+    ].join());
     if (_here == to) _refresh();
   }
 
-  // ---------------------------------------------------------------- trasferimenti
+  // ---------------------------------------------------------------- transfers
   void _say(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
   Future<void> _download(List<Entry> entries) async {
@@ -563,15 +567,15 @@ class _FilesPageState extends State<FilesPage> {
     final files = entries.where((e) => !e.isDir).toList();
     if (files.length < entries.length) {
       _say(DragOut.supported
-          ? 'Per scaricare una cartella trascinala fuori: qui scarico solo i file.'
-          : 'Le cartelle non si possono scaricare: scarico solo i file.');
+          ? tr('To download a folder drag it out: here only the files are downloaded.')
+          : tr('Folders cannot be downloaded: only the files are downloaded.'));
     }
     for (final f in [for (final f in files) (path: _pathOf(f), name: f.name, size: f.size)]) {
       await widget.store.transfers.download(widget.device, root, f.path, f.name, f.size);
     }
   }
 
-  /// Lo scaricamento riuscito piu' recente di questo file.
+  /// The most recent successful download of this file.
   Transfer? _downloaded(Entry e) {
     final source = '${_here!.root}/${_pathOf(e)}';
     return widget.store.transfers.items
@@ -591,13 +595,13 @@ class _FilesPageState extends State<FilesPage> {
       await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
-          title: Text(folder ? 'Unire le cartelle?' : 'Sovrascrivere?'),
+          title: Text(folder ? tr('Merge the folders?') : tr('Overwrite?')),
           content: Text(folder
-              ? '"$name" esiste già: i file con lo stesso nome verranno sostituiti.'
-              : '"$name" esiste già in questa cartella.'),
+              ? tr('"{name}" already exists: files with the same name will be replaced.', {'name': name})
+              : tr('"{name}" already exists in this folder.', {'name': name})),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Salta')),
-            TextButton(onPressed: () => Navigator.pop(c, true), child: Text(folder ? 'Unisci' : 'Sovrascrivi')),
+            TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Skip'))),
+            TextButton(onPressed: () => Navigator.pop(c, true), child: Text(folder ? tr('Merge') : tr('Overwrite'))),
           ],
         ),
       ) ??
@@ -628,7 +632,7 @@ class _FilesPageState extends State<FilesPage> {
     } finally {
       if (Phone.supported) {
         for (final f in files) {
-          await f.file.parent.delete(recursive: true); // copia temporanea fatta dal selettore
+          await f.file.parent.delete(recursive: true); // temporary copy made by the picker
         }
       }
     }
@@ -636,7 +640,7 @@ class _FilesPageState extends State<FilesPage> {
 
   Offset? _pressedAt;
 
-  /// Il trascinamento del file parte da icona e nome, o da tutto il riquadro se e' gia' selezionato.
+  /// Dragging a file starts from icon and name, or from the whole tile if it is already selected.
   Widget _handle(Entry e, Widget child, {bool onlySelected = false}) => !DragOut.supported
       ? child
       : Listener(
@@ -650,7 +654,7 @@ class _FilesPageState extends State<FilesPage> {
           child: child,
         );
 
-  /// Trascinando da uno spazio vuoto si disegna il rettangolo di selezione.
+  /// Dragging from an empty spot draws the selection rectangle.
   Widget _band(Rect Function(int, double) cell, Widget list) {
     if (Phone.supported) return list;
     return LayoutBuilder(builder: (context, box) {
@@ -661,9 +665,9 @@ class _FilesPageState extends State<FilesPage> {
         onPointerDown: (d) {
           _banding = false;
           _bandFrom = null;
-          // Gli ascoltatori dei file vengono prima: se uno ha preso il clic, si trascina quello.
+          // The listeners of the files come first: if one took the click, that is what gets dragged.
           if (_pressedAt != null || d.kind != PointerDeviceKind.mouse || d.buttons != kPrimaryButton) return;
-          if (d.localPosition.dx > size.width - 12) return; // barra di scorrimento
+          if (d.localPosition.dx > size.width - 12) return; // scroll bar
           final keys = HardwareKeyboard.instance;
           _bandBase = keys.isControlPressed || keys.isMetaPressed ? {..._selected} : {};
           _bandFrom = d.localPosition + Offset(0, _scroll.offset);
@@ -685,7 +689,7 @@ class _FilesPageState extends State<FilesPage> {
               rect: Rect.fromPoints(from, _bandTo).intersect(Offset.zero & size),
               child: IgnorePointer(
                 child: DecoratedBox(
-                  key: const ValueKey('selezione'),
+                  key: const ValueKey('selection'),
                   decoration: BoxDecoration(
                       color: Theme.of(context).colorScheme.primary.withValues(alpha: .15),
                       border: Border.all(color: Theme.of(context).colorScheme.primary)),
@@ -711,7 +715,7 @@ class _FilesPageState extends State<FilesPage> {
     });
   }
 
-  /// Vicino ai bordi, o oltre, l'elenco scorre: piu' ci si allontana, piu' va veloce.
+  /// Near the edges, or beyond, the list scrolls: the farther, the faster.
   void _bandEdge(Rect Function(int, double) cell, Size size) {
     const edge = 24.0;
     final y = _bandTo.dy;
@@ -752,11 +756,11 @@ class _FilesPageState extends State<FilesPage> {
               f.modified, isDir: f.isDir)
       ]);
     } on PlatformException catch (error) {
-      if (mounted) _say(error.message ?? 'Trascinamento non riuscito');
+      if (mounted) _say(tr(error.message ?? 'Drag failed'));
     }
   }
 
-  /// Su GTK "uscita" arriva prima del rilascio: la cartella si ricava dalla posizione, non dallo stato.
+  /// On GTK "leave" comes before the drop: the folder is worked out from the position, not from the state.
   String? _folderAt(Offset global) {
     for (final k in _folderKeys.entries) {
       final box = k.value.currentContext?.findRenderObject() as RenderBox?;
@@ -783,7 +787,7 @@ class _FilesPageState extends State<FilesPage> {
           skipped++;
         }
       }
-      if (skipped > 0 && mounted) _say('$skipped elementi ignorati: non sono file di questo computer.');
+      if (skipped > 0 && mounted) _say(tr(skipped == 1 ? '1 item skipped: it is not a file of this computer.' : '{n} items skipped: they are not files of this computer.', {'n': skipped}));
       await _uploadTo(to, files);
       for (final d in folders) {
         await _uploadFolder(to, d);
@@ -801,8 +805,8 @@ class _FilesPageState extends State<FilesPage> {
       await widget.store.request(widget.device, widget.device.at('files', 'mkdir'),
           post: true, query: {'root': at.root, 'path': at.path, 'name': name});
     } on AgentException catch (e) {
-      if (const {'Not Found', 'Non trovato', 'Method Not Allowed'}.contains(e.message)) {
-        throw AgentException("Per ricevere cartelle va aggiornato l'agent di ${widget.device.name}");
+      if (const {'Not found', 'Not Found', 'Non trovato', 'Method Not Allowed'}.contains(e.message)) {
+        throw AgentException(tr('To receive folders the agent of {name} must be updated', {'name': widget.device.name}));
       }
       rethrow;
     }
@@ -814,12 +818,12 @@ class _FilesPageState extends State<FilesPage> {
     if (clash && (!mounted || !await _confirmOverwrite(name, folder: true))) return;
     var done = 0, failed = 0;
 
-    /// Falso: inutile proseguire (annullato, o dispositivo irraggiungibile).
+    /// False: no point in going on (cancelled, or device unreachable).
     Future<bool> walk(Place at, Directory dir) async {
       final name = _lastPart(dir.path);
       await _mkdir(at, name);
       final inside = (root: at.root, path: _join(at.path, name));
-      // I collegamenti si saltano: potrebbero portare fuori dalla cartella o girare in tondo.
+      // Links are skipped: they could lead out of the folder or go round in circles.
       final entries = await dir.list(followLinks: false).toList()
         ..sort((a, b) => a.path.compareTo(b.path));
       for (final e in entries) {
@@ -840,15 +844,18 @@ class _FilesPageState extends State<FilesPage> {
 
     final whole = await walk(to, source);
     if (!mounted) return;
-    _say('"$name": $done file caricati${failed > 0 ? ', $failed non riusciti' : ''}'
-        '${whole ? '' : '. Caricamento interrotto'}');
+    _say([
+      tr(done == 1 ? '"{name}": 1 file uploaded' : '"{name}": {n} files uploaded', {'name': name, 'n': done}),
+      if (failed > 0) tr(', {n} failed', {'n': failed}),
+      if (!whole) tr('. Upload interrupted'),
+    ].join());
     if (_here == to) _refresh();
   }
 
-  // ---------------------------------------------------------------- interfaccia
+  // ---------------------------------------------------------------- interface
   @override
   Widget build(BuildContext context) => PopScope(
-        // Il tasto indietro del telefono risale di una cartella; su PC c'e' la barra.
+        // The back button of the phone goes up one folder; on PCs there is the bar.
         canPop: !Phone.supported || (_parts.isEmpty && _query == null && _selected.isEmpty),
         onPopInvokedWithResult: (didPop, _) {
           if (didPop) return;
@@ -880,7 +887,7 @@ class _FilesPageState extends State<FilesPage> {
                   toolbarHeight: 52,
                   backgroundColor: context.pal.accent,
                   foregroundColor: context.pal.on(context.pal.accent),
-                  title: Tape('File · ${widget.device.name}',
+                  title: Tape(tr('Files · {name}', {'name': widget.device.name}),
                       size: 18, color: context.pal.on(context.pal.accent), ink: context.pal.accent, tilt: -1.2)),
               body: LayoutBuilder(builder: (context, box) {
                 final wide = box.maxWidth >= 700;
@@ -913,34 +920,34 @@ class _FilesPageState extends State<FilesPage> {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       child: Row(children: [
         if (wide) ...[
-          _button('Indietro', Icons.arrow_back, _at > 0 ? () => _step(-1) : null),
-          _button('Avanti', Icons.arrow_forward, _at < _history.length - 1 ? () => _step(1) : null),
+          _button(tr('Back'), Icons.arrow_back, _at > 0 ? () => _step(-1) : null),
+          _button(tr('Forward'), Icons.arrow_forward, _at < _history.length - 1 ? () => _step(1) : null),
         ],
-        _button('Cartella superiore', Icons.arrow_upward, _parts.isEmpty && _query == null ? null : _up),
+        _button(tr('Parent folder'), Icons.arrow_upward, _parts.isEmpty && _query == null ? null : _up),
         const SizedBox(width: 4),
         Expanded(child: _pathBar(wide)),
         const SizedBox(width: 4),
-        _button(_grid ? 'Vista dettagli' : 'Vista a icone', _grid ? Icons.view_list : Icons.grid_view,
+        _button(_grid ? tr('Detail view') : tr('Icon view'), _grid ? Icons.view_list : Icons.grid_view,
             () => setState(() => _grid = !_grid)),
-        if (wide) _button('Cerca', Icons.search, _modern ? _askSearch : null),
-        _button('Aggiorna', Icons.refresh, _reload),
+        if (wide) _button(tr('Search'), Icons.search, _modern ? _askSearch : null),
+        _button(tr('Refresh'), Icons.refresh, _reload),
         if (wide)
           FilledButton.tonalIcon(
-              onPressed: ready && _writable ? _pick : null, icon: const Icon(Icons.upload, size: 18), label: const Text('Carica'))
+              onPressed: ready && _writable ? _pick : null, icon: const Icon(Icons.upload, size: 18), label: Text(tr('Upload')))
         else
-          _button('Carica', Icons.upload, ready && _writable ? _pick : null),
+          _button(tr('Upload'), Icons.upload, ready && _writable ? _pick : null),
         PopupMenuButton<VoidCallback>(
-          tooltip: 'Altro',
+          tooltip: tr('More'),
           enabled: ready,
           onSelected: (f) => f(),
           itemBuilder: (_) => [
-            PopupMenuItem(enabled: _modern, value: _askSearch, child: const Text('Cerca')),
-            PopupMenuItem(enabled: _writable, value: _newFolder, child: const Text('Nuova cartella')),
+            PopupMenuItem(enabled: _modern, value: _askSearch, child: Text(tr('Search'))),
+            PopupMenuItem(enabled: _writable, value: _newFolder, child: Text(tr('New folder'))),
             PopupMenuItem(
                 enabled: _writable && FileClipboard.current.value != null,
                 value: _paste,
-                child: const Text('Incolla')),
-            PopupMenuItem(enabled: _modern, value: _openTrash, child: const Text('Cestino')),
+                child: Text(tr('Paste'))),
+            PopupMenuItem(enabled: _modern, value: _openTrash, child: Text(tr('Trash'))),
           ],
         ),
       ]),
@@ -965,11 +972,11 @@ class _FilesPageState extends State<FilesPage> {
           ? null
           : SingleChildScrollView(
               scrollDirection: Axis.horizontal,
-              reverse: true, // percorsi lunghi: si vede la fine
+              reverse: true, // long paths: show the end
               child: Row(children: [
                 if (!wide && _roots.length > 1)
                   PopupMenuButton<String>(
-                    tooltip: 'Cartelle condivise',
+                    tooltip: tr('Shared folders'),
                     icon: const Icon(Icons.folder_shared, size: 18),
                     onSelected: (r) => _go((root: r, path: '')),
                     itemBuilder: (_) => [for (final r in _roots) PopupMenuItem(value: r, child: Text(r))],
@@ -981,9 +988,9 @@ class _FilesPageState extends State<FilesPage> {
                 ],
                 if (_query != null)
                   InputChip(
-                      label: Text('Ricerca: $_query'),
+                      label: Text(tr('Search: {query}', {'query': _query})),
                       visualDensity: VisualDensity.compact,
-                      deleteButtonTooltipMessage: 'Chiudi la ricerca',
+                      deleteButtonTooltipMessage: tr('Close the search'),
                       onDeleted: _closeSearch),
               ]),
             ),
@@ -995,7 +1002,7 @@ class _FilesPageState extends State<FilesPage> {
         child: ListView(padding: const EdgeInsets.all(8), children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-            child: Text('Cartelle condivise', style: Theme.of(context).textTheme.labelMedium),
+            child: Text(tr('Shared folders'), style: Theme.of(context).textTheme.labelMedium),
           ),
           for (final r in _roots)
             ListTile(
@@ -1006,7 +1013,7 @@ class _FilesPageState extends State<FilesPage> {
               leading: const Icon(Icons.folder_shared, size: 20),
               title: Text(r, overflow: TextOverflow.ellipsis),
               trailing: _write[r] == false
-                  ? const Tooltip(message: 'Sola lettura', child: Icon(Icons.lock_outline, size: 16))
+                  ? Tooltip(message: tr('Read-only'), child: Icon(Icons.lock_outline, size: 16))
                   : null,
               onTap: () => _go((root: r, path: '')),
             ),
@@ -1024,7 +1031,7 @@ class _FilesPageState extends State<FilesPage> {
     }
 
     return DropTarget(
-      // Una finestra di dialogo sopra la pagina non deve lasciar passare i file.
+      // A dialog above the page must not let files through.
       enable: _here != null && (ModalRoute.of(context)?.isCurrent ?? true),
       onDragEntered: hover,
       onDragUpdated: hover,
@@ -1041,7 +1048,8 @@ class _FilesPageState extends State<FilesPage> {
                 decoration: BoxDecoration(
                     color: colors.primary.withValues(alpha: .08),
                     border: Border.all(color: colors.primary, width: 2)),
-                child: Chip(avatar: const Icon(Icons.upload), label: Text(_writable ? 'Rilascia per caricare in "$target"' : 'Cartella in sola lettura')),
+                child: Chip(avatar: const Icon(Icons.upload), label: Text(_writable ? tr(
+                    'Drop to upload to "{target}"', {'target': target}) : tr('Read-only folder'))),
               ),
             ),
           ),
@@ -1055,18 +1063,19 @@ class _FilesPageState extends State<FilesPage> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
           const SizedBox(height: 12),
-          OutlinedButton(onPressed: _refresh, child: const Text('Riprova')),
+          OutlinedButton(onPressed: _refresh, child: Text(tr('Try again'))),
         ]),
       );
     }
     if (_items.isEmpty) {
       return Center(
-          child: Text(_loading ? '' : _query != null ? 'Nessun risultato' : Phone.supported || !_writable ? 'Cartella vuota' : 'Cartella vuota. Trascina qui i file per caricarli.'));
+          child: Text(_loading ? '' : _query != null ? tr('No results') : Phone.supported || !_writable ? tr(
+              'Empty folder') : tr('Empty folder. Drop files here to upload them.')));
     }
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
-        if (!_banding) _clear(); // clic nello spazio vuoto
+        if (!_banding) _clear(); // click on the empty space
       },
       child: _grid && _query == null ? _gridView() : _detailsView(wide),
     );
@@ -1085,7 +1094,7 @@ class _FilesPageState extends State<FilesPage> {
                 ? colors.primaryContainer
                 : Colors.transparent,
         child: InkWell(
-          canRequestFocus: false, // la tastiera resta alla pagina
+          canRequestFocus: false, // the keyboard stays with the page
           onTap: () => _tap(e),
           onSecondaryTapUp: (d) => _menu(e, d.globalPosition),
           onLongPress: Phone.supported ? () => setState(() => _selected.add(e.id)) : null,
@@ -1168,8 +1177,8 @@ class _FilesPageState extends State<FilesPage> {
           ),
         );
     return Column(children: [
-      _columns(header('Nome', SortBy.name), header('Dimensione', SortBy.size), header('Tipo', SortBy.type),
-          header('Ultima modifica', SortBy.modified), wide),
+      _columns(header(tr('Name'), SortBy.name), header(tr('Size'), SortBy.size), header(tr('Type'), SortBy.type),
+          header(tr('Last modified'), SortBy.modified), wide),
       const Divider(height: 1),
       Expanded(
         child: _band(rowCell, ListView.builder(
@@ -1215,8 +1224,16 @@ class _FilesPageState extends State<FilesPage> {
     final chosen = _selection.toList(), files = chosen.where((e) => !e.isDir).toList();
     final bytes = files.fold<int>(0, (s, e) => s + e.size);
     final text = chosen.isEmpty
-        ? '${_items.length} ${_query == null ? 'elementi' : _partial ? 'risultati, elenco parziale' : 'risultati'}'
-        : '${chosen.length} di ${_items.length} selezionati${files.isEmpty ? '' : ' · ${fileSize(bytes)}'}';
+        ? tr(
+            switch ((_query, _items.length)) {
+              (null, 1) => '1 item',
+              (null, _) => '{n} items',
+              _ when _partial => '{n} results, partial list',
+              (_, 1) => '1 result',
+              _ => '{n} results',
+            },
+            {'n': _items.length})
+        : tr('{n} of {total} selected{size}', {'n': chosen.length, 'total': _items.length, 'size': files.isEmpty ? '' : ' · ${fileSize(bytes)}'});
     return SizedBox(
       height: 40,
       child: Row(children: [
@@ -1232,18 +1249,18 @@ class _FilesPageState extends State<FilesPage> {
                     TextButton.icon(
                         onPressed: _paste,
                         icon: const Icon(Icons.paste, size: 18),
-                        label: Text('${clip.cut ? 'Sposta' : 'Incolla'} qui (${clip.items.length})')),
-                    _button('Svuota appunti', Icons.close, () => FileClipboard.current.value = null),
+                        label: Text(tr('{action} here ({n})', {'action': clip.cut ? tr('Move') : tr('Paste'), 'n': clip.items.length}))),
+                    _button(tr('Clear clipboard'), Icons.close, () => FileClipboard.current.value = null),
                   ]),
           ),
         if (files.isNotEmpty)
           TextButton.icon(
               onPressed: () => _download(files),
               icon: const Icon(Icons.download, size: 18),
-              label: const Text('Scarica')),
+              label: Text(tr('Download'))),
         if (chosen.isNotEmpty)
           PopupMenuButton<VoidCallback>(
-              tooltip: 'Azioni', onSelected: (f) => f(), itemBuilder: (_) => _actions()),
+              tooltip: tr('Actions'), onSelected: (f) => f(), itemBuilder: (_) => _actions()),
         const SizedBox(width: 8),
       ]),
     );
@@ -1292,9 +1309,9 @@ class _FilesPageState extends State<FilesPage> {
           : Text(t.error ?? t.result!, overflow: TextOverflow.ellipsis),
       onTap: t.canOpen ? () => _launch(t) : null,
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-        if (t.canOpen) TextButton(onPressed: () => _launch(t), child: const Text('Apri')),
+        if (t.canOpen) TextButton(onPressed: () => _launch(t), child: Text(tr('Open'))),
         IconButton(
-          tooltip: t.running ? 'Annulla' : 'Chiudi',
+          tooltip: t.running ? tr('Cancel') : tr('Close'),
           icon: const Icon(Icons.close, size: 18),
           onPressed: () => t.running ? t.cancel() : widget.store.transfers.dismiss(t),
         ),
