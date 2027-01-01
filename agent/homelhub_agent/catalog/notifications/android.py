@@ -1,7 +1,7 @@
 """Riceve le notifiche dall'app HomeLhub del telefono e le tiene solo in memoria."""
 import time
 
-from homelhub_agent import ui
+from homelhub_agent import androidos, ui
 from homelhub_agent.core import HttpError
 
 _state = {"items": [], "at": None}
@@ -26,6 +26,14 @@ def status():
         "updated_s_ago": age,
         "items": _state["items"] if ok else [],
     }
+
+
+def dismiss(ids):
+    """Le toglie il servizio dell'app, che poi rimanda l'elenco; qui spariscono subito."""
+    found = [i["id"] for i in _state["items"] if isinstance(i, dict) and i.get("id") in ids]
+    if found:
+        androidos.dismiss(found)
+        _state["items"] = [i for i in _state["items"] if not isinstance(i, dict) or i.get("id") not in ids]
 
 
 def setup(ctx):

@@ -1,4 +1,5 @@
 """Cio' che si chiede ad Android dall'app: batteria, volume, versione, miniature."""
+import json
 import time
 
 try:
@@ -54,6 +55,13 @@ def volume():
 def set_volume(percent):
     a = _audio()
     a.setStreamVolume(3, round(percent / 100 * a.getStreamMaxVolume(3)), 0)
+
+
+def dismiss(ids):
+    """Toglie delle notifiche. Puo' farlo solo il servizio che le legge (Listener.kt), in un altro processo della stessa app."""
+    app = _app()
+    app.sendBroadcast(jclass("android.content.Intent")("it.homelhub.app.DISMISS").setPackage(app.getPackageName())
+                      .putExtra("ids", json.dumps(ids)))
 
 
 def thumbnail(path):

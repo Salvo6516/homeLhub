@@ -1,12 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homelhub/device_form.dart';
 import 'package:homelhub/devices.dart';
 import 'package:homelhub/main.dart';
 import 'package:homelhub/panels.dart';
+import 'package:homelhub/palette.dart';
 import 'package:homelhub/storage.dart';
+import 'package:homelhub/ui/theme.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'fakes.dart';
@@ -140,6 +142,57 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Ciao'), findsOneWidget);
     expect(find.text('Posta'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('eliminare le notifiche', (t) async {
+    Map<String, Object> note(String title, {bool fixed = false}) =>
+        {if (!fixed) 'id': 'id-$title', 'app': 'Posta', 'title': title, 'text': '', 'time': 1797949912375};
+    var items = [note('Uno'), note('Due'), note('Tre'), note('Fissa', fixed: true)];
+    final asked = <Object?>[];
+    var fail = false;
+    final store = DeviceStore(storage: storage, client: MockClient((r) async {
+      if (r.url.path == '/m/notifications/dismiss') {
+        final ids = (jsonDecode(r.body) as Map)['ids'] as List;
+        asked.add(ids);
+        if (fail) return http.Response('{"detail": "Non riuscito"}', 409);
+        items = [for (final n in items) if (!ids.contains(n['id'])) n];
+      }
+      return http.Response(jsonEncode({'available': true, 'items': items}), 200);
+    }));
+    await t.pumpWidget(MaterialApp(
+        theme: appTheme(presets.first),
+        home: Scaffold(body: SingleChildScrollView(child: NotificationsPanel(store: store, device: pc)))));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Elimina'), findsNWidgets(3));
+
+    fail = true;
+    await t.tap(find.byTooltip('Elimina').first);
+    await t.pumpAndSettle();
+    expect(find.text('Non riuscito'), findsOneWidget);
+    expect(find.text('Uno'), findsOneWidget);
+
+    fail = false;
+    await t.tap(find.byTooltip('Elimina').first);
+    await t.pumpAndSettle();
+    expect(find.text('Uno'), findsNothing);
+    expect(store.stateOf(pc).notifications, 3);
+
+    // Arrivata mentre si sceglie: non era tra quelle viste, e resta.
+    await t.tap(find.text('Elimina tutte'));
+    await t.pumpAndSettle();
+    items = [note('Nuova'), ...items];
+    await t.tap(find.text('Annulla'));
+    await t.pumpAndSettle();
+    expect(asked, hasLength(2));
+    await t.tap(find.text('Elimina tutte'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Elimina'));
+    await t.pumpAndSettle();
+    expect(asked.last, ['id-Due', 'id-Tre']);
+    expect(find.text('Nuova'), findsOneWidget);
+    expect(find.text('Fissa'), findsOneWidget);
+    expect(find.text('Elimina tutte'), findsNothing); // ne resta una sola da poter eliminare
     await t.pumpWidget(const SizedBox());
   });
 }

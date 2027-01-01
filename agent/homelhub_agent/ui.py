@@ -87,7 +87,7 @@ def media():
 
 
 def notifications():
-    """Un elenco di notifiche. Serve GET /list."""
+    """Un elenco di notifiche. Serve GET /list, e POST /dismiss se le voci hanno un id: si possono eliminare."""
     return _block("notifications")
 
 

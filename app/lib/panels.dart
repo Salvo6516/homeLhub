@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'devices.dart';
+import 'file_tools.dart' show confirm;
 import 'palette.dart';
 import 'ui/icons.dart';
 import 'ui/face.dart';
@@ -339,12 +340,42 @@ class _NotificationsPanelState extends PanelState<NotificationsPanel> {
   @override
   Duration get every => const Duration(seconds: 4);
 
+  final _gone = <String>{}; // gia' eliminate, anche se una lettura in corso le contiene ancora
+
+  /// Un agent di prima non da' un id, e nemmeno certe notifiche fisse di Android: quelle non si eliminano.
+  static String? _id(Object? n) => n is Map && n['id'] is String ? n['id'] as String : null;
+
+  Future<void> _dismiss(List<String> ids) async {
+    setState(() => _gone.addAll(ids));
+    try {
+      final r = await widget.store.dismiss(widget.device, ids);
+      if (mounted) setState(() => data = r);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _gone.removeAll(ids));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  Future<void> _dismissAll(List<String> ids) async {
+    if (await confirm(context, 'Eliminare tutte le notifiche?', 'Spariscono anche da ${widget.device.name}.', 'Elimina') && mounted) {
+      await _dismiss(ids);
+    }
+  }
+
   @override
   Widget content(BuildContext context, Map<String, dynamic> s) {
     final text = Theme.of(context).textTheme;
-    final items = s['items'] as List? ?? [];
+    final items = [for (final n in s['items'] as List? ?? []) if (!_gone.contains(_id(n))) n];
+    final ids = [for (final n in items) ?_id(n)];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('Notifiche${items.isEmpty ? '' : ' · ${items.length}'}', style: typed(24)),
+      Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        Text('Notifiche${items.isEmpty ? '' : ' · ${items.length}'}', style: typed(24)),
+        if (ids.length > 1) TextButton(
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              onPressed: () => _dismissAll(ids),
+              child: const Text('Elimina tutte')),
+      ]),
       const SizedBox(height: 12),
       if (s['available'] != true)
         Text('${s['reason'] ?? 'Notifiche non disponibili.'}')
@@ -357,13 +388,16 @@ class _NotificationsPanelState extends PanelState<NotificationsPanel> {
         ]),
       for (final n in items) ...[
         const Divider(),
-        const SizedBox(height: 12),
+        SizedBox(height: _id(n) == null ? 12 : 0), // il pulsante ha gia' il suo spazio
         Row(children: [
           Expanded(
               child: Align(
                   alignment: Alignment.centerLeft,
                   child: Tape('${n['app'] ?? ''}', size: 14, color: context.pal.accent))),
+          const SizedBox(width: 10),
           if (n['time'] is int) Text(when(n['time'] as int), style: typed(15, bold: false)),
+          if (_id(n) case final id?)
+            IconButton(tooltip: 'Elimina', icon: const Px('close', size: 16), onPressed: () => _dismiss([id])),
         ]),
         const SizedBox(height: 6),
         if ('${n['title'] ?? ''}'.isNotEmpty) Text('${n['title']}', style: text.titleSmall),

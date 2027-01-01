@@ -376,6 +376,15 @@ class DeviceStore extends ChangeNotifier {
     _changed();
   }
 
+  /// Le toglie anche dal dispositivo. Torna cio' che resta, come /list.
+  Future<Map<String, dynamic>> dismiss(Device d, List<String> ids) async {
+    final r = await request(d, d.at('notifications', 'dismiss'),
+        post: true, body: {'ids': ids}, timeout: const Duration(seconds: 15));
+    stateOf(d).notifications = (r['items'] as List? ?? []).length;
+    _changed();
+    return r;
+  }
+
   /// Brano in corso per la pagina iniziale: un giro su due (circa 6 s).
   Future<void> _media(Device d, DeviceState s, {bool now = false}) async {
     final current = devices.where((x) => x.id == d.id).firstOrNull ?? d;

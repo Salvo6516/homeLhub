@@ -284,7 +284,7 @@ Cinque blocchi più ricchi chiedono i dati ai percorsi del modulo, che stanno so
 |---|---|
 | `ui.stats()` | `GET /stats` |
 | `ui.media()` | `GET /status`, `GET /art`, `POST /command` |
-| `ui.notifications()` | `GET /list` |
+| `ui.notifications()` | `GET /list`, e `POST /dismiss` per eliminarle |
 | `ui.terminal()` | `GET /ssh` |
 | `ui.files()` | Gli stessi del modulo File |
 
