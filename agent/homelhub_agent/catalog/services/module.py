@@ -1,4 +1,4 @@
-"""Servizi systemd scelti dall'utente. Avviare e fermare quelli di sistema richiede i permessi: vedi docs/Installare_agent.md."""
+"""Servizi systemd scelti dall'utente. Avviare e fermare quelli di sistema richiede i permessi: vedi la guida nel README."""
 import json
 import os
 import re
@@ -105,7 +105,7 @@ def command(verb):
         if r.returncode:
             why = (r.stderr or "").strip().splitlines()
             denied = any("uthentication" in w or "ccess denied" in w for w in why)
-            raise ui.Problem("Serve il permesso di comandare i servizi di sistema: come darlo è spiegato nella guida, in docs/Installare_agent.md" if denied
+            raise ui.Problem("Serve il permesso di comandare i servizi di sistema: come darlo è spiegato nella guida di HomeLhub, in Comandare i servizi di sistema" if denied
                              else why[0] if why else "Non riuscito")
         return f"{name.removesuffix('.service')} {DO[verb]}"
     return run

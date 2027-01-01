@@ -11,7 +11,7 @@ WARNING = ("È un programma scritto da altri, o da te: può leggere e modificare
            "Accendilo solo se sai da dove viene.")
 MAX_FILES, MAX_SIZE = 500, 20 << 20
 
-EXAMPLE = '''"""{name}: vedi docs/Creare_un_modulo.md"""
+EXAMPLE = '''"""{name}: vedi "Creare un modulo" nel README di HomeLhub"""
 import shutil
 
 from homelhub_agent import ui

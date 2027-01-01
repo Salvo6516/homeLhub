@@ -3,7 +3,7 @@ Moduli: cartelle con module.json (chi e', dove funziona) e module.py con setup(c
 
 Sono tutti uguali e stanno in modules/, accanto alla configurazione, comunque ci siano arrivati: dal catalogo
 (market.py) o da una cartella (custom.py). I loro percorsi stanno sotto /m/<id>. Un modulo spento non viene nemmeno
-importato; uno che fallisce all'avvio risulta "in errore" e non ferma gli altri. Vedi docs/Creare_un_modulo.md.
+importato; uno che fallisce all'avvio risulta "in errore" e non ferma gli altri. Vedi "Creare un modulo" nel README.
 
 Chi viene dal catalogo ha accanto la sua impronta, nel file .catalog. Se corrisponde si puo' comandare anche a distanza;
 un modulo proprio, o modificato a mano, e' codice che qui nessuno ha controllato: solo dal dispositivo.

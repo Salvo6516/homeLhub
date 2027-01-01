@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'devices.dart';
 import 'palette.dart';
 import 'ui/icons.dart';
+import 'ui/face.dart';
 import 'ui/kit.dart';
 import 'ui/theme.dart';
 
@@ -109,6 +110,7 @@ class _MediaPanelState extends PanelState<MediaPanel> {
       device: widget.device,
       art: data?['available'] == true ? data!['art'] as String? : null,
       active: data?['available'] == true,
+      video: data?['kind'] == 'video',
       child: child);
 
   @override
@@ -215,9 +217,9 @@ class _MediaPanelState extends PanelState<MediaPanel> {
 /// Copertina del brano come sfondo: si riscarica solo quando cambia la chiave.
 class CoverBackground extends StatefulWidget {
   const CoverBackground(
-      {super.key, required this.store, required this.device, this.art, this.active = false, required this.child});
+      {super.key, required this.store, required this.device, this.art, this.active = false, this.video = false, required this.child});
   final Widget child;
-  final bool active;
+  final bool active, video;
   final DeviceStore store;
   final Device device;
   final String? art;
@@ -283,7 +285,7 @@ class _CoverBackgroundState extends State<CoverBackground> {
                 ? (widget.active
                     ? Align(
                         alignment: Alignment.topRight,
-                        child: Px('note', size: 170, color: mix(p.bg, p.accent, .22)))
+                        child: Px(widget.video ? 'film' : 'note', size: 170, color: mix(p.bg, p.accent, .22)))
                     : const SizedBox.shrink())
                 : Image.memory(bytes,
                     fit: BoxFit.cover,

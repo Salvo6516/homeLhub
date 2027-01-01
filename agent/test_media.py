@@ -66,6 +66,37 @@ class Covers(unittest.TestCase):
         self.assertEqual(self.art(first), A)
 
 
+class Kind(unittest.TestCase):
+    def test_indizi(self):
+        k = media.kind_of
+        for want, got in (
+            ("video", k("chromium.instance12", "https://www.youtube.com/watch?v=x")),
+            ("music", k("chromium", "https://music.youtube.com/watch?v=x")),
+            ("music", k("firefox", "https://open.spotify.com/track/x", "Disco")),
+            ("video", k("chromium")),                       # un browser senza album
+            ("music", k("chromium", "", "Disco")),
+            ("video", k("Chrome", told="music")),           # Windows: i browser dicono musica per tutto
+            ("video", k("vlc", "file:///video/Film.MKV")),
+            ("music", k("vlc", "file:///musica/brano.flac")),
+            ("music", k("spotify")), ("music", k("Plexamp")), ("video", k("totem")),
+            ("video", k("Lettore", told="video")), ("music", k("Lettore", told="music")),
+            (None, k("vlc")), (None, k(None, None, None)),
+            (None, k("vlc", "https://finto-youtube.com/x")),
+        ):
+            self.assertEqual(want, got)
+
+    def test_windows_senza_tipo(self):
+        self.assertIsNone(media._win_kind(mock.Mock(playback_type=None)))
+        self.assertEqual(media._win_kind(mock.Mock(playback_type=2)), "video")
+
+    def test_android(self):
+        req = lambda kind: mock.Mock(json=lambda: {"available": True, "state": "playing", "kind": kind})
+        for sent, want in (("video", "video"), ("music", "music"), ("altro", None), (None, None), ([], None)):
+            media_lite.receive(req(sent))
+            self.assertEqual(media_lite._session["data"]["kind"], want)
+        media_lite._session.update(data=None, art=None, at=0.0)
+
+
 class CoversAndroid(unittest.TestCase):
     def test_chiave(self):
         with mock.patch.dict(media_lite._session, data={"art": "k"}, art=A, at=media_lite.time.monotonic()):

@@ -9,6 +9,7 @@ import 'package:homelhub/palette.dart';
 import 'package:homelhub/settings.dart';
 import 'package:homelhub/storage.dart';
 import 'package:homelhub/ui/icons.dart';
+import 'package:homelhub/ui/face.dart';
 import 'package:homelhub/ui/kit.dart';
 import 'package:homelhub/vitals.dart';
 import 'package:http/http.dart' as http;

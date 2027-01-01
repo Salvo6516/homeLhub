@@ -1,5 +1,4 @@
 // Componenti dell'app: etichetta, faccina, barrette, storico, batteria, tasto e barra delle pagine.
-import 'dart:async';
 import 'dart:math';
 import 'dart:ui' show ImageFilter;
 import 'package:material_ui/material_ui.dart';
@@ -62,103 +61,6 @@ class Tape extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: typed(size, color: ink ?? context.pal.on(back))),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-enum Mood {
-  awake('attivo'),
-  music('suona musica'),
-  strained('sotto sforzo'),
-  weak('batteria quasi scarica'),
-  asleep('non raggiungibile'),
-  waiting('connessione in corso'),
-  unsure('da controllare');
-
-  const Mood(this.label);
-  final String label;
-}
-
-/// Un segno di carattere, non un personaggio: occhi e bocca battuti a macchina.
-class Face extends StatefulWidget {
-  const Face(this.mood, {super.key, required this.size, this.color});
-  final Mood mood;
-  final double size;
-  final Color? color;
-  @override
-  State<Face> createState() => _FaceState();
-}
-
-class _FaceState extends State<Face> with SingleTickerProviderStateMixin {
-  late final _move = AnimationController(vsync: this, duration: const Duration(milliseconds: 480));
-  Timer? _timer;
-  int _ticks = Random().nextInt(5); // non battono tutte le ciglia insieme
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // Brevi scatti ogni tanto invece di un'animazione continua: costa quasi nulla alla batteria.
-    _timer?.cancel();
-    _timer = still(context) ? null : Timer.periodic(const Duration(milliseconds: 1100), (_) => _tick());
-  }
-
-  void _tick() {
-    if (!TickerMode.getValuesNotifier(context).value.enabled) return;
-    _ticks++;
-    final every = switch (widget.mood) {
-      Mood.music || Mood.strained => 1,
-      Mood.asleep || Mood.weak => 2,
-      Mood.awake => 5,
-      _ => 0,
-    };
-    if (every > 0 && _ticks % every == 0) _move.forward(from: 0);
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    _move.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final color = widget.color ?? DefaultTextStyle.of(context).style.color, size = widget.size;
-    final (left, right) = switch (widget.mood) {
-      Mood.awake => ('•', '•'),
-      Mood.music => ('^', '^'),
-      Mood.strained => ('>', '<'),
-      Mood.weak => (';', ';'),
-      Mood.asleep => ('-', '-'),
-      Mood.waiting => ('.', '.'),
-      Mood.unsure => ('?', '?'),
-    };
-    final style = typed(size, color: color, height: 1).copyWith(letterSpacing: -size * .04);
-    Widget glyph(String s) => Text(s, style: style, textScaler: TextScaler.noScaling);
-    return Semantics(
-      label: widget.mood.label,
-      child: ExcludeSemantics(
-        child: AnimatedBuilder(
-          animation: _move,
-          builder: (context, _) {
-            final v = _move.value, wave = sin(v * pi);
-            Widget eye(String s) => widget.mood == Mood.awake
-                ? Transform.scale(scaleY: 1 - .9 * wave, child: glyph(s))
-                : glyph(s);
-            final face = Row(mainAxisSize: MainAxisSize.min, children: [
-              eye(left), glyph('_'), eye(right),
-              if (widget.mood == Mood.music) ...[SizedBox(width: size * .3), Px('note', size: size * .6, color: color)],
-              if (widget.mood == Mood.asleep) Text(' z', style: typed(size * .7, color: color, height: 1), textScaler: TextScaler.noScaling),
-            ]);
-            return switch (widget.mood) {
-              Mood.music => Transform.rotate(angle: sin(v * 2 * pi) * .09, child: face),
-              Mood.strained => Transform.translate(offset: Offset(sin(v * 8 * pi) * size * .03, 0), child: face),
-              Mood.asleep || Mood.weak => Transform.translate(offset: Offset(0, wave * size * .08), child: face),
-              _ => face,
-            };
-          },
         ),
       ),
     );

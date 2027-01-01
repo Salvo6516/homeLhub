@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'file_tools.dart';
 import 'palette.dart';
 import 'settings.dart';
+import 'ui/face.dart';
 import 'ui/kit.dart';
 import 'ui/icons.dart';
 import 'ui/theme.dart';

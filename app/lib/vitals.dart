@@ -39,6 +39,7 @@ class Vitals {
 
   Map get cpu => _map('cpu');
   num? get cpuUse => _num(cpu['usage_percent']);
+  num? get cpuTemp => _num(cpu['temperature_c']);
   num? get ramUse => _num(_map('ram')['usage_percent']);
   num? get battery => _num(_map('battery')['percent']);
   bool get plugged => _map('battery')['plugged'] == true;
@@ -63,7 +64,7 @@ class Vitals {
   /// Barre fisse della pagina iniziale. Il disco e' il piu' pieno, la GPU la piu' occupata.
   List<Vital> bars({required bool big}) {
     num? top(List<Map> l) => l.map((x) => _num(x['usage_percent'])).whereType<num>().fold<num?>(null, (a, b) => a == null ? b : max(a, b));
-    final gpu = top(_list('gpus')), disk = top(_list('disks')), temp = _num(cpu['temperature_c']);
+    final gpu = top(_list('gpus')), disk = top(_list('disks')), temp = cpuTemp;
     return [
       if (headline.kind != Kind.ram) _ram,
       if (big && gpu != null) Vital(Kind.gpu, 'GPU', gpu),
@@ -109,22 +110,36 @@ class Watch {
 
   final List<double> history = [];
   bool strained = false; // CPU alta da un po', non un picco
+  bool hot = false; // lo stesso per la temperatura
   bool down = false;
   DateTime? downSince;
-  int _hot = 0, _cool = 0, _misses = 0;
+  int _hot = 0, _cool = 0, _burning = 0, _misses = 0;
+  bool? _plugged;
+  DateTime? _surprise, _plugIn;
   final Set<String> _told = {};
   int? _notes;
+
+  static bool _within(DateTime? t, int seconds) => t != null && DateTime.now().difference(t).inSeconds < seconds;
+
+  /// E' appena tornato o e' arrivata una notifica: dura quanto un giro di letture.
+  bool get surprised => _within(_surprise, 3);
+
+  /// Il cavo e' stato collegato adesso. Un portatile sempre attaccato non resta in festa tutto il giorno.
+  bool get justPlugged => _plugged == true && _within(_plugIn, 60);
 
   /// [v] manca se il dispositivo risponde ma non da' misure.
   List<String> online(Vitals? v) {
     final out = <String>[];
-    if (down) out.add('è di nuovo raggiungibile');
+    if (down) {
+      out.add('è di nuovo raggiungibile');
+      _surprise = DateTime.now();
+    }
     down = false;
     downSince = null;
     _misses = 0;
     if (v == null) {
       history.clear();
-      strained = false;
+      strained = hot = false;
       return out;
     }
 
@@ -144,6 +159,14 @@ class Watch {
       strained = false;
     }
 
+    // Novanta gradi, e si calma sotto gli ottantacinque: i portatili ci arrivano spesso per un attimo.
+    final temp = v.cpuTemp ?? 0;
+    _burning = temp >= (hot ? 85 : 90) ? _burning + 1 : 0;
+    hot = hot ? _burning > 0 : _burning >= 5;
+
+    if (_plugged == false && v.plugged) _plugIn = DateTime.now();
+    if (v.battery != null) _plugged = v.plugged;
+
     // Si avvisa una volta; si ricomincia solo quando il valore e' tornato ben sotto la soglia.
     void once(String key, bool on, bool off, String text) {
       if (on && _told.add(key)) out.add(text);
@@ -161,8 +184,8 @@ class Watch {
   List<String> offline({required bool known}) {
     downSince ??= DateTime.now();
     history.clear();
-    strained = false;
-    _hot = 0;
+    strained = hot = false;
+    _hot = _burning = 0;
     if (++_misses < 2 || down) return const [];
     down = true;
     return known ? const ['non risponde più'] : const [];
@@ -172,6 +195,7 @@ class Watch {
     final before = _notes;
     if (n != null) _notes = n;
     if (n == null || before == null || n <= before) return const [];
+    _surprise = DateTime.now();
     return [n - before == 1 ? 'una notifica nuova' : '${n - before} notifiche nuove'];
   }
 }

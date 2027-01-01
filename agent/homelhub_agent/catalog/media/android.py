@@ -41,6 +41,7 @@ def receive(req):
             "available": d.get("available") is True,
             "player": _text(d.get("player")),
             "state": d["state"] if d.get("state") in ("playing", "paused", "stopped") else "none",
+            "kind": d["kind"] if d.get("kind") in ("music", "video") else None,
             "title": _text(d.get("title")), "artist": _text(d.get("artist")), "album": _text(d.get("album")),
             "position_s": _num(d.get("position_s")), "length_s": _num(d.get("length_s")),
             "speed": _num(d.get("speed")) or 1,
@@ -154,7 +155,7 @@ def media_status():
     return {
         "available": False,
         "reason": "Per vedere e controllare il lettore dai a HomeLhub l'accesso alle notifiche, su questo telefono: ora si regola solo il volume.",
-        "player": None, "state": "none",
+        "player": None, "state": "none", "kind": None,
         "title": None, "artist": None, "album": None, "position_s": None, "length_s": None,
         "can": {"play_pause": False, "next": False, "previous": False, "volume": True, "mute": False},
         "volume_percent": pct, "muted": None,

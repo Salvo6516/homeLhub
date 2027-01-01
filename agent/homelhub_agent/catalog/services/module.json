@@ -5,7 +5,7 @@
   "author": "HomeLhub",
   "category": "Sistema",
   "description": "I servizi systemd che scegli: stato, avvio, arresto",
-  "details": "Scegli tu quali seguire. Quelli di sistema si vedono sempre, ma per comandarli servono i permessi: come darli è spiegato nella guida, in docs/Installare_agent.md.",
+  "details": "Scegli tu quali seguire. Quelli di sistema si vedono sempre, ma per comandarli servono i permessi: come darli è spiegato nella guida di HomeLhub.",
   "can": [
     "Avvia, ferma e riavvia i servizi che aggiungi all'elenco"
   ],

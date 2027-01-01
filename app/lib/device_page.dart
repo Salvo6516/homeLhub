@@ -1,4 +1,5 @@
 // La pagina di un dispositivo: stessa struttura dell'iniziale, ma qui ogni campo e' una misura.
+import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import 'device_form.dart';
 import 'devices.dart';
@@ -10,6 +11,7 @@ import 'panels.dart';
 import 'terminal_page.dart';
 import 'trust.dart';
 import 'ui/fields.dart';
+import 'ui/face.dart';
 import 'ui/kit.dart';
 import 'ui/theme.dart';
 import 'vitals.dart';
@@ -34,32 +36,81 @@ String cpuDetails(Map cpu) {
   ].join(' · ');
 }
 
-/// Una colonnina per ogni thread della CPU.
-class CoreBars extends StatelessWidget {
-  const CoreBars(this.values, {super.key});
+/// Un quadrato per ogni thread della CPU: piu' lavora, piu' e' acceso.
+class CoreGrid extends StatefulWidget {
+  const CoreGrid(this.values, {super.key});
   final List<num> values;
+
+  static const _gap = 4.0, _max = 48.0;
+
+  /// Dipende solo da quanti sono, mai dalla larghezza (niente LayoutBuilder: sta dentro un IntrinsicHeight).
+  static int columns(int count) {
+    final most = min(count, count > 64 ? 16 : 10);
+    for (var c = most; c > 3; c--) {
+      if (count % c == 0) return c; // righe piene, quando si puo'
+    }
+    return most;
+  }
+
+  @override
+  State<CoreGrid> createState() => _CoreGridState();
+}
+
+class _CoreGridState extends State<CoreGrid> {
+  int? _picked; // toccato, o sotto il puntatore
 
   @override
   Widget build(BuildContext context) {
-    final p = context.pal;
-    return Semantics(
-      label: 'Uso di ogni core: ${values.map((v) => '${v.round()}%').join(', ')}',
-      child: Container(
-        height: 104,
-        margin: const EdgeInsets.only(top: 14),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          for (final v in values)
-            Expanded(
-              child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 2),
-                color: mix(p.surf, p.ink, .14),
-                alignment: Alignment.bottomCenter,
-                child: FractionallySizedBox(
-                  heightFactor: (v / 100).clamp(0, 1).toDouble(),
-                  child: ColoredBox(color: vividOf(p, levelOf(Kind.cpu, v)) ?? p.legible(p.accent, from: p.surf, ratio: 2.2), child: const SizedBox.expand()),
+    final p = context.pal, values = widget.values;
+    final off = mix(p.surf, p.ink, .14), on = p.legible(p.accent, from: p.surf, ratio: 2.2);
+    final bad = vividOf(p, Level.bad)!;
+    var busiest = 0;
+    for (final (i, v) in values.indexed) {
+      if (v > values[busiest]) busiest = i;
+    }
+    final picked = _picked != null && _picked! < values.length ? _picked : null, shown = picked ?? busiest;
+    final columns = CoreGrid.columns(values.length);
+    Widget cell(int i) => i >= values.length
+        ? const SizedBox.shrink()
+        : MouseRegion(
+            onEnter: (_) => setState(() => _picked = i),
+            onExit: (_) => setState(() => _picked = null),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() => _picked = i),
+              child: Padding(
+                padding: const EdgeInsets.only(right: CoreGrid._gap, bottom: CoreGrid._gap),
+                child: AspectRatio(
+                  aspectRatio: 1,
+                  child: AnimatedContainer(
+                    duration: still(context) ? Duration.zero : const Duration(milliseconds: 500),
+                    decoration: BoxDecoration(
+                      color: levelOf(Kind.cpu, values[i]) == Level.bad
+                          ? bad
+                          : mix(off, on, (values[i] / 90).clamp(0, 1).toDouble()),
+                      border: Border.all(color: i == picked ? p.ink : Colors.transparent, width: 2),
+                    ),
+                  ),
                 ),
               ),
             ),
+          );
+    return Semantics(
+      label: 'Uso di ogni core: ${values.map(percent).join(', ')}',
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: columns * (CoreGrid._max + CoreGrid._gap)),
+            child: Column(children: [
+              for (var row = 0; row < values.length; row += columns)
+                Row(children: [for (var i = row; i < row + columns; i++) Expanded(child: cell(i))]),
+            ]),
+          ),
+          const SizedBox(height: 8),
+          Text('${picked == null ? 'Il più attivo: core' : 'Core'} ${shown + 1}, ${percent(values[shown])}',
+              style: typed(16, color: p.ink, bold: picked != null)),
         ]),
       ),
     );
@@ -302,7 +353,7 @@ class _Status extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Semantics(header: true, child: Text('Core', style: typed(19, color: p.ink))),
-                CoreBars(v.cores),
+                CoreGrid(v.cores),
               ]),
             )
           : null;

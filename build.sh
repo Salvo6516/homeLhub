@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# Compila l'APK e il pacchetto per i server sul PC Linux, e l'installer Windows sul PC Windows (via SSH).
+# Compila l'APK e il pacchetto per i server su questo PC Linux, e l'installer su un PC Windows (via SSH).
 # Il solo pacchetto per i server: python3 agent/package.py
 # Dalla radice del repository:
-#   WIN=utente@100.64.0.12 bash build.sh              solo build
-#   WIN=utente@100.64.0.12 bash build.sh --publish    build e release su GitHub
+#   WIN=utente@indirizzo bash build.sh              solo build
+#   WIN=utente@indirizzo bash build.sh --publish    build e release su GitHub
+# Si compila in cartelle dal nome neutro: i programmi compilati contengono il percorso in cui sono nati, e
+# nella home ci sarebbe il nome dell'utente.
 set -euo pipefail
 
-: "${WIN:?Imposta WIN=utente@IP del PC Windows}"
+: "${WIN:?Imposta WIN=utente@indirizzo del PC Windows}"
 ROOT=$(git rev-parse --show-toplevel)
 KEY=${HOMELHUB_KEYSTORE:-$HOME/homelhub.jks}
+WORK=/var/tmp/homelhub-build
 [ -f "$KEY" ] || { echo "Chiave di firma non trovata: $KEY"; exit 1; }
 if [ -z "${HOMELHUB_KEYSTORE_PASSWORD:-}" ]; then
   read -rsp "Password della chiave: " HOMELHUB_KEYSTORE_PASSWORD; echo
@@ -19,37 +22,55 @@ N=$(git -C "$ROOT" rev-list --count HEAD)
 ARGS="--release --build-name=1.0.$N --build-number=$N --dart-define=HOMELHUB_BUILD=$N"
 OUT="$ROOT/app/build/dist"
 
+echo "== Copia del codice =="
+mkdir -p -m 700 "$WORK"
+[ -O "$WORK" ] && [ ! -L "$WORK" ] || { echo "$WORK non è tua"; exit 1; }
+mkdir -p "$WORK/app" "$OUT"
+# Restano solo i risultati delle build di prima, che fanno risparmiare tempo
+find "$WORK" -mindepth 1 -maxdepth 1 ! -name app -exec rm -rf {} +
+find "$WORK/app" -mindepth 1 -maxdepth 1 ! -name build ! -name .dart_tool -exec rm -rf {} +
+tar -C "$ROOT" --exclude=app/build --exclude=app/.dart_tool --exclude=ephemeral --exclude=.gradle \
+    --exclude=local.properties --exclude=.flutter-plugins-dependencies --exclude=.venv --exclude=__pycache__ \
+    -cf - app agent | tar -xf - -C "$WORK"
+
 echo "== Controlli e APK =="
-cd "$ROOT/app"
+cd "$WORK/app"
 flutter analyze
 flutter test
 flutter build apk $ARGS
 python3 windows/installer/runtime.py build/python-win
-mkdir -p "$OUT"
 cp build/app/outputs/flutter-apk/app-release.apk "$OUT/HomeLhub.apk"
-python3 "$ROOT/agent/package.py" "$OUT/homelhub-agent.pyz" "1.0.$N"
+python3 "$WORK/agent/package.py" "$OUT/homelhub-agent.pyz" "1.0.$N"
+for f in HomeLhub.apk homelhub-agent.pyz; do
+  if [ "$(unzip -p "$OUT/$f" | grep -acF "$HOME/")" != 0 ]; then
+    echo "$f contiene il percorso della tua home: non pubblicarlo"; exit 1
+  fi
+done
 
 echo "== Copia del codice sul PC Windows =="
-ssh "$WIN" "if not exist homelhub-build mkdir homelhub-build & if exist homelhub-build\app\lib rmdir /s /q homelhub-build\app\lib & if exist homelhub-build\agent rmdir /s /q homelhub-build\agent"
-tar -C "$ROOT" --exclude=app/build --exclude=app/.dart_tool --exclude=ephemeral \
+BASE='C:\Users\Public\homelhub-build'
+ssh "$WIN" "if not exist $BASE mkdir $BASE & if exist $BASE\app\lib rmdir /s /q $BASE\app\lib & if exist $BASE\agent rmdir /s /q $BASE\agent"
+tar -C "$WORK" --exclude=app/build --exclude=app/.dart_tool --exclude=ephemeral \
     --exclude=app/.flutter-plugins-dependencies --exclude=app/android \
-    --exclude=app/linux --exclude=__pycache__ -czf - app agent/homelhub_agent | ssh "$WIN" "tar -xzf - -C homelhub-build"
+    --exclude=app/linux --exclude=__pycache__ -czf - app agent/homelhub_agent | ssh "$WIN" "tar -xzf - -C $BASE"
 # Il Python dell'agent cambia di rado: si manda solo se il PC Windows ha un'altra versione
-PYW='homelhub-build\app\build\python-win'
+PYW="$BASE\\app\\build\\python-win"
 HAVE=$(ssh "$WIN" "if exist $PYW\homelhub-runtime.txt type $PYW\homelhub-runtime.txt" | tr -d '\r\n ')
 if [ "$HAVE" != "$(cat build/python-win/homelhub-runtime.txt)" ]; then
   ssh "$WIN" "if exist $PYW rmdir /s /q $PYW"
-  tar -C "$ROOT" --exclude=__pycache__ -czf - app/build/python-win | ssh "$WIN" "tar -xzf - -C homelhub-build"
+  tar -C "$WORK" --exclude=__pycache__ -czf - app/build/python-win | ssh "$WIN" "tar -xzf - -C $BASE"
 fi
 
 echo "== Build Windows =="
 REL='build\windows\x64\runner\Release'
-ssh "$WIN" "cd homelhub-build\app && flutter build windows $ARGS \
+ssh "$WIN" "set \"PUB_CACHE=$BASE\pub-cache\"&& cd /d $BASE\app && flutter build windows $ARGS \
 && copy /Y %SystemRoot%\System32\msvcp140.dll $REL \
 && copy /Y %SystemRoot%\System32\vcruntime140.dll $REL \
 && copy /Y %SystemRoot%\System32\vcruntime140_1.dll $REL \
 && \"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe\" /DAppVersion=1.0.$N windows\installer\homelhub.iss"
-scp "$WIN:homelhub-build/app/build/installer/HomeLhub-Setup.exe" "$OUT/"
+# Solo un avviso: qui si guardano i programmi prima che l'installer li comprima
+ssh "$WIN" "findstr /s /m /i /r /c:\"Users.%USERNAME%\" $BASE\app\\$REL\*.exe $BASE\app\\$REL\*.dll $BASE\app\\$REL\*.so && echo ATTENZIONE: questi file contengono il percorso della tua home" || true
+scp "$WIN:C:/Users/Public/homelhub-build/app/build/installer/HomeLhub-Setup.exe" "$OUT/"
 
 if [ "${1:-}" = "--publish" ]; then
   cd "$ROOT"

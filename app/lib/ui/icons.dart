@@ -10,6 +10,9 @@ const _art = {
   'volume': '............ .....##..... ....###..#.. ...####...#. .######.#..# .######..#.# .######..#.# .######.#..# ...####...#. ....###..#.. .....##..... ............',
   'mute': '............ .....##..... ....###..... ...####.#.#. .######.#.#. .######..#.. .######..#.. .######.#.#. ...####.#.#. ....###..... .....##..... ............',
   'note': '....######## ....######## ....##....## ....##....## ....##....## ....##....## ....##....## ..####..#### .#####.##### .#####.##### ..###...###. ............',
+  'film': '############ #.##.##.##.# ############ #....##....# #....##....# #....##....# #....##....# #....##....# #....##....# ############ #.##.##.##.# ############',
+  'drop': '.....##..... .....##..... ....####.... ...######... ..########.. ..########.. .##########. .##########. .##########. ..########.. ...######... ............',
+  'steam': '............ ...##....##. ..##....##.. ..##....##.. ...##....##. ....##....## ....##....## ...##....##. ..##....##.. ..##....##.. ...##....##. ............',
   'add': '............ .....##..... .....##..... .....##..... .....##..... .##########. .##########. .....##..... .....##..... .....##..... .....##..... ............',
   'back': '............ .....##..... ....###..... ...###...... ..########## .########### .########### ..########## ...###...... ....###..... .....##..... ............',
   'edit': '.........##. ........#### .......##.## ......##.##. .....##.##.. ....##.##... ...##.##.... ..##.##..... .##.##...... .####....... .###........ ............',
@@ -49,35 +52,42 @@ class Px extends StatelessWidget {
     final theme = IconTheme.of(context);
     return SizedBox.square(
       dimension: size,
-      child: CustomPaint(painter: _PxPainter(_art[name]!, color ?? theme.color ?? Colors.black, size)),
+      child: CustomPaint(painter: _PxPainter(name, color ?? theme.color ?? Colors.black, size)),
     );
   }
 }
 
+/// Disegna un'icona. [fill] la riempie dal basso, [shift] fa scorrere le colonne, per chi si muove.
+void paintPx(Canvas canvas, String name, double size, Color color, {double fill = 1, int shift = 0}) {
+  final cell = size / 12;
+  // Un tracciato solo: tra un quadratino e l'altro non resta nessuna riga chiara.
+  final path = Path();
+  for (final (y, row) in _art[name]!.split(' ').indexed) {
+    bool on(int x) => row[(x + shift) % 12] == '#';
+    for (var x = 0; x < 12; x++) {
+      var end = x;
+      while (end < 12 && on(end)) {
+        end++;
+      }
+      if (end > x) path.addRect(Rect.fromLTWH(x * cell, y * cell, (end - x) * cell, cell + .02));
+      x = end;
+    }
+  }
+  canvas.save();
+  if (fill < 1) canvas.clipRect(Rect.fromLTWH(0, size * (1 - fill), size, size * fill + 1));
+  canvas.drawPath(path, Paint()..color = color);
+  canvas.restore();
+}
+
 class _PxPainter extends CustomPainter {
-  const _PxPainter(this.art, this.color, this.size);
-  final String art;
+  const _PxPainter(this.name, this.color, this.size);
+  final String name;
   final Color color;
   final double size;
 
   @override
-  void paint(Canvas canvas, Size _) {
-    final cell = size / 12, paint = Paint()..color = color;
-    // Un tracciato solo: tra un quadratino e l'altro non resta nessuna riga chiara.
-    final path = Path();
-    for (final (y, row) in art.split(' ').indexed) {
-      for (var x = 0; x < row.length; x++) {
-        var end = x;
-        while (end < row.length && row[end] == '#') {
-          end++;
-        }
-        if (end > x) path.addRect(Rect.fromLTWH(x * cell, y * cell, (end - x) * cell, cell + .02));
-        x = end;
-      }
-    }
-    canvas.drawPath(path, paint);
-  }
+  void paint(Canvas canvas, Size _) => paintPx(canvas, name, size, color);
 
   @override
-  bool shouldRepaint(_PxPainter o) => o.art != art || o.color != color || o.size != size;
+  bool shouldRepaint(_PxPainter o) => o.name != name || o.color != color || o.size != size;
 }

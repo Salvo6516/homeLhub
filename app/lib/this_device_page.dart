@@ -14,6 +14,7 @@ import 'marketplace.dart';
 import 'palette.dart';
 import 'settings.dart';
 import 'ui/icons.dart';
+import 'ui/face.dart';
 import 'ui/kit.dart';
 import 'ui/theme.dart';
 

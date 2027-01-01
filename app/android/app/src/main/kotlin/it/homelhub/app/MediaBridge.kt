@@ -2,10 +2,12 @@ package it.homelhub.app
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.util.Base64
 import java.io.ByteArrayOutputStream
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
@@ -117,12 +119,27 @@ class MediaBridge(
         return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 
+    /** Musica o video: lo dice l'app con la sua categoria o il suo audio. Null se non si capisce. */
+    private fun kind(c: MediaController, album: String?): String? {
+        val category = try {
+            context.packageManager.getApplicationInfo(c.packageName, 0).category
+        } catch (_: Exception) {
+            ApplicationInfo.CATEGORY_UNDEFINED
+        }
+        if (category == ApplicationInfo.CATEGORY_VIDEO) return "video"
+        if (category == ApplicationInfo.CATEGORY_AUDIO) return "music"
+        if (c.playbackInfo?.audioAttributes?.contentType == AudioAttributes.CONTENT_TYPE_MOVIE) return "video"
+        if (album != null) return "music"
+        return if (BROWSERS.any { c.packageName.contains(it) }) "video" else null
+    }
+
     private fun describe(): JSONObject {
         val c = current()
         val state = c?.playbackState
         val meta = c?.metadata
         fun text(vararg keys: String): String? =
             keys.firstNotNullOfOrNull { k -> meta?.getText(k)?.toString()?.takeIf { it.isNotBlank() } }
+        val album = text(MediaMetadata.METADATA_KEY_ALBUM)
         val playing = state?.state == PlaybackState.STATE_PLAYING
         var position: Double? = null
         if (state != null && state.position >= 0) {
@@ -140,10 +157,11 @@ class MediaBridge(
                 PlaybackState.STATE_PAUSED -> "paused"
                 else -> "stopped"
             })
+            .put("kind", c?.let { kind(it, album) })
             .put("title", text(MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_DISPLAY_TITLE))
             .put("artist", text(MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_ALBUM_ARTIST,
                 MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE))
-            .put("album", text(MediaMetadata.METADATA_KEY_ALBUM))
+            .put("album", album)
             .put("art", cover(meta))
             .put("position_s", position)
             .put("length_s", if (length > 0) length / 1000.0 else null)
@@ -223,5 +241,9 @@ class MediaBridge(
             try { Thread.sleep(pause) } catch (e: InterruptedException) { return }
             pause = minOf(pause * 2, 60_000L)
         }
+    }
+
+    private companion object {
+        val BROWSERS = listOf("chrom", "firefox", "fenix", "brave", "opera", "vivaldi", "emmx", "sbrowser", "duckduckgo")
     }
 }

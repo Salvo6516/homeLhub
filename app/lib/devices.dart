@@ -129,6 +129,8 @@ class DeviceState {
       status == Status.online &&
       media?['available'] == true &&
       (media?['state'] == 'playing' || media?['state'] == 'paused');
+  /// Un agent di prima non lo dice: si pensa alla musica.
+  bool get video => media?['kind'] == 'video';
 }
 
 class DeviceStore extends ChangeNotifier {

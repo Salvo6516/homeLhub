@@ -13,6 +13,7 @@ import 'settings_page.dart';
 import 'this_device_page.dart';
 import 'ui/fields.dart';
 import 'ui/icons.dart';
+import 'ui/face.dart';
 import 'ui/kit.dart';
 import 'ui/theme.dart';
 import 'updates.dart';

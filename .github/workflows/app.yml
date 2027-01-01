@@ -7,12 +7,10 @@ jobs:
     outputs:
       build: ${{ steps.version.outputs.build }}
     steps:
-      - name: Checkout (repo SHA-256)
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 } # tutti i commit: il loro numero e' la versione
+      - shell: bash
         run: |
-          git init --object-format=sha256 .
-          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
-          git fetch origin "${{ github.sha }}"
-          git checkout --detach FETCH_HEAD
           # Versione: 1.0.<numero di commit>, uguale su tutti i sistemi
           echo "BUILD=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
       - id: version
@@ -51,13 +49,10 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - name: Checkout (repo SHA-256)
-        shell: bash
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 } # tutti i commit: il loro numero e' la versione
+      - shell: bash
         run: |
-          git init --object-format=sha256 .
-          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
-          git fetch origin "${{ github.sha }}"
-          git checkout --detach FETCH_HEAD
           # Versione: 1.0.<numero di commit>, uguale su tutti i sistemi
           echo "BUILD=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
       - uses: subosito/flutter-action@v2

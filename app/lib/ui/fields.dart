@@ -3,23 +3,30 @@ import 'package:material_ui/material_ui.dart';
 import '../devices.dart';
 import '../palette.dart';
 import '../vitals.dart';
+import 'face.dart';
 import 'kit.dart';
 import 'theme.dart';
 
+/// Una sola alla volta: vince la piu' urgente. Sorpresa e cavo collegato durano poco, poi torna quella di prima.
 Mood moodOf(Device d, DeviceState s) {
   if (!d.enabled) return Mood.asleep;
-  final v = s.vitals;
+  final v = s.vitals, w = s.watch;
+  final playing = s.playing && s.media?['state'] == 'playing' ? (s.video ? Mood.video : Mood.music) : null;
   if (v == null) {
     return switch (s.status) {
-      Status.online => s.media?['state'] == 'playing' ? Mood.music : Mood.awake,
+      Status.online => w.surprised ? Mood.surprise : playing ?? Mood.awake,
       Status.pending => Mood.waiting,
       Status.offline => Mood.asleep,
       _ => Mood.unsure,
     };
   }
-  if (s.watch.strained) return Mood.strained;
+  if (w.surprised) return Mood.surprise;
+  if (w.hot) return Mood.hot;
+  if (w.strained) return Mood.strained;
   if (v.batteryLow) return Mood.weak;
-  return s.media?['state'] == 'playing' && s.playing ? Mood.music : Mood.awake;
+  if (playing != null) return playing;
+  if (!v.plugged && levelOf(Kind.battery, v.battery) != Level.normal) return Mood.sleepy;
+  return w.justPlugged ? Mood.charging : Mood.awake;
 }
 
 String ago(DateTime t) {
@@ -103,7 +110,7 @@ class DeviceField extends StatelessWidget {
       child: FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.topRight,
-          child: Face(moodOf(device, state), size: big ? (narrow ? 46 : 104) : 32, color: ink)),
+          child: Face(moodOf(device, state), size: big ? (narrow ? 46 : 104) : 32, color: ink, ticklish: onTap == null)),
     );
     final name = Wrap(spacing: 14, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
       Tape(device.name, size: big ? (narrow ? 26 : 32) : 19, color: tape, ink: back, tilt: big ? -1.6 : 0),

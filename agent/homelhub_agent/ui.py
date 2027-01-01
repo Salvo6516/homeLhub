@@ -70,7 +70,7 @@ def choice(label, action, value, options):
     return _block("choice", label=label, action=action, value=value, options=[{"value": v, "label": str(n)} for v, n in pairs])
 
 
-# Parti piu' ricche, che l'app disegna da se' chiedendo i dati ai percorsi del modulo (docs/Creare_un_modulo.md).
+# Parti piu' ricche, che l'app disegna da se' chiedendo i dati ai percorsi del modulo (README, "Creare un modulo").
 def stats():
     """Le misure del dispositivo. Serve GET /stats."""
     return _block("stats")

@@ -103,7 +103,7 @@ void main() {
 
   test('validazione', () {
     expect(validateHost('100.64.0.11'), isNull);
-    expect(validateHost('pclinux.tail.ts.net'), isNull);
+    expect(validateHost('pc.rete.ts.net'), isNull);
     expect(validateHost('http://100.64.0.11'), isNotNull);
     expect(validateHost('100.64.0.11:8000'), isNotNull);
     expect(validateHost('fd7a:115c::1'), isNull);
