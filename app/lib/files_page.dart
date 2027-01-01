@@ -184,7 +184,7 @@ class _FilesPageState extends State<FilesPage> {
   }
 
   Future<void> _loadRoots() async {
-    final r = await widget.store.requestJson(widget.device, '/files/roots') as List;
+    final r = await widget.store.requestJson(widget.device, widget.device.at('files', 'roots')) as List;
     if (!mounted) return;
     setState(() {
       _roots = [for (final x in r) x['id'] as String];
@@ -200,7 +200,7 @@ class _FilesPageState extends State<FilesPage> {
 
   Future<List<Entry>> _fetch(Place p) async {
     final r = await widget.store
-        .request(widget.device, '/files/list', query: {'root': p.root, 'path': p.path});
+        .request(widget.device, widget.device.at('files', 'list'), query: {'root': p.root, 'path': p.path});
     return [for (final j in r['items'] as List) Entry(j as Map<String, dynamic>)];
   }
 
@@ -256,7 +256,7 @@ class _FilesPageState extends State<FilesPage> {
     final my = ++_request, here = _here!;
     setState(() { _loading = true; _error = null; });
     try {
-      final r = await widget.store.request(widget.device, '/files/search',
+      final r = await widget.store.request(widget.device, widget.device.at('files', 'search'),
           query: {'root': here.root, 'path': here.path, 'q': q}, timeout: const Duration(seconds: 15));
       if (!mounted || my != _request) return;
       setState(() {
@@ -394,7 +394,7 @@ class _FilesPageState extends State<FilesPage> {
 
   // ---------------------------------------------------------------- operazioni
   Future<void> _post(String path, Map<String, String> query) async {
-    await widget.store.request(widget.device, path, post: true, query: query, timeout: longTimeout);
+    await widget.store.request(widget.device, widget.device.at('files', path), post: true, query: query, timeout: longTimeout);
   }
 
   /// Una alla volta: un errore su un elemento non ferma gli altri.
@@ -434,7 +434,7 @@ class _FilesPageState extends State<FilesPage> {
     final e = chosen.single, path = _pathOf(e);
     final name = await askText(context, 'Rinomina', 'Rinomina', initial: e.name);
     if (name == null || name == e.name || !mounted) return;
-    await _each([e], (e) => e.name, (e) => _post('/files/rename', {'root': root, 'path': path, 'name': name}));
+    await _each([e], (e) => e.name, (e) => _post('rename', {'root': root, 'path': path, 'name': name}));
   }
 
   Future<void> _newFolder() async {
@@ -458,7 +458,7 @@ class _FilesPageState extends State<FilesPage> {
       return;
     }
     if (!mounted) return;
-    await _each(chosen, (e) => e.name, (e) => _post('/files/delete', {'root': root!, 'path': e.path}));
+    await _each(chosen, (e) => e.name, (e) => _post('delete', {'root': root!, 'path': e.path}));
   }
 
   Future<void> _openTrash() async {
@@ -483,7 +483,7 @@ class _FilesPageState extends State<FilesPage> {
     if (clip.device.id != widget.device.id) return _pasteFrom(clip, to);
     if (!_canEdit) return;
     if (clip.cut) FileClipboard.current.value = null;
-    await _each(clip.items, (i) => i.entry.name, (i) => _post(clip.cut ? '/files/move' : '/files/copy',
+    await _each(clip.items, (i) => i.entry.name, (i) => _post(clip.cut ? 'move' : 'copy',
         {'root': clip.root, 'path': i.path, 'to_root': to.root, 'to_path': to.path}));
   }
 
@@ -512,7 +512,7 @@ class _FilesPageState extends State<FilesPage> {
 
     Future<bool> folder(String path, String name, Place at, bool overwrite, Set<String> above) async {
       final r = await widget.store
-          .request(clip.device, '/files/list', query: {'root': clip.root, 'path': path});
+          .request(clip.device, clip.device.at('files', 'list'), query: {'root': clip.root, 'path': path});
       final real = r['path'] as String;
       if (above.contains(real)) return true; // collegamento a una cartella che la contiene
       await _mkdir(at, name);
@@ -798,7 +798,7 @@ class _FilesPageState extends State<FilesPage> {
 
   Future<void> _mkdir(Place at, String name) async {
     try {
-      await widget.store.request(widget.device, '/files/mkdir',
+      await widget.store.request(widget.device, widget.device.at('files', 'mkdir'),
           post: true, query: {'root': at.root, 'path': at.path, 'name': name});
     } on AgentException catch (e) {
       if (const {'Not Found', 'Non trovato', 'Method Not Allowed'}.contains(e.message)) {

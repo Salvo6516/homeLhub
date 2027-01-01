@@ -1,0 +1,21 @@
+{
+  "id": "files",
+  "name": "File",
+  "version": "1.1.0",
+  "author": "HomeLhub",
+  "category": "File",
+  "description": "Le cartelle condivise: sfogliare, cercare, scaricare, modificare",
+  "details": "Si vedono solo le cartelle scelte sul dispositivo, in sola lettura finché non permetti di modificarle. Ciò che elimini va in un cestino.",
+  "can": [
+    "Mostra e fa scaricare i file delle cartelle condivise",
+    "Dove lo permetti: carica, rinomina, sposta ed elimina"
+  ],
+  "systems": [
+    "linux",
+    "windows",
+    "android"
+  ],
+  "provides": [
+    "files"
+  ]
+}

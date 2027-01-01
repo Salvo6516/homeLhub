@@ -1,11 +1,12 @@
 """Comando `homelhub-agent`: python -m homelhub_agent <comando>"""
 import argparse
 import ipaddress
+import json
 import secrets
 import sys
 from pathlib import Path
 
-from . import VERSION, core, loader, logfile, pairing
+from . import VERSION, core, custom, loader, logfile, market, pairing
 from .config import TLS_MODES, Config, default_path
 from .system import SYSTEM
 
@@ -29,27 +30,35 @@ def warn_public(hosts):
             print(f"ATTENZIONE: {h} e' un indirizzo pubblico: l'agent sara' raggiungibile da Internet.")
 
 
-def modules(config):
-    active = loader.active(config)
-    for m in loader.discover():
-        state = "non adatto a questo sistema" if m.state == "unsupported" else "attivo" if m.id in active else "spento"
-        print(f"{m.id:15} {state:28} {m.info['description']}")
+def modules(config, as_json=False):
+    found = market.listing(config)
+    if as_json:
+        return print(json.dumps({"modules": found, "profiles": market.profiles(), "profile": market.profile(config)}))
+    for title, here in (("Installati", True), ("Nel catalogo", False)):
+        print(title)
+        for m in found:
+            if m["installed"] == here:
+                state = {"on": "acceso", "off": "spento" if here else "", "error": "errore", "unsupported": "non adatto"}[m["state"]]
+                print(f"  {m['id']:15} {state:12} {m['error'] or m['why'] or m['description'] or ''}")
 
 
 def switch(config, module, on):
-    known = {m.id: m for m in loader.discover()}
+    known = {m.id: m for m in loader.discover(config.path.parent)}
     if module not in known:
-        raise SystemExit(f"Modulo sconosciuto: {module}. Disponibili: {', '.join(known)}")
-    if on and known[module].state == "unsupported":
-        raise SystemExit(f"{module} non funziona su questo sistema")
-    config["modules"] = [i for i in loader.active(config) if i != module] + ([module] if on else [])
-    config.save()
-    print(f"{module}: {'attivo' if on else 'spento'}. {RESTART}")
+        raise SystemExit(f"{module} non è installato. Per installarlo:  homelhub-agent install {module}" if module in market.ids()
+                         else f"Modulo sconosciuto: {module}. Installati: {', '.join(known) or 'nessuno'}")
+    if on and known[module].why:
+        raise SystemExit(f"{module}: {known[module].why}")
+    if on and known[module].broken:
+        raise SystemExit(f"{module}: {known[module].error}")
+    market.turn(config, module, on)
+    print(f"{module}: {'acceso' if on else 'spento'}. {RESTART}")
 
 
 def show(config):
     print(f"File:      {config.path}\nNome:      {config.name}\nIndirizzi: {', '.join(config.listen)}\n"
-          f"Porta:     {config.port}\nCifratura: {config.tls}\nCartelle:")
+          f"Porta:     {config.port}\nCifratura: {config.tls}\n"
+          f"Installare moduli a distanza: {'sì' if config.get('remote_install') is True else 'no'}\nCartelle:")
     for k, v in config["shared_dirs"].items():
         print(f"  {k}: {v}{' (modificabile)' if k in (config.get('writable_dirs') or []) else ''}")
 
@@ -80,6 +89,10 @@ def configure(config, key, values):
         if values[0] not in TLS_MODES:
             raise SystemExit(f"Valori possibili: {', '.join(TLS_MODES)}")
         config["tls"] = values[0]
+    elif key == "remote-install":
+        if values[0] not in ("on", "off"):
+            raise SystemExit("Valori possibili: on, off")
+        config["remote_install"] = values[0] == "on"
     else:
         config["name"] = " ".join(values)
     config.save()
@@ -109,11 +122,24 @@ def main(argv=None):
     p.add_argument("--port", type=int)
     p.add_argument("--name")
     p.add_argument("--text", action="store_true", help="senza codice QR")
-    sub.add_parser("modules", help="elenco dei moduli")
+    p = sub.add_parser("modules", help="i moduli installati e quelli che si possono installare")
+    p.add_argument("--json", action="store_true", help="con tutti i dettagli, per l'app")
+    sub.add_parser("install", help="installa un modulo del catalogo").add_argument("module")
+    p = sub.add_parser("setup", help="installa i moduli di un profilo: phone, pc, server")
+    p.add_argument("profile")
+    p.add_argument("modules", nargs="*", metavar="modulo", help="al posto di quelli del profilo")
+    p.add_argument("--none", action="store_true", help="nessun modulo")
     for name, text in (("enable", "attiva un modulo"), ("disable", "spegne un modulo")):
         sub.add_parser(name, help=text).add_argument("module")
+    p = sub.add_parser("add", help="aggiunge o aggiorna un modulo proprio, da una cartella o da un file zip")
+    p.add_argument("source")
+    p = sub.add_parser("remove", help="disinstalla un modulo")
+    p.add_argument("module")
+    p.add_argument("--data", action="store_true", help="cancella anche i suoi dati")
+    p = sub.add_parser("new", help="crea un modulo di esempio da cui partire")
+    p.add_argument("module", help="l'id: lettere minuscole, numeri e _")
     p = sub.add_parser("config", help="mostra o cambia la configurazione")
-    p.add_argument("key", nargs="?", choices=["listen", "port", "name", "tls", "new-token"])
+    p.add_argument("key", nargs="?", choices=["listen", "port", "name", "tls", "remote-install", "new-token"])
     p.add_argument("values", nargs="*")
     args = ap.parse_args(argv)
 
@@ -146,12 +172,23 @@ def main(argv=None):
         if args.host:
             config["listen"] = args.host if args.cmd == "run" else [args.host]
         config.update({k: v for k, v in (("port", args.port), ("name", args.name)) if v})
+    do = {"add": lambda: custom.add(config, args.source), "new": lambda: custom.new(config, args.module),
+          "install": lambda: f"{market.install(config, args.module)}. {RESTART}",
+          "remove": lambda: market.remove(config, args.module, args.data),
+          "setup": lambda: market.setup(config, args.profile, [] if args.none else args.modules or None)}
+    if args.cmd in do or args.cmd in ("modules", "enable", "disable"):
+        market.migrate(config)
+    if args.cmd in do:
+        try:
+            return print(do[args.cmd]())
+        except (loader.Bad, OSError) as e:
+            raise SystemExit(f"Non riuscito. {e}")
     if args.cmd == "run":
         run(config)
     elif args.cmd == "qr":
         pairing.show(config, args.host, qr=not args.text)
     elif args.cmd == "modules":
-        modules(config)
+        modules(config, args.json)
     elif args.cmd == "config":
         configure(config, args.key, args.values)
     else:

@@ -72,7 +72,7 @@ class Listener : NotificationListenerService() {
             }
         val body = JSONObject().put("items", items)
         io.execute {
-            try { agent.request("/notifications", body) } catch (e: Exception) { /* riprova al prossimo invio */ }
+            try { agent.request("/m/notifications/list", body) } catch (e: Exception) { /* riprova al prossimo invio */ }
         }
     }
 }

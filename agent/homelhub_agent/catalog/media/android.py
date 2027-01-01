@@ -1,15 +1,15 @@
 """Media su Android: i lettori li vede il servizio dell'app con l'accesso alle notifiche (MediaBridge.kt).
 
-Manda lo stato del lettore (POST /media/session) e resta in attesa dei comandi con una
-richiesta lunga (GET /media/commands). Tutto sta solo in memoria e usa lo stesso token.
+Manda lo stato del lettore (POST /m/media/session) e resta in attesa dei comandi con una
+richiesta lunga (GET /m/media/commands). Tutto sta solo in memoria e usa lo stesso token.
 """
 import base64
 import hashlib
 import threading
 import time
 
-from ... import androidos
-from ...core import Data, HttpError
+from homelhub_agent import androidos, ui
+from homelhub_agent.core import Data, HttpError
 
 FRESH = 90          # s: l'app rimanda lo stato almeno ogni 30
 MAX_WAIT = 25       # s: durata massima di una richiesta in attesa di comandi
@@ -175,8 +175,9 @@ def media_command(action, value):
 
 
 def setup(ctx):
-    ctx.get("/media/status", lambda req: media_status())
-    ctx.get("/media/art", lambda req: Data(art(req.get("key")), "image/jpeg"))
-    ctx.post("/media/command", lambda req: media_command(req.get("action"), req.get("value", None)))
-    ctx.post("/media/session", receive)
-    ctx.get("/media/commands", lambda req: commands(req.get("wait", None)))
+    ctx.page([ui.media()])
+    ctx.get("/status", lambda req: media_status())
+    ctx.get("/art", lambda req: Data(art(req.get("key")), "image/jpeg"))
+    ctx.post("/command", lambda req: media_command(req.get("action"), req.get("value", None)))
+    ctx.post("/session", receive)
+    ctx.get("/commands", lambda req: commands(req.get("wait", None)))

@@ -106,7 +106,7 @@ class _ThumbState extends State<FileThumb> {
     final w = widget;
     try {
       _cache[w.id] = await w.store
-          .requestBytes(w.device, '/files/thumb', query: {'root': w.root, 'path': w.path});
+          .requestBytes(w.device, w.device.at('files', 'thumb'), query: {'root': w.root, 'path': w.path});
     } on AgentException {
       _cache[w.id] = null;
     } catch (_) {
@@ -245,7 +245,7 @@ class _TrashDialogState extends State<TrashDialog> {
   }
 
   Future<void> _post(String path, [Map<String, String> query = const {}]) => widget.store.request(
-      widget.device, path, post: true, query: {'root': widget.root, ...query}, timeout: longTimeout);
+      widget.device, widget.device.at('files', path), post: true, query: {'root': widget.root, ...query}, timeout: longTimeout);
 
   /// Esegue, poi rilegge l'elenco.
   Future<void> _run(Future<void> Function() work) async {
@@ -257,7 +257,7 @@ class _TrashDialogState extends State<TrashDialog> {
       error = '$e';
     }
     try {
-      final r = await widget.store.request(widget.device, '/files/trash', query: {'root': widget.root});
+      final r = await widget.store.request(widget.device, widget.device.at('files', 'trash'), query: {'root': widget.root});
       _items = (r['items'] as List).cast<Map<String, dynamic>>();
     } catch (e) {
       error ??= '$e';
@@ -268,7 +268,7 @@ class _TrashDialogState extends State<TrashDialog> {
   Future<void> _empty() async {
     if (await confirm(context, 'Svuotare il cestino?',
         'Gli elementi verranno eliminati definitivamente da ${widget.device.name}.', 'Svuota')) {
-      if (mounted) await _run(() => _post('/files/trash/empty'));
+      if (mounted) await _run(() => _post('trash/empty'));
     }
   }
 
@@ -301,7 +301,7 @@ class _TrashDialogState extends State<TrashDialog> {
                             icon: const Icon(Icons.restore_from_trash),
                             onPressed: _busy || !widget.writable
                                 ? null
-                                : () => _run(() => _post('/files/trash/restore', {'id': '${i['id']}'}))),
+                                : () => _run(() => _post('trash/restore', {'id': '${i['id']}'}))),
                       ),
                   ]),
           ),

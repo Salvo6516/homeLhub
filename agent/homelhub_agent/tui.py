@@ -14,7 +14,7 @@ import textwrap
 import time
 from pathlib import Path
 
-from . import core, install, loader, pairing, service
+from . import core, custom, install, loader, market, pairing, service
 from .config import Config, default_path
 
 BOLD, DIM, TAPE, OFF = "\x1b[1m", "\x1b[2m", "\x1b[1;7m", "\x1b[0m"
@@ -23,7 +23,6 @@ KEYS = {b"\n": "enter", b"\r": "enter", b"\x7f": "back", b"\x08": "back", b"q": 
         b"\x1b[A": "up", b"\x1bOA": "up", b"\x1b[B": "down", b"\x1bOB": "down", b"\x1b": "back"}
 # Reti interne (container e macchine virtuali): da fuori non portano qui.
 VIRTUAL = re.compile(r"^(lo$|docker|br-|veth|virbr|vmnet|vboxnet|cni|flannel|cali)")
-SERVER_MODULES = ["dashboard", "files"]     # musica e notifiche servono solo con un desktop
 
 
 class Term:
@@ -220,6 +219,7 @@ class Menu:
         try:
             if self.path.exists():
                 self.config = Config.load(self.path)
+                market.migrate(self.config)
             elif not self.setup():
                 return
             if self.main() != "exit" and install.package():
@@ -261,7 +261,8 @@ class Menu:
 
     def items(self):
         c = self.config
-        on = [m.info["name"] for m in loader.discover() if m.state != "unsupported" and m.id in loader.active(c)]
+        active = loader.active(c)
+        on = [m.info["name"] for m in market.ordered(c, loader.discover(self.path.parent)) if m.id in active]
         folders = c["shared_dirs"]
         w = self.service.wanted
         mine = install.package()
@@ -290,10 +291,14 @@ class Menu:
             return False
         self.config = Config(self.path, {
             "token": secrets.token_urlsafe(32), "name": name, "listen": listen, "port": free_port(), "tls": "required",
-            "modules": SERVER_MODULES, "shared_dirs": {}, "writable_dirs": [], "max_upload_mb": 500})
+            "profile": "server", "shared_dirs": {}, "writable_dirs": [], "max_upload_mb": 500, "format": market.FORMAT})
+        modules = self.pick_modules()
+        if modules is None:
+            return False
         if folder:
             self.add_folder(folder)
         self.config.save()
+        market.setup(self.config, "server", modules)
         try:
             self.turn_on()
             if self.state == "on":
@@ -327,6 +332,8 @@ class Menu:
             self.turn_on()
 
     def save(self, **changes):
+        # Intanto dall'app possono averne accesi, spenti o installati.
+        self.config.update({k: v for k, v in Config.load(self.path).items() if k == "modules"})
         self.config.update(changes)
         self.config.save()
         if self.service.wanted["on"]:
@@ -414,14 +421,96 @@ class Menu:
     def modules(self):
         at = 0
         while True:
-            all_ = [m for m in loader.discover() if m.state != "unsupported"]
-            active = loader.active(self.config)
-            at = self.term.choose("Moduli", [(m.info["name"], f"{'acceso' if m.id in active else 'spento'}   {m.info['description']}")
-                                             for m in all_], "Invio per accendere o spegnere.", at)
+            config = Config.load(self.path)
+            here = [m for m in market.listing(config) if m["installed"]]
+            remote = config.get("remote_install") is True
+            rows = [*((m["name"], f"{self.word(m)}   {m['error'] or m['why'] or m['description'] or ''}") for m in here),
+                    ("Marketplace", "altri moduli da installare"), ("Da una cartella o da un file zip", "uno tuo, o di altri"),
+                    ("Installare a distanza", f"{'permesso' if remote else 'non permesso'} a chi è collegato")]
+            at = self.term.choose("Moduli", rows, "Cosa può vedere e fare chi è collegato.", min(at, len(rows) - 1))
             if at is None:
                 return
-            m = all_[at].id
-            self.save(modules=[x for x in active if x != m] + ([] if m in active else [m]))
+            extra = at - len(here)
+            if extra < 0:
+                self.module(here[at])
+            elif extra == 0:
+                self.marketplace()
+            elif extra == 1:
+                self.add_module()
+            elif remote or self.term.confirm("Installare a distanza", "Chi ha il codice di questo server potrà installare e togliere i "
+                                             "moduli del marketplace, senza passare da qui.", "Permetti"):
+                self.save(remote_install=not remote)
+
+    @staticmethod
+    def word(m):
+        return {"on": "acceso", "off": "spento", "error": "errore", "unsupported": "non adatto"}[m["state"]]
+
+    def about(self, m):
+        return "\n".join(filter(None, [m["error"] or m["why"], m["description"], m["details"], *(f"- {x}" for x in m["can"])]))
+
+    def module(self, m):
+        on = m["state"] in ("on", "error")
+        rows = [] if m["state"] == "unsupported" else [("Spegni" if on else "Accendi", "")]
+        i = self.term.choose(m["name"], [*rows, ("Disinstalla", "")], self.about(m))
+        if i is None:
+            return
+        if i < len(rows):
+            if on or not m["custom"] or self.term.confirm(m["name"], custom.WARNING, "Accendi"):
+                self.change(market.turn, m["id"], not on)
+            return
+        choices = [("No, torna indietro", ""), ("Disinstalla", "i suoi dati restano" if m["data"] else "")]
+        if m["data"]:
+            choices.append(("Disinstalla e cancella i dati", ""))
+        sure = self.term.choose(f"Disinstallare {m['name']}?", choices, "Sparisce per tutti quelli che usano questo server.")
+        if sure:
+            self.change(market.remove, m["id"], sure == 2)
+
+    def marketplace(self):
+        at = 0
+        while True:
+            found = [m for m in market.listing(Config.load(self.path)) if not m["installed"]]
+            found.sort(key=lambda m: m["state"] == "unsupported")
+            if not found:
+                return self.term.page("Marketplace", "Hai già installato tutto.")
+            at = self.term.choose("Marketplace", [(m["name"], m["why"] or m["description"]) for m in found], at=min(at, len(found) - 1))
+            if at is None:
+                return None
+            m = found[at]
+            if m["why"]:
+                self.term.page(m["name"], self.about(m))
+            elif self.term.choose(m["name"], [("Installa", ""), ("Indietro", "")], self.about(m)) == 0:
+                self.change(market.install, m["id"])
+
+    def change(self, work, *args):
+        """Un cambiamento ai moduli, e l'agent riparte con quello."""
+        try:
+            work(self.config, *args)
+        except (loader.Bad, OSError) as e:
+            return self.term.page("Moduli", f"Non riuscito. {e}")
+        self.save()
+
+    def pick_modules(self):
+        """Prima volta: il profilo dei server, da cambiare se serve. None per tornare indietro."""
+        found = [m for m in market.listing(self.config) if m["state"] != "unsupported"]
+        on, at = set(market.profiles()["server"]["modules"]), 0
+        while True:
+            rows = [(f"[{'x' if m['id'] in on else ' '}] {m['name']}", m["description"]) for m in found]
+            at = self.term.choose("Cosa vuoi installare?", [("Continua", ""), *rows],
+                                  "Invio per mettere o togliere. Puoi cambiare idea quando vuoi, da Moduli.", at)
+            if at is None:
+                return None
+            if at == 0:
+                return [m["id"] for m in found if m["id"] in on]
+            on ^= {found[at - 1]["id"]}
+
+    def add_module(self):
+        source = self.term.ask("Aggiungi un modulo", "Percorso della cartella o del file zip.", path=True)
+        if source:
+            try:
+                note = custom.add(self.config, source)
+            except (loader.Bad, OSError) as e:
+                note = str(e)
+            self.term.page("Moduli", note)
 
     def pick_network(self, title):
         found = addresses()

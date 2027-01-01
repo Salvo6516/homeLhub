@@ -4,6 +4,7 @@ import 'appearance.dart';
 import 'connection.dart';
 import 'devices.dart';
 import 'file_tools.dart' show confirm;
+import 'marketplace.dart' show ShownPage;
 import 'phone.dart';
 import 'qr.dart';
 import 'trust.dart';
@@ -57,17 +58,19 @@ class _DeviceFormState extends State<DeviceForm> {
     super.dispose();
   }
 
-  Future<void> _run(Future<void> Function() action, {bool toHome = false}) async {
+  Future<bool> _run(Future<void> Function() action, {bool toHome = false}) async {
     final nav = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _busy = true);
     try {
       await action();
-      if (!mounted) return;
+      if (!mounted) return false;
       toHome ? nav.popUntil((r) => r.isFirst) : nav.pop();
+      return true;
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text('Operazione non riuscita: $e')));
       if (mounted) setState(() => _busy = false);
+      return false;
     }
   }
 
@@ -93,8 +96,11 @@ class _DeviceFormState extends State<DeviceForm> {
       token: _token.text.trim(),
       color: _color,
       enabled: _enabled,
-      type: widget.device?.type,
-      features: widget.device?.features,
+      type: old?.type,
+      api: old?.api,
+      modules: old?.modules,
+      order: old?.order ?? const [],
+      hidden: old?.hidden ?? const [],
       secure: old?.secure ?? true,
       fingerprint: old?.fingerprint,
     );
@@ -115,9 +121,13 @@ class _DeviceFormState extends State<DeviceForm> {
       if (checked == null) return;
       d = checked;
     }
-    await _run(() async {
-      await widget.store.put(d);
-    });
+    final nav = Navigator.of(context);
+    if (!await _run(() => widget.store.put(d))) return;
+    // Appena aggiunto, e ha risposto: si sceglie cosa vederne.
+    final now = widget.store.devices.where((x) => x.id == d.id).firstOrNull;
+    if (old == null && now != null && now.ordered.length > 1) {
+      nav.push(MaterialPageRoute<void>(builder: (_) => ShownPage(store: widget.store, id: d.id))).ignore();
+    }
   }
 
   Future<void> _remove() async {
@@ -184,6 +194,9 @@ class _DeviceFormState extends State<DeviceForm> {
               value: _enabled,
               onChanged: (v) => setState(() => _enabled = v),
             ),
+            if (widget.device case final d? when d.ordered.isNotEmpty)
+              NavRow('Cosa vuoi vedere', 'Quali moduli mostrare qui, e in che ordine',
+                  () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ShownPage(store: widget.store, id: d.id)))),
             ColorPicker(selected: _color, onSelected: (c) => setState(() => _color = c)),
             FilledButton(onPressed: _busy ? null : _save, child: const Text('Salva')),
           ]),

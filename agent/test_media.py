@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from homelhub_agent.builtin.media import android as media_lite, pc as media
+from homelhub_agent.catalog.media import android as media_lite, pc as media
 from homelhub_agent.core import HttpError
 
 A, B = b"\xff\xd8\xff" + b"A" * 50, b"\x89PNG" + b"B" * 50

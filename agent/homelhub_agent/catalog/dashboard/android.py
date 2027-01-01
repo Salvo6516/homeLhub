@@ -5,7 +5,7 @@ import re
 import threading
 import time
 
-from ... import androidos
+from homelhub_agent import androidos, ui
 from .cpuidle import Reader
 
 
@@ -149,5 +149,6 @@ def build_stats(name):
 
 
 def setup(ctx):
+    ctx.page([ui.stats()])
     ctx.background(_cpu_sampler)
     ctx.get("/stats", lambda req: build_stats(ctx.config.name))

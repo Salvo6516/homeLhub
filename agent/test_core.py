@@ -17,8 +17,8 @@ from unittest import mock
 
 import psutil      # noqa: F401  prima del test che simula un modulo mancante, o resterebbe importato a meta'
 
-from homelhub_agent import cli, core, loader, tls
-from homelhub_agent.builtin.dashboard import cpuidle
+from homelhub_agent import cli, core, loader, market, tls
+from homelhub_agent.catalog.dashboard import cpuidle
 from homelhub_agent.config import Config
 
 TOKEN = "t" * 32
@@ -66,13 +66,13 @@ class Base(unittest.TestCase):
 class Https(Base):
     def test_richieste(self):
         code, info = self.ask("GET", "/info")
-        self.assertEqual((code, info["name"], info["features"]), (200, "prova", ["files"]))
+        self.assertEqual((code, info["name"], info["api"]), (200, "prova", 2))
         self.assertEqual(info["tls"]["fingerprint"], self.agent.fingerprint)
         self.assertEqual({m["id"]: m["state"] for m in info["modules"]}["media"], "off")
-        self.assertEqual(self.ask("GET", "/media/status")[0], 404)      # spento: non esiste
-        self.assertEqual(self.ask("GET", "/files/download?root=A&path=uno.txt"), (200, b"uno"))
-        self.assertEqual(self.ask("GET", "/files/download?root=A&path=../config.json")[0], 403)
-        self.assertEqual(self.ask("GET", "/files/list?root=A&path=")[1]["items"][0]["name"], "uno.txt")
+        self.assertEqual(self.ask("GET", "/m/media/status")[0], 404)      # spento: non esiste
+        self.assertEqual(self.ask("GET", "/m/files/download?root=A&path=uno.txt"), (200, b"uno"))
+        self.assertEqual(self.ask("GET", "/m/files/download?root=A&path=../config.json")[0], 403)
+        self.assertEqual(self.ask("GET", "/m/files/list?root=A&path=")[1]["items"][0]["name"], "uno.txt")
 
     def test_impronta(self):
         c = self.connect()
@@ -101,27 +101,27 @@ class Https(Base):
         c = self.connect()
         c.connect()
         sock = c.sock
-        up = "/files/upload?root={}&path=&name={}"
+        up = "/m/files/upload?root={}&path=&name={}"
         big = b"x" * (2 << 20)
         self.assertEqual(self.ask("PUT", up.format("A", "due"), big, conn=c), (200, {"name": "due", "size": len(big)}))
         # Errori col corpo ancora in arrivo: arriva la risposta e la connessione resta buona
         self.assertEqual(self.ask("PUT", up.format("A", "due"), big, conn=c)[0], 409)
         self.assertEqual(self.ask("PUT", up.format("RO", "due"), big, conn=c)[0], 403)
         self.assertEqual(self.ask("GET", "/niente", conn=c)[0], 404)
-        self.assertEqual(self.ask("POST", "/files/mkdir?root=A&name=n", b"corpo inutile", conn=c)[0], 200)
+        self.assertEqual(self.ask("POST", "/m/files/mkdir?root=A&name=n", b"corpo inutile", conn=c)[0], 200)
         self.assertEqual(self.ask("GET", "/info", conn=c)[0], 200)
         self.assertIs(c.sock, sock)
         self.assertEqual((self.dir / "a" / "due").read_bytes(), big)
 
     def test_caricamento_troppo_grande_o_interrotto(self):
         c = self.connect()
-        c.putrequest("PUT", "/files/upload?root=A&name=x")
+        c.putrequest("PUT", "/m/files/upload?root=A&name=x")
         c.putheader("Authorization", f"Bearer {TOKEN}")
         c.putheader("Content-Length", str(4 << 20))
         c.endheaders()
         self.assertEqual(c.getresponse().status, 413)
         c = self.connect()
-        c.putrequest("PUT", "/files/upload?root=A&name=x")
+        c.putrequest("PUT", "/m/files/upload?root=A&name=x")
         c.putheader("Authorization", f"Bearer {TOKEN}")
         c.putheader("Content-Length", "1000")
         c.endheaders(b"solo un pezzo")
@@ -198,6 +198,7 @@ class Setup(unittest.TestCase):
     def test_comandi(self):
         self.run_cli("config", "listen", "0.0.0.0")
         self.run_cli("config", "tls", "optional")
+        self.run_cli("setup", "pc")
         self.run_cli("disable", "media")
         cfg = Config.load(self.path)
         self.assertEqual((cfg.listen, cfg.tls), (["0.0.0.0"], "optional"))
@@ -218,8 +219,9 @@ class Setup(unittest.TestCase):
 
     def test_modulo_che_non_parte(self):
         cfg = Config.load(self.path)
-        with mock.patch.dict("sys.modules", {"homelhub_agent.builtin.media.module": None}), \
-                contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.redirect_stdout(io.StringIO()):
+            market.prepare(cfg)
+            (self.path.parent / "modules/media/module.py").write_text("import manca_proprio")
             mods = {m.id: m for m in loader.load(cfg)}
         self.assertEqual((mods["media"].state, mods["files"].state), ("error", "on"))
         self.assertFalse(mods["media"].routes)

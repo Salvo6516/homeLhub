@@ -1,5 +1,4 @@
 psutil
-nvidia-ml-py
 cryptography; sys_platform == "win32"
 winrt-runtime; sys_platform == "win32"
 winrt-Windows.Foundation; sys_platform == "win32"

@@ -14,7 +14,7 @@ abstract class DevicePanel extends StatefulWidget {
   final Device device;
 }
 
-abstract class _PanelState<T extends DevicePanel> extends State<T> {
+abstract class PanelState<T extends DevicePanel> extends State<T> {
   String get path;
   Map<String, String>? get query => null;
   Duration get every;
@@ -89,7 +89,7 @@ class MediaPanel extends DevicePanel {
   State<MediaPanel> createState() => _MediaPanelState();
 }
 
-class _MediaPanelState extends _PanelState<MediaPanel> {
+class _MediaPanelState extends PanelState<MediaPanel> {
   double? _seek;
   String? _player; // null = sceglie l'agent
 
@@ -112,14 +112,14 @@ class _MediaPanelState extends _PanelState<MediaPanel> {
       child: child);
 
   @override
-  String get path => '/media/status';
+  String get path => widget.device.at('media', 'status');
   @override
   Duration get every => const Duration(seconds: 2);
 
   Future<void> _send(String action, [int? value]) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await widget.store.request(widget.device, '/media/command',
+      await widget.store.request(widget.device, widget.device.at('media', 'command'),
           post: true, query: {'action': action, if (value != null) 'value': '$value', 'player': ?_player});
       await refresh();
     } catch (e) {
@@ -247,7 +247,7 @@ class _CoverBackgroundState extends State<CoverBackground> {
     if (art == null || art == _loaded || _busy) return;
     _busy = true;
     try {
-      final bytes = await widget.store.requestBytes(widget.device, '/media/art', query: {'key': art});
+      final bytes = await widget.store.requestBytes(widget.device, widget.device.at('media', 'art'), query: {'key': art});
       if (mounted) setState(() { _bytes = bytes; _loaded = art; });
     } catch (_) {
       // Si riprova al prossimo aggiornamento del pannello.
@@ -331,9 +331,9 @@ class NotificationsPanel extends DevicePanel {
   State<NotificationsPanel> createState() => _NotificationsPanelState();
 }
 
-class _NotificationsPanelState extends _PanelState<NotificationsPanel> {
+class _NotificationsPanelState extends PanelState<NotificationsPanel> {
   @override
-  String get path => '/notifications';
+  String get path => widget.device.at('notifications', 'list');
   @override
   Duration get every => const Duration(seconds: 4);
 

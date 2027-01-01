@@ -10,6 +10,7 @@ import 'device_form.dart' show validatePort;
 import 'local_agent.dart';
 import 'look_page.dart';
 import 'main.dart' show UpdateBanner;
+import 'marketplace.dart';
 import 'palette.dart';
 import 'settings.dart';
 import 'ui/icons.dart';
@@ -80,6 +81,10 @@ mixin _AgentActions<T extends StatefulWidget> on State<T> {
 
   Future<void> share(bool on) => run(() async {
         if (!on) return agent.stop();
+        if (agent.fresh) {
+          final ready = await Navigator.of(context).push(MaterialPageRoute<bool>(builder: (_) => ProfilePage(agent: agent)));
+          if (ready != true) return;
+        }
         if (agent.missing.any((n) => n.id == 'notices')) await agent.host.ask('notices');
         await agent.start();
       });
@@ -254,7 +259,6 @@ class _ThisDevicePageState extends State<ThisDevicePage> with _AgentActions, _Ag
         builder: (context, _) {
           final p = context.pal, mode = widget.settings.mode ?? Mode.full;
           final listed = widget.store.devices.any((d) => d.token == agent.token);
-          final on = agent.modules.where((m) => m.on).length;
           return Scaffold(
             appBar: AppBar(title: const Tape('Questo dispositivo')),
             body: ListView(padding: const EdgeInsets.fromLTRB(18, 12, 18, 40), children: [
@@ -304,7 +308,7 @@ class _ThisDevicePageState extends State<ThisDevicePage> with _AgentActions, _Ag
                 NavRow('Collegamento', 'Codice QR, rete, nome e porta', () => _open(context, ConnectPage(agent: agent))),
                 NavRow('Cartelle', agent.folders.isEmpty ? 'Nessuna condivisa' : agent.folders.keys.join(', '),
                     () => _open(context, FoldersPage(agent: agent))),
-                NavRow('Moduli', '$on accesi su ${agent.modules.length}', () => _open(context, ModulesPage(agent: agent))),
+                NavRow('Moduli', 'Cosa può vedere e fare chi si collega', () => _open(context, ModulesPage(agent: agent))),
                 if (agent.host.needs.isNotEmpty)
                   NavRow('Permessi', _missing(agent), () => _open(context, PermissionsPage(agent: agent))),
                 NavRow('Registro', 'Cosa ha scritto l\'agent, se qualcosa non va', () => _open(context, LogPage(agent: agent))),
@@ -316,29 +320,6 @@ class _ThisDevicePageState extends State<ThisDevicePage> with _AgentActions, _Ag
           );
         },
       );
-}
-
-class ModulesPage extends StatefulWidget {
-  const ModulesPage({super.key, required this.agent});
-  final LocalAgent agent;
-  @override
-  State<ModulesPage> createState() => _ModulesPageState();
-}
-
-class _ModulesPageState extends State<ModulesPage> with _AgentActions {
-  @override
-  LocalAgent get agent => widget.agent;
-  @override
-  Widget build(BuildContext context) => _Page('Moduli', agent, (_) => [
-        const Text('Cosa possono vedere e usare gli altri dispositivi. Quelli spenti spariscono dalle loro app.'),
-        const SizedBox(height: 10),
-        for (final m in agent.modules)
-          ToggleRow(
-              title: m.name,
-              detail: m.error ?? m.detail,
-              value: m.on,
-              onChanged: busy ? (_) {} : (v) => run(() => agent.setModule(m.id, v))),
-      ]);
 }
 
 class PermissionsPage extends StatefulWidget {

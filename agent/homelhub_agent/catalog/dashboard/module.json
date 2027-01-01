@@ -1,0 +1,20 @@
+{
+  "id": "dashboard",
+  "name": "Stato",
+  "version": "1.1.0",
+  "author": "HomeLhub",
+  "category": "Sistema",
+  "description": "CPU, memoria, dischi, GPU, temperatura e batteria",
+  "details": "Le misure che vedi nella pagina iniziale e quando apri il dispositivo. Ogni sistema lascia leggere cose diverse: ciò che manca non compare.",
+  "can": [
+    "Legge quanto sono usati processore, memoria e dischi"
+  ],
+  "systems": [
+    "linux",
+    "windows",
+    "android"
+  ],
+  "provides": [
+    "stats"
+  ]
+}

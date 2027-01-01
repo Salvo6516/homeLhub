@@ -1,5 +1,5 @@
 """
-Notifiche in arrivo sul desktop. GET /notifications, stesso formato su tutti i sistemi: {available, reason, updated_s_ago, items:[{app,title,text,time}]}
+Notifiche in arrivo sul desktop. GET /list, stesso formato su tutti i sistemi: {available, reason, updated_s_ago, items:[{app,title,text,time}]}
 
 Linux:   si ascoltano le chiamate Notify sul bus D-Bus della sessione utente (busctl monitor):
          funziona con qualsiasi ambiente grafico, ma vede solo le notifiche arrivate DOPO l'avvio dell'agent.
@@ -15,7 +15,8 @@ import threading
 import time
 from collections import deque
 
-from ...system import SYSTEM, session_env, wait
+from homelhub_agent import ui
+from homelhub_agent.system import SYSTEM, session_env, wait
 
 MATCH = "type='method_call',interface='org.freedesktop.Notifications',member='Notify'"
 
@@ -126,7 +127,8 @@ def status(req):
 
 
 def setup(ctx):
-    ctx.get("/notifications", status)
+    ctx.page([ui.notifications()])
+    ctx.get("/list", status)
     if SYSTEM == "linux":
         if shutil.which("busctl"):
             ctx.background(_monitor)

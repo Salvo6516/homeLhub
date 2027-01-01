@@ -68,7 +68,7 @@ class DragOut {
   static Future<void> _list(RemoteFile f, int id, int gen) async {
     try {
       final r = await f.store
-          .request(f.device, '/files/list', query: {'root': f.root, 'path': f.path});
+          .request(f.device, f.device.at('files', 'list'), query: {'root': f.root, 'path': f.path});
       final real = r['path'] as String, seen = {...f.ancestors, real};
       final items = [
         if (!f.ancestors.contains(real))

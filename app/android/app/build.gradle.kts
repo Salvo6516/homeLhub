@@ -59,7 +59,12 @@ val agentSource = tasks.register<Sync>("agentSource") {
 }
 
 chaquopy {
-    defaultConfig { version = "3.14" }
+    defaultConfig {
+        version = "3.14"
+        // I moduli si installano copiandoli dal catalogo: servono i sorgenti, e come file veri.
+        pyc { src = false }
+        extractPackages("homelhub_agent")
+    }
     sourceSets { getByName("main") { srcDir(layout.buildDirectory.dir("agent")) } }
 }
 

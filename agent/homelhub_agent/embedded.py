@@ -1,4 +1,7 @@
 """L'agent dentro l'app Android: lo avvia AgentService.kt, in un processo a parte."""
+import contextlib
+import io
+import json
 import os
 
 from . import cli, core, logfile
@@ -18,3 +21,15 @@ def run(folder, service):
     except Exception as e:
         print(f"{type(e).__name__}: {e}")
         failed(f"{type(e).__name__}: {e}")
+
+
+def manage(folder, args):
+    """I comandi che sui PC si danno con  python -m homelhub_agent,  chiesti dall'app. args e' JSON; torna cio' che stampano,
+    o lancia un'eccezione con il motivo."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        try:
+            cli.main(["--config", os.path.join(folder, "config.json"), *json.loads(args)])
+        except SystemExit as e:
+            raise RuntimeError(str(e))
+    return out.getvalue()

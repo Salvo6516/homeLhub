@@ -1,7 +1,8 @@
 """Riceve le notifiche dall'app HomeLhub del telefono e le tiene solo in memoria."""
 import time
 
-from ...core import HttpError
+from homelhub_agent import ui
+from homelhub_agent.core import HttpError
 
 _state = {"items": [], "at": None}
 
@@ -28,5 +29,6 @@ def status():
 
 
 def setup(ctx):
-    ctx.get("/notifications", lambda req: status())
-    ctx.post("/notifications", receive)
+    ctx.page([ui.notifications()])
+    ctx.get("/list", lambda req: status())
+    ctx.post("/list", receive)

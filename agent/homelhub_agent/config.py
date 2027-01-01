@@ -7,7 +7,10 @@ Configurazione: un file JSON leggibile solo dal proprietario. NON metterlo su Gi
     port          porta (8000)
     tls           "required": solo connessioni cifrate; "optional": anche in chiaro, per le app non ancora
                   aggiornate; "off": mai cifrate, solo dietro un proxy che cifra
-    modules       moduli attivi; se manca, tutti quelli ufficiali adatti a questo sistema
+    modules       moduli accesi, tra quelli installati nella cartella modules/
+    profile       phone, pc o server: l'ordine in cui l'app mostra i moduli, e quali mettere la prima volta
+    remote_install  true: chi ha il token puo' installare e togliere i moduli del catalogo
+    format        2 da quando i moduli si installano: serve a riconoscere una configurazione di prima
     shared_dirs   {"nome": "percorso"}: le uniche cartelle accessibili
     writable_dirs ["nome"]: quali di queste si possono modificare (nessuna, se manca)
     max_upload_mb limite per file caricato
@@ -56,6 +59,7 @@ class Config(dict):
             "shared_dirs": {"Download": str(Path.home() / "Downloads")},
             "writable_dirs": [],
             "max_upload_mb": 500,
+            "format": 2,
         })
         cfg.save()
         return cfg

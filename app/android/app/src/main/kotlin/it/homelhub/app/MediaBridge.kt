@@ -164,7 +164,7 @@ class MediaBridge(
         val body = describe()
         if (ack != null) body.put("ack", ack).put("ok", ok)
         io.execute {
-            try { agent.request("/media/session", body) } catch (e: Exception) { /* riprova al prossimo invio */ }
+            try { agent.request("/m/media/session", body) } catch (e: Exception) { /* riprova al prossimo invio */ }
         }
     }
 
@@ -206,7 +206,7 @@ class MediaBridge(
         var pause = 5_000L
         while (poller === Thread.currentThread()) {
             try {
-                val reply = agent.request("/media/commands?wait=25", readTimeoutMs = 35_000)
+                val reply = agent.request("/m/media/commands?wait=25", readTimeoutMs = 35_000)
                 if (reply?.code == 200) {
                     pause = 5_000L
                     if (poller !== Thread.currentThread()) return

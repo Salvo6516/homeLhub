@@ -1,0 +1,17 @@
+{
+  "id": "wake",
+  "name": "Accendi un PC",
+  "version": "1.0.0",
+  "author": "HomeLhub",
+  "category": "Rete",
+  "description": "Accende da lontano i computer spenti della stessa rete",
+  "details": "Manda al PC il segnale Wake-on-LAN. Va abilitato sul PC, nel BIOS e nella scheda di rete, e di solito funziona solo con il cavo. Installa questo modulo su un dispositivo sempre acceso che sta nella stessa rete del PC.",
+  "can": [
+    "Manda un segnale di accensione ai PC che aggiungi"
+  ],
+  "systems": [
+    "linux",
+    "windows",
+    "android"
+  ]
+}

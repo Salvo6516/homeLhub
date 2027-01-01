@@ -17,8 +17,9 @@ import shutil
 import subprocess
 import threading
 
-from ...core import Data, HttpError
-from ...system import SYSTEM, session_env, wait
+from homelhub_agent import ui
+from homelhub_agent.core import Data, HttpError
+from homelhub_agent.system import SYSTEM, session_env, wait
 
 ACTIONS = {"play", "pause", "toggle", "next", "previous", "volume", "mute", "seek"}
 
@@ -39,7 +40,7 @@ def empty(reason=None):
 
 MAX_ART = 5 * 1024 * 1024
 KEEP_ART = 6                    # piu' lettori e piu' app: ognuno chiede la sua
-_arts = {}                      # chiave -> (immagine, tipo), dalla piu' vecchia; le sole servite da /media/art
+_arts = {}                      # chiave -> (immagine, tipo), dalla piu' vecchia; le sole servite da /art
 _art_urls = {}                  # Linux: (indirizzo, data) -> chiave, per non rileggere ogni volta
 _art_lock = threading.Lock()
 
@@ -379,6 +380,7 @@ def command(req):
 
 
 def setup(ctx):
-    ctx.get("/media/status", status)
-    ctx.get("/media/art", art)
-    ctx.post("/media/command", command)
+    ctx.page([ui.media()])
+    ctx.get("/status", status)
+    ctx.get("/art", art)
+    ctx.post("/command", command)

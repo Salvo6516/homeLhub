@@ -10,15 +10,8 @@ import urllib.request
 
 import psutil
 
-# --- GPU NVIDIA (opzionale: se non c'e', l'agent funziona lo stesso) ---------
-try:
-    import pynvml
-    pynvml.nvmlInit()
-    GPU_OK = True
-except Exception as e:
-    GPU_OK = False
-    GPU_ERROR = str(e)
-
+from homelhub_agent import ui
+from . import nvidia
 
 # --- Campionamento CPU in background -----------------------------------------
 # cpu_percent misura l'uso dalla chiamata precedente. Se lo facessimo dentro
@@ -221,39 +214,8 @@ def disks_info() -> list:
     return disks
 
 
-def gpus_info() -> list:
-    if not GPU_OK:
-        return []
-    gpus = []
-    for i in range(pynvml.nvmlDeviceGetCount()):
-        h = pynvml.nvmlDeviceGetHandleByIndex(i)
-        name = pynvml.nvmlDeviceGetName(h)
-        if isinstance(name, bytes):
-            name = name.decode()
-        util = pynvml.nvmlDeviceGetUtilizationRates(h)
-        mem = pynvml.nvmlDeviceGetMemoryInfo(h)
-        try:
-            temp = pynvml.nvmlDeviceGetTemperature(h, pynvml.NVML_TEMPERATURE_GPU)
-        except Exception:
-            temp = None
-        try:
-            power = pynvml.nvmlDeviceGetPowerUsage(h) / 1000  # mW -> W
-        except Exception:
-            power = None
-        gpus.append({
-            "index": i,
-            "name": name,
-            "usage_percent": util.gpu,
-            "vram_total_bytes": mem.total,
-            "vram_used_bytes": mem.used,
-            "vram_usage_percent": round(mem.used / mem.total * 100, 1),
-            "temperature_c": temp,
-            "power_w": power,
-        })
-    return gpus
-
-
 def stats(req=None):
+    gpus = nvidia.gpus()
     return {
         "timestamp": time.time(),
         "device": {
@@ -265,11 +227,12 @@ def stats(req=None):
         "ram": ram_info(),
         "disks": disks_info(),
         "battery": battery_info(),
-        "gpus": gpus_info(),
-        "gpu_available": GPU_OK,
+        "gpus": gpus,
+        "gpu_available": bool(gpus),
     }
 
 
 def setup(ctx):
+    ctx.page([ui.stats()])
     ctx.background(_cpu_sampler)
     ctx.get("/stats", stats)

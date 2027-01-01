@@ -6,6 +6,7 @@ import 'package:homelhub/backup.dart';
 import 'package:homelhub/devices.dart';
 import 'package:homelhub/local_agent.dart';
 import 'package:homelhub/main.dart';
+import 'package:homelhub/marketplace.dart';
 import 'package:homelhub/qr.dart';
 import 'package:homelhub/settings.dart';
 import 'package:homelhub/this_device_page.dart';
@@ -13,6 +14,7 @@ import 'package:homelhub/ui/kit.dart';
 import 'package:homelhub/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'app_test.dart' show MemoryStorage;
+import 'fakes.dart';
 
 /// Un PC con ancora l'agent installato a mano.
 class FakePc extends FakeHost {
@@ -35,6 +37,16 @@ class FakeHost implements AgentHost {
   final Directory dir;
   final calls = <String>[];
   bool on = false, auto = true, works = true;
+  List<Map<String, Object?>> catalog = [
+    mod('dashboard', 'Stato', what: 'stats', more: {'installed': false, 'state': 'off', 'page': false}),
+    mod('files', 'File', what: 'files'),
+    mod('mio', 'Mio', more: {'custom': true, 'state': 'off', 'page': false}),
+    mod('services', 'Servizi', more: {'installed': false, 'state': 'unsupported', 'why': 'Serve systemd', 'page': false}),
+  ];
+  static const profiles = {
+    'phone': {'name': 'Telefono', 'modules': ['dashboard']},
+    'pc': {'name': 'PC', 'modules': ['dashboard', 'files', 'services']},
+  };
   @override
   Future<Map<String, dynamic>> state() async =>
       {'on': on, 'auto': auto, 'name': 'telefono di prova', 'files': true, 'listener': false};
@@ -69,6 +81,16 @@ class FakeHost implements AgentHost {
   Future<Map<String, String>> sharedByDefault() async => const {'Download': '/x/Download'};
   @override
   Future<void> setEarly(bool v) async => calls.add('early $v');
+  @override
+  Future<String> manage(List<String> args) async {
+    if (args.first == 'modules') return jsonEncode({'modules': catalog, 'profiles': profiles, 'profile': 'pc'});
+    calls.add(args.join(' '));
+    if (args.first == 'setup') {
+      final f = File('${dir.path}/config.json'), c = jsonDecode(f.readAsStringSync()) as Map;
+      f.writeAsStringSync(jsonEncode({...c, 'modules': args.sublist(3)}));
+    }
+    return '';
+  }
   @override
   get words => const (auto: 'Riparte', busy: 'Scegline un\'altra.', on: '');
 }
@@ -138,9 +160,11 @@ void main() {
 
     await a.stop();
     host.calls.clear();
-    await a.setModule('media', false);
-    expect(saved()['modules'], ['dashboard', 'files', 'notifications']);
-    expect(host.calls, isEmpty); // spento: si salva e basta
+    expect(a.fresh, isTrue);
+    await a.manage(['setup', '--', 'pc', 'files']);
+    expect(a.fresh, isFalse);
+    expect(saved()['modules'], ['files']);
+    expect(host.calls, ['setup -- pc files']); // spento: si salva e basta
     final again = agent();
     await again.load();
     expect(again.token, a.token);
@@ -174,6 +198,30 @@ void main() {
     build = 'di prima'; // app aggiornata, agent ancora acceso
     await a.refresh();
     expect(a.outdated, isTrue);
+  });
+
+  test('moduli: niente si perde per strada', () async {
+    final pc = FakePc(dir);
+    final a = LocalAgent(pc, probe: (_) async => pc.on ? {'modules': [{'id': 'files', 'state': 'error', 'error': 'Manca x'}]} : null,
+        step: const Duration(milliseconds: 5));
+    await a.load();
+    // Intanto un altro dispositivo ha cambiato i moduli: la modifica da qui non li tocca.
+    File('${dir.path}/config.json').writeAsStringSync(jsonEncode({...saved(), 'modules': ['mio']}));
+    await a.change({'port': 9001});
+    expect(saved()['modules'], ['mio']);
+    final here = LocalModules(a);
+    expect({for (final m in (await here.list()).modules) m.id: m.state}['files'], 'on');
+    await here.act('services', 'install');
+    await here.act('files', 'off');
+    await here.act('mio', 'uninstall', data: true);
+    expect(pc.calls, ['install -- services', 'disable -- files', 'remove --data -- mio']);
+    expect(pc.on, isFalse); // era spento: resta spento
+    await a.start();
+    final files = (await here.list()).modules.firstWhere((m) => m.id == 'files');
+    expect((files.state, files.error, files.on), ('error', 'Manca x', true)); // com'e' andato l'avvio lo sa l'agent acceso
+    pc.calls.clear();
+    await here.act('mio', 'on');
+    expect(pc.calls, ['enable -- mio', 'stop', 'start']);
   });
 
   test('di suo non condivide mai l\'intera home', () {
@@ -212,6 +260,8 @@ void main() {
     expect((await pc.folder()).path, '/x/y');
     await pc.setAuto(false);
     expect(File('${dir.path}/args').readAsLinesSync(), [dir.path, '-X utf8 -m homelhub_agent service auto off']);
+    await pc.manage(['add', '--', '/x/mio modulo']);
+    expect(File('${dir.path}/args').readAsLinesSync().last, '-X utf8 -m homelhub_agent add -- /x/mio modulo');
     await expectLater(pc.ask('firewall'), throwsA(predicate((e) => '$e' == 'Non è permesso')));
   }, testOn: 'linux');
 
@@ -234,6 +284,16 @@ void main() {
       expect(find.text('Permessi'), findsNothing); // su Linux non ce ne sono
       await t.tap(find.text('Condividi'));
       await settle(t);
+      expect(find.byType(ProfilePage), findsOneWidget); // la prima volta si sceglie cosa
+      expect(find.text('Servizi'), findsNothing); // qui non funzionerebbe
+      expect(t.takeException(), isNull);
+      await t.tap(find.text('Telefono'));
+      await t.pump();
+      await t.tap(find.text('File'));
+      await t.pump();
+      await t.tap(find.text('Installa e condividi'));
+      await settle(t);
+      expect(pc.calls, ['setup -- phone dashboard files', 'start']);
       expect(find.text('Condiviso con chi ha il codice. Continua anche a finestra chiusa.'), findsOneWidget);
       await t.tap(find.text('Anche prima di entrare'));
       await settle(t);
@@ -269,6 +329,8 @@ void main() {
       expect(find.text('Non è condiviso.'), findsOneWidget);
       expect(find.text('Ne mancano 2'), findsOneWidget);
       await t.tap(find.byType(ToggleRow));
+      await settle(t);
+      await t.tap(find.text('Installa e condividi'));
       await settle(t);
       expect(host.calls, containsAllInOrder(['ask notices', 'start']));
       expect(find.text('Condiviso con chi ha il codice.'), findsOneWidget);

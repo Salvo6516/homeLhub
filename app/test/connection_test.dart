@@ -10,6 +10,8 @@ import 'package:homelhub/ui/kit.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:homelhub/files_page.dart';
+import 'fakes.dart';
 import 'app_test.dart' show MemoryStorage, stats;
 
 final _openssl = Process.runSync('which', ['openssl']).exitCode == 0;
@@ -52,7 +54,7 @@ void main() {
   Future<DeviceState> poll(int port, String? fingerprint) async {
     asked.clear();
     final d = Device(id: '1', name: 'pc', host: '127.0.0.1', port: port, token: 'segreto', secure: true,
-        fingerprint: fingerprint, features: ['stats']);
+        fingerprint: fingerprint, modules: modules(['stats']));
     final store = DeviceStore(storage: MemoryStorage());
     addTearDown(store.dispose);
     await store.put(d);
@@ -153,14 +155,14 @@ void main() {
   });
 
   testWidgets('senza il modulo dello stato risulta acceso', (t) async {
-    final d = Device(id: '1', name: 'nas', host: 'h', token: 't', secure: true, features: ['files']);
+    final d = Device(id: '1', name: 'nas', host: 'h', token: 't', secure: true, modules: modules(['files']));
     final paths = <String>[];
     final storage = MemoryStorage()..value = jsonEncode([d.toJson()]);
     final store = DeviceStore(
         storage: storage,
         client: MockClient((r) async {
           paths.add('${r.url.scheme} ${r.url.path}');
-          return http.Response('{"type": "linux", "features": ["files"], "tls": {"fingerprint": "x"}}', 200);
+          return http.Response(jsonEncode({...infoWith(['files']), 'tls': {'fingerprint': 'x'}}), 200);
         }));
     await t.pumpWidget(HomeLhubApp(store: store));
     await t.pumpAndSettle();
@@ -169,8 +171,9 @@ void main() {
     expect(moodOf(d, store.stateOf(d)), Mood.awake);
     await t.tap(find.text('nas'));
     await t.pumpAndSettle();
-    expect(find.text('acceso'), findsOneWidget);
+    expect(find.byType(FilesPage), findsOneWidget); // si apre sulla prima pagina che c'e'
     expect(find.text('File'), findsOneWidget);
+    expect(find.text('Stato'), findsNothing);
     expect(find.text('Media'), findsNothing);
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
@@ -183,7 +186,7 @@ void main() {
         storage: storage,
         client: MockClient((r) async => http.Response(
             jsonEncode(r.url.path == '/info'
-                ? {'type': 'linux', 'features': ['stats'], 'tls': {'mode': 'optional', 'fingerprint': 'x'}}
+                ? {...infoWith(['stats']), 'tls': {'mode': 'optional', 'fingerprint': 'x'}}
                 : stats),
             200)));
     await t.pumpWidget(HomeLhubApp(store: store));

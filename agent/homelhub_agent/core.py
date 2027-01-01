@@ -17,7 +17,8 @@ from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlsplit
 
-from . import VERSION, system, tls
+from . import API, VERSION, system, tls
+from .config import Config
 
 MAX_CONNECTIONS = 128
 MAX_PER_CLIENT = 48
@@ -83,15 +84,14 @@ class Agent:
     def __init__(self, config, modules):
         self.config, self.modules = config, modules
         self.build = system.build()     # subito: un aggiornamento cambia i file sotto di noi
-        self.routes = {("GET", "/info"): self.info}
         self.fingerprint = None
         self._context = None
         self._wrong = Counter()         # token errati per indirizzo
         self._lock = threading.Lock()
         self._open = Counter()          # connessioni aperte per indirizzo
-        for m in modules:
-            if m.routes:
-                self.routes.update(m.routes)
+        self._switching = threading.Lock()
+        self._removed = {}              # moduli disinstallati da quando e' acceso: il loro codice e' ancora qui
+        self._route()
         if config.tls != "off":
             try:
                 cert, key = tls.ensure(config.path.parent)
@@ -102,11 +102,69 @@ class Agent:
                     raise SystemExit(f"Connessione cifrata non disponibile. {e}")
                 print(f"ATTENZIONE: connessione NON cifrata. {e}")
 
+    def _route(self):
+        routes = {("GET", "/info"): self.info, ("GET", "/modules"): self.catalog, ("POST", "/modules"): self.manage}
+        for m in self.modules:
+            routes |= m.routes
+        self.routes = routes        # tutto insieme: le richieste in corso vedono o prima o dopo
+
+    def manage(self, req):
+        """Installa, disinstalla, accende e spegne dall'app. Arriva solo un nome: il codice e' quello del catalogo che
+        l'agent ha gia' con se'. Gli altri moduli sono codice di qualcuno: solo dal dispositivo."""
+        from . import loader, market
+        d = req.json()
+        id, action = (d.get("id"), d.get("action")) if isinstance(d, dict) else (None, None)
+        if not isinstance(id, str) or action not in ("on", "off", "install", "uninstall"):
+            raise HttpError(400, "Richiesta non valida")
+        with self._switching:
+            m = next((m for m in self.modules if m.id == id), None)
+            if not m and (action != "install" or id not in market.ids()):
+                raise HttpError(404, "Modulo sconosciuto")
+            if m and m.custom:
+                raise HttpError(403, "Questo modulo si gestisce solo dal dispositivo")
+            try:
+                if action in ("install", "uninstall"):
+                    if not self.remote_install:
+                        raise HttpError(403, "Questo dispositivo non permette di installare moduli a distanza")
+                    if action == "install":
+                        market.install(self.config, id)
+                        m = loader.Module(self.config.path.parent / "modules" / id)
+                        old = self._removed.pop(id, None)
+                        m = old if old and old.digest == m.digest else m        # senza avviarlo una seconda volta
+                        self.modules = market.ordered(self.config, [*self.modules, m])
+                        m.start(self.config)
+                    else:
+                        market.remove(self.config, id, data=d.get("data") is True)
+                        m.stop()
+                        self.modules = [x for x in self.modules if x is not m]
+                        self._removed[id] = m
+                else:
+                    if m.state == "unsupported":
+                        raise HttpError(409, m.why)
+                    market.turn(self.config, id, action == "on")
+                    m.start(self.config) if action == "on" else m.stop()
+            except loader.Bad as e:
+                raise HttpError(409, str(e))
+            except OSError as e:
+                raise HttpError(500, f"Non riuscito: {e.strerror or e}")
+            self._route()
+        return self.catalog()
+
+    @property
+    def remote_install(self):
+        """Lo decide solo chi sta al dispositivo."""
+        return self.config.get("remote_install") is True
+
+    def catalog(self, req=None):
+        """Come info, con anche i moduli che si possono installare."""
+        from . import market
+        return {**self.info(), "modules": market.listing(self.config, self.modules)}
+
     def info(self, req=None):
         return {
-            "name": self.config.name, "type": system.SYSTEM, "version": VERSION, "build": self.build,
-            "features": [f for m in self.modules if m.state == "on" for f in m.provides],
-            "modules": [m.describe() for m in self.modules],
+            "name": self.config.name, "type": system.SYSTEM, "version": VERSION, "build": self.build, "api": API,
+            "features": [],     # le app di prima cercano qui cosa mostrare: niente, i percorsi sono cambiati
+            "modules": [m.describe() for m in self.modules], "remote_install": self.remote_install,
             "tls": {"mode": self.config.tls, "fingerprint": self.fingerprint},
         }
 

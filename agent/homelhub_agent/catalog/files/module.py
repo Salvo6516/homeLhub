@@ -4,7 +4,8 @@ import os
 import tempfile
 from pathlib import Path
 
-from ...core import Data, File, HttpError
+from homelhub_agent import ui
+from homelhub_agent.core import Data, File, HttpError
 from . import fileops as ops
 
 CFG = None
@@ -103,15 +104,16 @@ def upload(req):
 
 
 def setup(ctx):
+    ctx.page([ui.files()])
     global CFG
     CFG = ctx.config
     for name, path in missing_dirs():
         print(f"ATTENZIONE: la cartella condivisa '{name}' non esiste ({path})")
     for (method, path), fn in ops.ROUTES.items():
         ctx.routes[method, path] = lambda req, fn=fn: fn(CFG, req.query)
-    ctx.get("/files/roots", lambda req: ops.roots(CFG))
-    ctx.get("/files/list", lambda req: list_dir(req.get("root"), req.get("path")))
-    ctx.get("/files/thumb", lambda req: Data(ops.thumb(CFG, req.get("root"), req.get("path")), "image/jpeg"))
-    ctx.get("/files/download", lambda req: download(req.get("root"), req.get("path")))
-    ctx.put("/files/upload", upload)
-    ctx.post("/files/mkdir", lambda req: make_dir(req.get("root"), req.get("path"), req.get("name")))
+    ctx.get("/roots", lambda req: ops.roots(CFG))
+    ctx.get("/list", lambda req: list_dir(req.get("root"), req.get("path")))
+    ctx.get("/thumb", lambda req: Data(ops.thumb(CFG, req.get("root"), req.get("path")), "image/jpeg"))
+    ctx.get("/download", lambda req: download(req.get("root"), req.get("path")))
+    ctx.put("/upload", upload)
+    ctx.post("/mkdir", lambda req: make_dir(req.get("root"), req.get("path"), req.get("name")))

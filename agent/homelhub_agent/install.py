@@ -20,6 +20,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from .loader import discover
 from .service import HOME, Fail, Linux
 from .system import SYSTEM
 
@@ -181,9 +182,14 @@ def remove(service, purge=False):
     if purge:
         for name in ("config.json", "config.json.prima", "cert.pem", "key.pem", "service.json", "agent.log", "agent.log.1"):
             (service.folder / name).unlink(missing_ok=True)
-        try:
-            service.folder.rmdir()
-        except OSError:
-            pass                    # c'e' dell'altro, che non abbiamo messo noi
+        for m in discover(service.folder):
+            if not m.custom:        # quelli scritti dall'utente restano
+                shutil.rmtree(m.folder)
+                shutil.rmtree(service.folder / "modules-data" / m.id, ignore_errors=True)
+        for folder in (service.folder / "modules", service.folder / "modules-data", service.folder):
+            try:
+                folder.rmdir()
+            except OSError:
+                pass                # non c'e', o c'e' dell'altro che non abbiamo messo noi
     launcher().unlink(missing_ok=True)
     shutil.rmtree(HOME)

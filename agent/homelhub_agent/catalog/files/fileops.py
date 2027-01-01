@@ -1,14 +1,14 @@
 """
 Operazioni sui file: percorsi, permessi, cestino, ricerca e miniature.
 
-    GET  /files/search?root&path&q           nomi che contengono q, anche nelle sottocartelle
-    GET  /files/thumb?root&path              miniatura JPEG (serve Pillow, altrimenti 501)
-    GET  /files/trash?root                   contenuto del cestino
-    POST /files/rename?root&path&name
-    POST /files/move|copy?root&path&to_root&to_path
-    POST /files/delete?root&path             sposta nel cestino
-    POST /files/trash/restore?root&id
-    POST /files/trash/empty?root             elimina davvero
+    GET  /search?root&path&q           nomi che contengono q, anche nelle sottocartelle
+    GET  /thumb?root&path              miniatura JPEG (serve Pillow, altrimenti 501)
+    GET  /trash?root                   contenuto del cestino
+    POST /rename?root&path&name
+    POST /move|copy?root&path&to_root&to_path
+    POST /delete?root&path             sposta nel cestino
+    POST /trash/restore?root&id
+    POST /trash/empty?root             elimina davvero
 
 Tutto cio' che modifica, caricamenti compresi, funziona solo nelle cartelle elencate in
 "writable_dirs" della configurazione (nomi presi da shared_dirs). Nessuna operazione sovrascrive.
@@ -28,8 +28,8 @@ import unicodedata
 from collections import deque
 from pathlib import Path
 
-from ... import androidos
-from ...core import HttpError as FileError
+from homelhub_agent import androidos
+from homelhub_agent.core import HttpError as FileError
 
 TRASH = ".homelhub-trash"       # dentro la cartella condivisa: spostarci un file e' immediato
 MAX_RESULTS = 300
@@ -422,14 +422,14 @@ def thumb(cfg, root, rel):
 
 # q contiene i parametri dell'indirizzo.
 ROUTES = {
-    ("GET", "/files/search"): lambda c, q: search(c, q.get("root", ""), q.get("path", ""), q.get("q", "")),
-    ("GET", "/files/trash"): lambda c, q: trash_list(c, q.get("root", "")),
-    ("POST", "/files/rename"): lambda c, q: rename(c, q.get("root", ""), q.get("path", ""), q.get("name", "")),
-    ("POST", "/files/move"): lambda c, q: move(
+    ("GET", "/search"): lambda c, q: search(c, q.get("root", ""), q.get("path", ""), q.get("q", "")),
+    ("GET", "/trash"): lambda c, q: trash_list(c, q.get("root", "")),
+    ("POST", "/rename"): lambda c, q: rename(c, q.get("root", ""), q.get("path", ""), q.get("name", "")),
+    ("POST", "/move"): lambda c, q: move(
         c, q.get("root", ""), q.get("path", ""), q.get("to_root", ""), q.get("to_path", "")),
-    ("POST", "/files/copy"): lambda c, q: copy(
+    ("POST", "/copy"): lambda c, q: copy(
         c, q.get("root", ""), q.get("path", ""), q.get("to_root", ""), q.get("to_path", "")),
-    ("POST", "/files/delete"): lambda c, q: delete(c, q.get("root", ""), q.get("path", "")),
-    ("POST", "/files/trash/restore"): lambda c, q: restore(c, q.get("root", ""), q.get("id", "")),
-    ("POST", "/files/trash/empty"): lambda c, q: empty_trash(c, q.get("root", "")),
+    ("POST", "/delete"): lambda c, q: delete(c, q.get("root", ""), q.get("path", "")),
+    ("POST", "/trash/restore"): lambda c, q: restore(c, q.get("root", ""), q.get("id", "")),
+    ("POST", "/trash/empty"): lambda c, q: empty_trash(c, q.get("root", "")),
 }

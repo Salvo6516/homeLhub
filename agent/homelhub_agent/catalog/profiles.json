@@ -1,0 +1,5 @@
+{
+  "phone": {"name": "Telefono", "modules": ["dashboard", "media", "notifications", "files"]},
+  "pc": {"name": "PC", "modules": ["dashboard", "files", "media", "notifications", "processes"]},
+  "server": {"name": "Server", "modules": ["dashboard", "services", "processes", "files"]}
+}

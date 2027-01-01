@@ -13,6 +13,7 @@ import 'package:homelhub/ui/kit.dart';
 import 'package:homelhub/vitals.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'fakes.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _Memory implements DeviceStorage {
@@ -177,11 +178,13 @@ void main() {
       storage: _Memory(jsonEncode([for (final d in devices) d.toJson()])),
       client: MockClient((r) async => dead.contains(r.url.host)
           ? throw const SocketException('spento')
-          : r.url.path == '/stats'
+          : r.url.path == '/info'
+              ? http.Response(jsonEncode(infoWith(['stats'])), 200)
+          : r.url.path == '/m/dashboard/stats'
               ? http.Response(jsonEncode(_stats(34, battery: r.url.host == 'b' ? 9 : 80)), 200)
               : http.Response('{"detail": "Not Found"}', 404)));
 
-  Device device(String id) => Device(id: id, name: 'nome-$id', host: id, token: 't', features: const ['stats'], color: id.codeUnitAt(0) - 97);
+  Device device(String id) => Device(id: id, name: 'nome-$id', host: id, token: 't', modules: modules(['stats']), color: id.codeUnitAt(0) - 97);
 
   for (final width in [360.0, 1280.0]) {
     testWidgets('iniziale a $width: umori, primo piano, puntina', (t) async {
@@ -262,12 +265,14 @@ void main() {
       DeviceStore fresh() => DeviceStore(
           storage: _Memory(jsonEncode([
             for (final id in ['a', 'b', 'c'])
-              Device(id: id, name: 'portatile-del-soggiorno-$id', host: id, token: 't', features: const ['stats', 'media']).toJson()
+              Device(id: id, name: 'portatile-del-soggiorno-$id', host: id, token: 't', modules: modules(['stats', 'media'])).toJson()
           ])),
           client: MockClient((r) async => r.url.host == 'c'
               ? throw const SocketException('spento')
               : http.Response(
-                  jsonEncode(r.url.path == '/stats'
+                  jsonEncode(r.url.path == '/info'
+                      ? infoWith(['stats', 'media'])
+                      : r.url.path == '/m/dashboard/stats'
                       ? _stats(97, plugged: true)
                       : {'available': true, 'state': 'playing', 'title': 'Un titolo piuttosto lungo', 'artist': 'Artista', 'can': {'play_pause': true}}),
                   200)));

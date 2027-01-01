@@ -9,6 +9,7 @@ import 'package:homelhub/panels.dart';
 import 'package:homelhub/storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'fakes.dart';
 
 const stats = {
   'device': {'os': 'Linux', 'uptime_seconds': 90000},
@@ -46,7 +47,7 @@ void main() {
       storage: storage,
       client: MockClient((r) async {
         if (r.headers['Authorization'] != 'Bearer giusto') return http.Response('{}', 401);
-        if (r.url.path == '/media/command') {
+        if (r.url.path == '/m/media/command') {
           commands.add('${r.method} ${r.url.query}');
           return r.url.queryParameters['action'] == 'next'
               ? http.Response('{"detail": "Il lettore ha rifiutato il comando"}', 409)
@@ -54,8 +55,9 @@ void main() {
         }
         return http.Response.bytes(
             utf8.encode(jsonEncode(switch (r.url.path) {
-              '/media/status' => media,
-              '/notifications' => notifications,
+              '/m/media/status' => media,
+              '/m/notifications/list' => notifications,
+              '/info' => infoWith(['stats', 'files', 'media', 'notifications']),
               _ => stats,
             })),
             200);

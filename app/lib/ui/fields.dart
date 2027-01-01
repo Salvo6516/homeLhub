@@ -33,7 +33,7 @@ String ago(DateTime t) {
 String trouble(Device d, DeviceState s) => !d.enabled
     ? 'disattivato'
     : switch (s.status) {
-        Status.online => '',
+        Status.online => d.outdated ? 'da aggiornare' : d.ahead ? 'più aggiornato di questa app' : '',
         Status.pending => 'mi collego…',
         Status.auth => 'token errato',
         Status.identity => 'identità da confermare',

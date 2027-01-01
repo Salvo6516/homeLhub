@@ -1,0 +1,21 @@
+{
+  "id": "media",
+  "name": "Media",
+  "version": "1.1.0",
+  "author": "HomeLhub",
+  "category": "Multimedia",
+  "description": "Brano in riproduzione, comandi del lettore e volume",
+  "details": "Funziona con i lettori che si fanno comandare dal sistema: browser, Spotify, VLC e molti altri.",
+  "can": [
+    "Vede cosa stai ascoltando o guardando",
+    "Comanda il lettore e cambia il volume"
+  ],
+  "systems": [
+    "linux",
+    "windows",
+    "android"
+  ],
+  "provides": [
+    "media"
+  ]
+}

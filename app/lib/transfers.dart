@@ -138,7 +138,7 @@ class Transfers extends ChangeNotifier {
     final t = Transfer(d, name, size, upload: false, source: '$root/$path');
     await _run(t, () async {
       final r = await _client.send(http.AbortableRequest(
-          'GET', d.uri('/files/download', {'root': root, 'path': path}),
+          'GET', d.uri(d.at('files', 'download'), {'root': root, 'path': path}),
           abortTrigger: t._abort.future)
         ..headers.addAll(d.headers));
       if (r.statusCode != 200) {
@@ -199,7 +199,7 @@ class Transfers extends ChangeNotifier {
       _progress(t, b.length);
       return b;
     });
-    final uri = d.uri('/files/upload', {'root': root, 'path': path, 'name': name, 'overwrite': '$overwrite'});
+    final uri = d.uri(d.at('files', 'upload'), {'root': root, 'path': path, 'name': name, 'overwrite': '$overwrite'});
     final r = await _client.send(_Put(uri, body, t._abort.future)
       ..contentLength = length
       ..headers.addAll(d.headers));
@@ -215,7 +215,7 @@ class Transfers extends ChangeNotifier {
       final over = Completer<void>(); // chiude la sorgente anche se la destinazione rifiuta
       try {
         final r = await _client.send(http.AbortableRequest(
-            'GET', from.uri('/files/download', {'root': fromRoot, 'path': fromPath}),
+            'GET', from.uri(from.at('files', 'download'), {'root': fromRoot, 'path': fromPath}),
             abortTrigger: Future.any([t._abort.future, over.future]))
           ..headers.addAll(from.headers));
         if (r.statusCode != 200) {

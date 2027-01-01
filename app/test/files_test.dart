@@ -35,7 +35,7 @@ void main() {
     final data = List.generate(300000, (i) => i % 251);
     var received = <int>[];
     server.listen((r) async {
-      if (r.uri.path == '/files/download') {
+      if (r.uri.path == '/m/files/download') {
         if (r.uri.queryParameters['path'] == 'manca') {
           r.response.statusCode = 404;
           r.response.write('{"detail": "File non trovato"}');
@@ -105,10 +105,10 @@ void main() {
         await body.drain<void>(); // prima: chi aspetta l'elenco non deve trovarlo a meta' lettura
         uploads.add('$path/${r.url.queryParameters['name']}');
       }
-      if (r.url.path == '/files/mkdir') uploads.add('mkdir $path/${r.url.queryParameters['name']}');
+      if (r.url.path == '/m/files/mkdir') uploads.add('mkdir $path/${r.url.queryParameters['name']}');
       final reply = switch (r.url.path) {
-        '/files/roots' => '[{"id": "Download", "name": "Download"}]',
-        '/files/upload' || '/files/mkdir' => '{"name": "x", "size": 1}',
+        '/m/files/roots' => '[{"id": "Download", "name": "Download"}]',
+        '/m/files/upload' || '/m/files/mkdir' => '{"name": "x", "size": 1}',
         _ when path == 'foto' =>
           '{"path": "foto", "items": [{"name": "mare.jpg", "is_dir": false, "size": 2048, "modified": 1.0}, {"name": "sole.jpg", "is_dir": false, "size": 1024, "modified": 1.0}]}',
         _ => '{"path": "", "items": [{"name": "foto", "is_dir": true, "size": null, "modified": 1.0}]}',
@@ -185,8 +185,8 @@ void main() {
     var downloads = 0;
     final store = DeviceStore(
         client: MockClient((r) async => switch (r.url.path) {
-              '/files/roots' => http.Response('[{"id": "R"}]', 200),
-              '/files/download' =>
+              '/m/files/roots' => http.Response('[{"id": "R"}]', 200),
+              '/m/files/download' =>
                 downloads++ == 0 ? http.Response('{"detail": "No"}', 403) : http.Response('dati!', 200),
               _ => http.Response(
                   '{"items": [{"name": "a b.txt", "is_dir": false, "size": 5, "modified": 1.0}]}', 200),

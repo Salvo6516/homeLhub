@@ -355,7 +355,8 @@ class DockItem {
 
 /// Barra delle pagine: strisce da etichettatrice, quella aperta e' incollata un po' storta.
 class Dock extends StatelessWidget {
-  const Dock(this.items, {super.key, this.trailing});
+  const Dock(this.items, {super.key, this.first, this.trailing});
+  final DockItem? first; // staccata dalle altre
   final List<DockItem> items;
   final Widget? trailing;
 
@@ -378,6 +379,15 @@ class Dock extends StatelessWidget {
                     mainAxisAlignment: narrow && trailing == null ? MainAxisAlignment.center : MainAxisAlignment.start,
                     // Una accanto all'altra, quante che siano. Spazio in proporzione al nome: su un telefono stretto si stringono tutte allo stesso modo.
                     children: [
+                      if (first case final f?) ...[
+                        Flexible(flex: f.label.length + 3, child: _Strip(f, narrow)),
+                        if (items.isNotEmpty)
+                          Container(
+                              width: 2,
+                              height: 30,
+                              margin: EdgeInsets.symmetric(horizontal: narrow ? 4 : 9),
+                              color: p.legible(p.dim, from: p.high, ratio: 2)),
+                      ],
                       for (final i in items)
                         Flexible(flex: i.label.length + 3 + (i.count > 0 ? 3 : 0), child: _Strip(i, narrow)),
                     ],

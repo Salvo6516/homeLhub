@@ -1,0 +1,20 @@
+{
+  "id": "notifications",
+  "name": "Notifiche",
+  "version": "1.1.0",
+  "author": "HomeLhub",
+  "category": "Sistema",
+  "description": "Le notifiche arrivate sul dispositivo",
+  "details": "Restano in memoria finché l'agent è acceso e non vengono salvate. Su Windows e sui telefoni serve un permesso del sistema.",
+  "can": [
+    "Legge il testo delle notifiche, che può contenere messaggi e codici"
+  ],
+  "systems": [
+    "linux",
+    "windows",
+    "android"
+  ],
+  "provides": [
+    "notifications"
+  ]
+}

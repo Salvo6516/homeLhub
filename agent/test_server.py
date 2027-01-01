@@ -112,7 +112,7 @@ class InstallTest(Temp):
         # Da una cartella con nomi che farebbero confusione.
         (self.tmp / "json.py").write_text("raise SystemExit('preso quello sbagliato')")
         out = subprocess.run([str(command), "--version"], cwd=self.tmp, capture_output=True, text=True)
-        self.assertEqual((out.stdout.strip(), out.stderr), ("2.0.0", ""))
+        self.assertEqual((out.stdout.strip(), out.stderr), ("2.1.0", ""))
         self.assertFalse((self.tmp / "cfg").exists())       # installare non accende e non configura nulla
 
         r = subprocess.run([str(command), "update", str(self.build("1.0.11"))], capture_output=True, text=True)
@@ -224,10 +224,10 @@ class MenuTest(Temp):
         return json.loads(self.path.read_text())
 
     def test_first_time(self):
-        m = self.menu("nas", "192.168.1.9", str(self.share), None, "Esci", linger=False)
+        m = self.menu("nas", "192.168.1.9", str(self.share), "Continua", None, "Esci", linger=False)
         c = self.saved()
         self.assertEqual((c["name"], c["listen"], c["port"], c["tls"]), ("nas", ["192.168.1.9", "127.0.0.1"], 8003, "required"))
-        self.assertEqual((c["shared_dirs"], c["writable_dirs"], c["modules"]), ({"Foto": str(self.share)}, [], ["dashboard", "files"]))
+        self.assertEqual((c["shared_dirs"], c["writable_dirs"], c["modules"]), ({"Foto": str(self.share)}, [], ["dashboard", "services", "processes", "files"]))
         self.assertGreater(len(c["token"]), 40)
         self.assertTrue(m.service.lingers and m.service.wanted["on"])       # o si spegnerebbe uscendo da SSH
         self.assertIn("restart", m.service.calls)
@@ -235,50 +235,54 @@ class MenuTest(Temp):
         self.assertEqual(os.stat(self.path.parent).st_mode & 0o777, 0o700)
 
     def test_leaving_halfway_writes_nothing(self):
-        for answers in ([None], ["nas", None], ["nas", "192.168.1.9", None]):
+        for answers in ([None], ["nas", None], ["nas", "192.168.1.9", None], ["nas", "192.168.1.9", "", None]):
             self.menu(*answers)
             self.assertFalse(self.path.parent.exists())
 
     def test_public_address_needs_a_yes(self):
-        m = self.menu("nas", "Tutte le reti", "No", "8.8.4.4", "Va bene", "", None, "Esci")
+        m = self.menu("nas", "Tutte le reti", "No", "8.8.4.4", "Va bene", "", "Continua", None, "Esci")
         self.assertEqual(self.saved()["listen"], ["8.8.4.4", "127.0.0.1"])
         self.assertIn("Raggiungibile da Internet: 8.8.4.4", m.term.seen[-1])
 
     def test_without_permission_to_stay_on(self):
         svc = FakeService(self.path, linger=False)
         svc.can_linger = False
-        m = self.menu("nas", "192.168.1.9", "", None, "Esci", svc=svc)
+        m = self.menu("nas", "192.168.1.9", "", "Continua", None, "Esci", svc=svc)
         self.assertIn("enable-linger", m.term.seen[-1])
         self.assertTrue(svc.wanted["on"])
 
     def test_changes(self):
-        self.menu("nas", "192.168.1.9", "", None, "Esci")
+        self.menu("nas", "192.168.1.9", "", "Continua", None, "Esci")
         token = self.saved()["token"]
         self.menu("Cartelle", "Aggiungi", str(self.share), "Aggiungi", str(self.share), "Foto 2", "Permetti", "Foto", "Non condiv", None,
-                  "Moduli", "Media", "File", None,
+                  "Moduli", "Marketplace", "Media", "Installa", None, "File", "Spegni", "Servizi", "Disinstalla", "Disinstalla",
+                  "Installare a", "Permetti", None,
                   "Rete", "Porta", "9000", "Nome", "casa", "Cambia", "Cambia", None, "Avvia con", "Spegni", "Esci")
         c = self.saved()
         self.assertEqual((c["shared_dirs"], c["writable_dirs"]), ({"Foto 2": str(self.share)}, ["Foto 2"]))
-        self.assertEqual((c["modules"], c["port"], c["name"]), (["dashboard", "media"], 9000, "casa"))
+        self.assertEqual((c["modules"], c["port"], c["name"]), (["dashboard", "processes", "media"], 9000, "casa"))
+        self.assertIs(c["remote_install"], True)
+        self.assertFalse((self.path.parent / "modules/services").exists())
         self.assertNotEqual(c["token"], token)
         w = service.Service(self.path).wanted
         self.assertEqual((w["on"], w["auto"]), (False, False))
 
     def test_connect_page(self):
-        self.menu("nas", "192.168.1.9", "", None, "Esci")
+        self.menu("nas", "192.168.1.9", "", "Continua", None, "Esci")
         m = self.menu("Collega", "Un altro", "casa.esempio.it", "Esci")
         page = m.term.seen[-2]
         self.assertIn("casa.esempio.it", page)
         self.assertIn(self.saved()["token"], page)
 
     def test_without_systemd(self):
-        with mock.patch.object(service.os.path, "isdir", return_value=False):
-            m = self.menu("nas", "192.168.1.9", "", "Esci")
+        real = os.path.isdir
+        with mock.patch.object(service.os.path, "isdir", lambda p: p != "/run/systemd/system" and real(p)):
+            m = self.menu("nas", "192.168.1.9", "", "Continua", "Esci")
         self.assertIn("homelhub-agent run", m.term.seen[-1])
         self.assertFalse(m.service.wanted["on"])
 
     def test_failure_shows_the_reason(self):
-        self.menu("nas", "192.168.1.9", "", None, "Esci")
+        self.menu("nas", "192.168.1.9", "", "Continua", None, "Esci")
         (self.path.parent / "agent.log").write_text("--- 1\nIn ascolto su x\n--- 2\nNon posso ascoltare su x: occupata\n--- 3\nAgent\n")
         self.up.return_value = False
         self.assertIn("Non posso ascoltare su x: occupata", self.menu("Esci").term.seen[-1])

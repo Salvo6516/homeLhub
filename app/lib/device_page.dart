@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'device_form.dart';
 import 'devices.dart';
 import 'files_page.dart';
+import 'marketplace.dart';
+import 'module_page.dart';
 import 'palette.dart';
 import 'panels.dart';
 import 'trust.dart';
@@ -130,10 +132,23 @@ class DevicePage extends StatefulWidget {
 
 /// Si costruisce solo la pagina aperta, quindi solo lei interroga l'agent.
 class _DevicePageState extends State<DevicePage> {
-  String _page = 'dashboard';
+  String? _page; // null = quella di partenza
+  static const _modules = '/moduli', _status = '/stato';
 
   void _edit(Device d) => Navigator.of(context)
       .push(MaterialPageRoute<void>(builder: (_) => DeviceForm(store: widget.store, device: d)));
+
+  Future<void> _more(List<DeviceModule> pages) async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      builder: (c) => SafeArea(
+        child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(vertical: 10), children: [
+          for (final p in pages) ListTile(title: Text(p.name), onTap: () => Navigator.pop(c, p.id)),
+        ]),
+      ),
+    );
+    if (picked != null && mounted) setState(() => _page = picked);
+  }
 
   Future<void> _secure(Device d) async {
     final messenger = ScaffoldMessenger.of(context);
@@ -160,28 +175,54 @@ class _DevicePageState extends State<DevicePage> {
             // Da qui in giu' tutto prende il colore del dispositivo.
             data: _themed(base, base.device(d.color)),
             child: Builder(builder: (context) {
-              final pages = [
-                ('dashboard', 'Stato'),
-                if (d.enabled && d.has('media')) ('media', 'Media'),
-                if (d.enabled && d.has('files')) ('files', 'File'),
-                if (d.enabled && d.has('notifications')) ('notifications', 'Notifiche'),
-              ];
-              final page = pages.any((p) => p.$1 == _page) ? _page : 'dashboard';
+              final known = d.enabled && d.modules != null, pages = known ? d.pages : const <DeviceModule>[];
+              // Su un telefono in basso ce ne stanno cinque, Moduli compresa: le altre dietro "Altro".
+              final room = MediaQuery.sizeOf(context).width < 600 ? 4 : 8;
+              final shown = pages.length > room ? pages.sublist(0, room - 1) : pages, more = pages.sublist(shown.length);
+              // Si parte dalle misure. Se non risponde, da li' si vede il perche'.
+              final first = pages.where((m) => m.id == d.provider('stats')).firstOrNull ?? (s.live ? pages.firstOrNull : null);
+              final one = pages.where((m) => m.id == _page).firstOrNull ?? (_page == _modules ? null : first);
+              final page = one?.id ?? (known && (s.live || _page == _modules) ? _modules : _status);
+              final blocks = one?.blocks, only = blocks?.length == 1 ? blocks!.single['type'] : null;
+              final here = one == null ? d : d.of(one.id);
+              final counter = d.provider('notifications');
               return Scaffold(
-                extendBody: page != 'files',
-                body: switch (page) {
-                  'files' => FilesPage(key: ValueKey(d.id), store: store, device: d),
-                  'media' => _Panel(device: d, state: s, child: MediaPanel(store: store, device: d)),
-                  'notifications' => _Panel(device: d, state: s, child: NotificationsPanel(store: store, device: d)),
-                  _ => _Status(store: store, device: d, state: s, onEdit: () => _edit(d), onSecure: () => _secure(d)),
+                extendBody: only != 'files',
+                body: switch (only) {
+                  _ when page == _status => _Status(store: store, device: d, state: s, onEdit: () => _edit(d), onSecure: () => _secure(d)),
+                  _ when page == _modules => _Panel(
+                      device: d,
+                      state: s,
+                      scroll: false,
+                      onEdit: () => _edit(d),
+                      child: ModulesView(
+                          key: ValueKey(d.id),
+                          source: RemoteModules(store, d),
+                          onOpen: (id) async {
+                            if (d.hidden.contains(id)) {
+                              await store.arrange(d, order: d.order, hidden: [for (final x in d.hidden) if (x != id) x]);
+                            }
+                            if (mounted) setState(() => _page = id);
+                          },
+                          top: d.has('stats') || !s.live || !s.canSecure ? null : _SecureOffer(() => _secure(d)))),
+                  'stats' when page == d.provider('stats') =>
+                    _Status(store: store, device: d, state: s, onEdit: () => _edit(d), onSecure: () => _secure(d)),
+                  'files' => FilesPage(key: ValueKey('${d.id}/$page'), store: store, device: here),
+                  'media' => _Panel(device: d, state: s, child: MediaPanel(key: ValueKey(page), store: store, device: here)),
+                  'notifications' =>
+                    _Panel(device: d, state: s, child: NotificationsPanel(key: ValueKey(page), store: store, device: here)),
+                  _ => _Panel(device: d, state: s, child: ModulePanel(key: ValueKey(page), store: store, device: d, id: page)),
                 },
-                bottomNavigationBar: pages.length < 2
+                bottomNavigationBar: !known
                     ? null
                     : Dock([
-                        for (final p in pages)
-                          DockItem(p.$2, () => setState(() => _page = p.$1),
-                              selected: p.$1 == page, count: p.$1 == 'notifications' ? s.notifications ?? 0 : 0),
-                      ]),
+                        for (final m in shown)
+                          DockItem(m.name, () => setState(() => _page = m.id),
+                              selected: m.id == page, count: m.id == counter ? s.notifications ?? 0 : 0),
+                        if (more.isNotEmpty)
+                          DockItem(more.where((m) => m.id == page).firstOrNull?.name ?? 'Altro', () => _more(more),
+                              selected: more.any((m) => m.id == page)),
+                      ], first: DockItem('Moduli', () => setState(() => _page = _modules), selected: page == _modules)),
               );
             }),
           );
@@ -264,12 +305,15 @@ class _Status extends StatelessWidget {
           : null;
       final log = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (state.live && state.canSecure)
+          _SecureOffer(onSecure),
+        if (state.live && (device.outdated || device.ahead))
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
-            child: Wrap(spacing: 14, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              Text('Ora questo agent sa cifrare la connessione.', style: typed(16, color: p.ink, bold: false)),
-              OutlinedButton(onPressed: onSecure, child: const Text('Attiva')),
-            ]),
+            child: Text(
+                device.outdated
+                    ? 'Aggiorna HomeLhub su ${device.name}: la versione che c\'è lì non si capisce più con questa app.'
+                    : 'Aggiorna questa app: su ${device.name} c\'è una versione più nuova.',
+                style: typed(18, color: p.ink)),
           ),
         EventLog('Oggi qui', store: store, device: device),
       ]);
@@ -316,9 +360,24 @@ class _Status extends StatelessWidget {
   }
 }
 
-/// Media e notifiche: una fascia col nome, poi il contenuto.
+class _SecureOffer extends StatelessWidget {
+  const _SecureOffer(this.onSecure);
+  final VoidCallback onSecure;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+        child: Wrap(spacing: 14, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          Text('Ora questo agent sa cifrare la connessione.', style: typed(16, color: context.pal.ink, bold: false)),
+          OutlinedButton(onPressed: onSecure, child: const Text('Attiva')),
+        ]),
+      );
+}
+
+/// Una fascia col nome, poi il contenuto.
 class _Panel extends StatelessWidget {
-  const _Panel({required this.device, required this.state, required this.child});
+  const _Panel({required this.device, required this.state, required this.child, this.scroll = true, this.onEdit});
+  final bool scroll; // falso se il contenuto scorre da se'
+  final VoidCallback? onEdit;
   final Device device;
   final DeviceState state;
   final Widget child;
@@ -340,16 +399,24 @@ class _Panel extends StatelessWidget {
                   child: Align(
                       alignment: Alignment.centerLeft,
                       child: Tape(device.name, size: 22, color: tape, ink: back, tilt: -1.2))),
-              Face(moodOf(device, state), size: 34, color: ink),
+              if (onEdit != null)
+                TextButton(
+                    style: TextButton.styleFrom(foregroundColor: ink),
+                    onPressed: onEdit,
+                    child: Text('Modifica', style: typed(18, color: ink)))
+              else
+                Face(moodOf(device, state), size: 34, color: ink),
             ]),
           ),
         ),
       ),
       Expanded(
-        child: SingleChildScrollView(
-          padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-          child: child,
-        ),
+        child: !scroll
+            ? child
+            : SingleChildScrollView(
+                padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+                child: child,
+              ),
       ),
     ]);
   }

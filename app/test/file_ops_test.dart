@@ -70,25 +70,25 @@ void main() {
         final q = r.url.queryParameters;
         if (r.method != 'GET') calls.add('${r.url.host} ${r.url.path} ${q.values.join('|')}');
         final Object body = switch (r.url.path) {
-          '/files/roots' => [
+          '/m/files/roots' => [
               {'id': 'R', 'name': 'R', 'writable': ?writable}
             ],
-          '/files/search' => {
+          '/m/files/search' => {
               'items': [item('nota.txt', parent: 'a'), item('nota.txt', parent: 'b')],
               'truncated': true
             },
-          '/files/trash' => {
+          '/m/files/trash' => {
               'items': [
                 {'id': 'ab-12', 'name': 'via.txt', 'path': 'x/via.txt', 'is_dir': false, 'size': 4, 'deleted': 1.0}
               ]
             },
-          '/files/download' => 'ciao',
-          '/files/list' when q['path'] == 'dir' => {
+          '/m/files/download' => 'ciao',
+          '/m/files/list' when q['path'] == 'dir' => {
               'path': 'dir',
               'items': [item('in:1.txt'), item('dir', dir: true)]
             },
-          '/files/list' when q['path'] == 'dir/dir' => {'path': 'dir', 'items': <Object>[]}, // gira in tondo
-          '/files/list' => {
+          '/m/files/list' when q['path'] == 'dir/dir' => {'path': 'dir', 'items': <Object>[]}, // gira in tondo
+          '/m/files/list' => {
               'path': '',
               'items': r.url.host == 'b' ? <Object>[] : [item('dir', dir: true), item('uno.txt')]
             },
@@ -126,7 +126,7 @@ void main() {
     await t.enterText(find.byType(TextFormField), 'due.txt');
     await t.tap(find.text('Rinomina').last);
     await t.pumpAndSettle();
-    expect(calls, ['a /files/rename R|uno.txt|due.txt']);
+    expect(calls, ['a /m/files/rename R|uno.txt|due.txt']);
 
     await t.tap(find.text('uno.txt'));
     await t.sendKeyEvent(LogicalKeyboardKey.delete);
@@ -137,7 +137,7 @@ void main() {
     await menu(t, 'uno.txt', 'Sposta nel cestino');
     await t.tap(find.text('Sposta nel cestino').last);
     await t.pumpAndSettle();
-    expect(calls.last, 'a /files/delete R|uno.txt');
+    expect(calls.last, 'a /m/files/delete R|uno.txt');
 
     await ctrl(t, LogicalKeyboardKey.keyA);
     await ctrl(t, LogicalKeyboardKey.keyX);
@@ -149,7 +149,7 @@ void main() {
     await t.tap(find.text('dir'));
     await t.pumpAndSettle();
     await ctrl(t, LogicalKeyboardKey.keyV);
-    expect(calls.last, 'a /files/move R|uno.txt|R|dir');
+    expect(calls.last, 'a /m/files/move R|uno.txt|R|dir');
     expect(FileClipboard.current.value, isNull);
 
     await t.tap(find.byTooltip('Altro'));
@@ -158,14 +158,14 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('Ripristina'));
     await t.pumpAndSettle();
-    expect(calls.last, 'a /files/trash/restore R|ab-12');
+    expect(calls.last, 'a /m/files/trash/restore R|ab-12');
     final n = calls.length;
     await t.tap(find.text('Svuota'));
     await t.pumpAndSettle();
     expect(calls.length, n, reason: 'svuotare chiede conferma');
     await t.tap(find.text('Svuota').last);
     await t.pumpAndSettle();
-    expect(calls.last, 'a /files/trash/empty R');
+    expect(calls.last, 'a /m/files/trash/empty R');
     await t.pumpWidget(const SizedBox());
   });
 
@@ -222,7 +222,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Sposta nel cestino'));
     await t.pumpAndSettle();
-    expect(calls, ['a /files/delete R|b/nota.txt']);
+    expect(calls, ['a /m/files/delete R|b/nota.txt']);
     await t.tap(find.byTooltip('Cartella superiore'));
     await t.pumpAndSettle();
     expect(find.text('uno.txt'), findsOneWidget);
@@ -260,7 +260,7 @@ void main() {
     await open(t, store, dev('b', 'windows'));
     await t.tap(find.text('Incolla qui (1)'));
     await t.pumpAndSettle();
-    expect(calls, ['b /files/mkdir R||dir', 'b /files/upload R|dir|in_1.txt|false']);
+    expect(calls, ['b /m/files/mkdir R||dir', 'b /m/files/upload R|dir|in_1.txt|false']);
     expect(find.text('1 file copiati da a'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
@@ -273,7 +273,7 @@ void main() {
     });
     final store = DeviceStore(
         client: MockClient((r) async => http.Response(
-            jsonEncode(r.url.path == '/files/roots'
+            jsonEncode(r.url.path == '/m/files/roots'
                 ? [{'id': 'R', 'writable': true}]
                 : {'path': '', 'items': [for (var i = 10; i < 90; i++) item('f$i', size: 1)]}),
             200)));

@@ -9,8 +9,11 @@ import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings
+import com.chaquo.python.Python
+import com.chaquo.python.android.AndroidPlatform
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.Executors
 
 /** Cio' che l'app chiede per gestire l'agent di questo telefono: vedi local_agent.dart. */
 class AgentControl(private val activity: Activity) : MethodChannel.MethodCallHandler {
@@ -25,6 +28,7 @@ class AgentControl(private val activity: Activity) : MethodChannel.MethodCallHan
                 "start" -> { AgentService.start(activity); result.success(null) }
                 "stop" -> { AgentService.stop(activity); result.success(null) }
                 "auto" -> { AgentService.setAuto(activity, call.arguments as Boolean); result.success(null) }
+                "manage" -> manage(call.arguments as String, result)
                 "ask" -> { ask(call.arguments as String); result.success(null) }
                 else -> result.notImplemented()
             }
@@ -32,6 +36,23 @@ class AgentControl(private val activity: Activity) : MethodChannel.MethodCallHan
             result.error("agent", e.message ?: e.toString(), null)
         }
     }
+
+    /** I comandi sui moduli, con lo stesso codice dei PC. Il primo fa partire Python: fuori dal thread dell'interfaccia. */
+    private fun manage(args: String, result: MethodChannel.Result) {
+        val app = activity.applicationContext
+        commands.execute {
+            val answer = runCatching {
+                val folder = AgentService.folder(app).apply { mkdirs() }.absolutePath
+                if (!Python.isStarted()) Python.start(AndroidPlatform(app))
+                Python.getInstance().getModule("homelhub_agent.embedded").callAttr("manage", folder, args).toString()
+            }
+            activity.runOnUiThread {
+                answer.fold({ result.success(it) }, { result.error("agent", it.message?.substringAfter("RuntimeError: ") ?: "$it", null) })
+            }
+        }
+    }
+
+    companion object { private val commands = Executors.newSingleThreadExecutor() }
 
     private fun has(p: String) = activity.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 

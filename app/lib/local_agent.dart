@@ -43,6 +43,9 @@ abstract interface class AgentHost {
   /// Solo sui PC: parte prima dell'accesso.
   Future<void> setEarly(bool v);
 
+  /// Un comando di homelhub_agent (cli.py). Torna cio' che stampa, o lancia [AgentError] con il motivo.
+  Future<String> manage(List<String> args);
+
   /// Quando riparte, cosa fare se la porta e' occupata, cosa sapere mentre e' acceso.
   ({String auto, String busy, String on}) get words;
 }
@@ -74,6 +77,14 @@ class AndroidHost implements AgentHost {
   @override
   Future<void> setEarly(bool v) => throw UnsupportedError('Solo sui PC');
   @override
+  Future<String> manage(List<String> args) async {
+    try {
+      return await _channel.invokeMethod<String>('manage', jsonEncode(args)) ?? '';
+    } on PlatformException catch (e) {
+      throw AgentError(e.message ?? e.code);
+    }
+  }
+  @override
   get words => const (
         auto: 'Riparte da solo dopo un riavvio',
         busy: 'Scegline un\'altra in Collegamento.',
@@ -97,11 +108,13 @@ class DesktopHost implements AgentHost {
     return there ? DesktopHost(python, source) : null;
   }
 
-  Future<Map<String, dynamic>> _call(String command, [bool? value]) async {
-    final r = await Process.run(
-        python, ['-X', 'utf8', '-m', 'homelhub_agent', 'service', command, if (value != null) value ? 'on' : 'off'],
+  Future<Map<String, dynamic>> _call(String command, [bool? value]) async =>
+      jsonDecode(await _run(['service', command, if (value != null) value ? 'on' : 'off'])) as Map<String, dynamic>;
+
+  Future<String> _run(List<String> args) async {
+    final r = await Process.run(python, ['-X', 'utf8', '-m', 'homelhub_agent', ...args],
         workingDirectory: source, stdoutEncoding: utf8, stderrEncoding: utf8);
-    if (r.exitCode == 0) return jsonDecode('${r.stdout}') as Map<String, dynamic>;
+    if (r.exitCode == 0) return '${r.stdout}';
     final why = '${r.stderr}'.trim().split('\n').last;
     throw AgentError(why.isEmpty ? 'codice ${r.exitCode}' : why);
   }
@@ -116,6 +129,8 @@ class DesktopHost implements AgentHost {
   Future<void> setAuto(bool v) => _call('auto', v);
   @override
   Future<void> setEarly(bool v) => _call('linger', v);
+  @override
+  Future<String> manage(List<String> args) => _run(args);
   @override
   Future<void> ask(String need) => _call(need);
   @override
@@ -141,6 +156,9 @@ class DesktopHost implements AgentHost {
         on: ' Continua anche a finestra chiusa.',
       );
 }
+
+/// I moduli installati e quelli che si possono installare, con i profili per partire.
+typedef Catalog = ({List<Map<String, dynamic>> modules, Map<String, ({String name, List<String> modules})> profiles, String profile});
 
 /// Il motivo scritto dall'agent, da mostrare cosi' com'e'.
 class AgentError implements Exception {
@@ -193,6 +211,10 @@ class LocalAgent extends ChangeNotifier {
   List<String> get reachable => everywhere
       ? [for (final n in networks) n.address]
       : [for (final a in listen) if (a != '127.0.0.1') a];
+  bool get remoteInstall => config['remote_install'] == true;
+
+  /// Mai condiviso: prima si sceglie cosa.
+  bool get fresh => config['format'] != null && config['modules'] == null;
   List<Need> get missing => [for (final n in host.needs) if (!has(n.id)) n];
 
   /// Attivo prima che l'utente acceda? null dove non si sceglie.
@@ -223,6 +245,7 @@ class LocalAgent extends ChangeNotifier {
       await _write({
         'token': _newToken(), 'name': '${state['name'] ?? 'dispositivo'}', 'listen': ['0.0.0.0'], 'port': 8000,
         'tls': 'required', 'shared_dirs': await host.sharedByDefault(), 'writable_dirs': <String>[], 'max_upload_mb': 500,
+        'format': 2,
       });
     }
     await refresh();
@@ -268,6 +291,7 @@ class LocalAgent extends ChangeNotifier {
   /// Rilegge permessi e stato. In fila con avvii e modifiche: non deve cancellarne l'esito.
   Future<void> refresh() => _queue(() async {
         state = await host.state();
+        await _read(); // un modulo puo' essere stato acceso da un altro dispositivo
         networks = await addresses();
         await _readFingerprint();
         info = fingerprint == null ? null : await _probe(device);
@@ -374,6 +398,7 @@ class LocalAgent extends ChangeNotifier {
 
   /// Salva e, se e' acceso, riavvia: l'agent legge la configurazione solo alla partenza.
   Future<void> change(Map<String, dynamic> changes) => _queue(() async {
+        await _read();
         await _write({...config, ...changes});
         _tell();
         if (state['on'] == true) await _start(again: true);
@@ -398,25 +423,32 @@ class LocalAgent extends ChangeNotifier {
   Future<void> setWritable(String name, bool v) =>
       change({'writable_dirs': [for (final x in writable) if (x != name) x, if (v) name]});
 
-  /// Id, nome, descrizione, acceso. Da spento si mostrano quelli ufficiali.
-  List<({String id, String name, String detail, bool on, String? error})> get modules {
-    final wanted = config['modules'] as List?;
-    final known = info?['modules'] as List? ?? const [
-      {'id': 'dashboard', 'name': 'Stato', 'description': 'CPU, memoria, dischi, temperatura e batteria'},
-      {'id': 'files', 'name': 'File', 'description': 'Le cartelle condivise'},
-      {'id': 'media', 'name': 'Media', 'description': 'Brano in riproduzione, comandi del lettore e volume'},
-      {'id': 'notifications', 'name': 'Notifiche', 'description': 'Le notifiche arrivate sul dispositivo'},
-    ];
-    return [
-      for (final m in known.whereType<Map>())
-        if (m['state'] != 'unsupported')
-          (id: '${m['id']}', name: '${m['name']}', detail: '${m['description'] ?? ''}',
-              on: wanted?.contains(m['id']) ?? true, error: m['error'] as String?)
-    ];
+  /// Anche da spento: li elenca lo stesso programma. Da acceso si sa anche chi non e' partito.
+  Future<Catalog> catalog() async {
+    final r = jsonDecode(await host.manage(['modules', '--json'])) as Map<String, dynamic>;
+    final running = {for (final m in (info?['modules'] as List? ?? const []).whereType<Map>()) m['id']: m};
+    return (
+      modules: [
+        for (final m in (r['modules'] as List).cast<Map<String, dynamic>>())
+          m['state'] == 'on' && running[m['id']]?['state'] == 'error'
+              ? {...m, 'state': 'error', 'error': running[m['id']]!['error']}
+              : m
+      ],
+      profiles: {
+        for (final e in (r['profiles'] as Map).entries)
+          '${e.key}': (name: '${e.value['name']}', modules: [for (final x in e.value['modules'] as List) '$x'])
+      },
+      profile: '${r['profile']}',
+    );
   }
 
-  Future<void> setModule(String id, bool v) =>
-      change({'modules': [for (final m in modules) if (m.id == id ? v : m.on) m.id]});
+  /// Un comando che cambia i moduli. Se e' acceso si riavvia: i moduli si leggono alla partenza.
+  Future<void> manage(List<String> args) => _queue(() async {
+        await host.manage(args);
+        await _read();
+        _tell();
+        if (state['on'] == true) await _start(again: true);
+      });
 
   // Reti interne al PC (container e macchine virtuali): da fuori non portano qui.
   static final _virtual = RegExp(r'^(docker|br-|veth|virbr|vmnet|vboxnet)|vEthernet|VirtualBox|VMware');

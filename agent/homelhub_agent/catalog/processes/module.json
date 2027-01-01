@@ -1,0 +1,22 @@
+{
+  "id": "processes",
+  "name": "Processi",
+  "version": "1.0.0",
+  "author": "HomeLhub",
+  "category": "Sistema",
+  "description": "I programmi che usano più processore o memoria",
+  "details": "I primi quindici, aggiornati ogni pochi secondi. Si possono chiudere solo quelli del tuo utente.",
+  "can": [
+    "Vede i nomi dei programmi aperti",
+    "Chiude i programmi del tuo utente"
+  ],
+  "systems": [
+    "linux",
+    "windows"
+  ],
+  "needs": [
+    {
+      "library": "psutil"
+    }
+  ]
+}
